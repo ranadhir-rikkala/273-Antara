@@ -27,15 +27,6 @@
       "can": "works the tickets the assistant could not solve"
     },
     {
-      "user": "nina",
-      "groups": [
-        "service-desk",
-        "employees"
-      ],
-      "role": "Service desk",
-      "can": "works the tickets the assistant could not solve"
-    },
-    {
       "user": "dave",
       "groups": [
         "security-leads",

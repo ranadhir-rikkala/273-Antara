@@ -30,3 +30,7 @@ def test_there_are_fifteen_suggestions_and_twenty_one_browse_questions() -> None
 
 def test_browse_questions_are_grouped_by_area() -> None:
     assert list(GROUPS) == ["IT support", "Security & compliance", "Engineering & operations", "Requests & incidents"]
+
+
+def test_the_demo_has_one_person_per_role() -> None:
+    assert [person["user"] for person in DATA["people"]] == ["alice", "bob", "sam", "dave", "carol", "erin"]

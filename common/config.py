@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     session_hours: int = 12
     service_token: str = ""
     # Service-desk agents tickets can be assigned to (people who sign in with service-desk are added).
-    desk_agents: list[str] = ["sam", "nina"]
+    desk_agents: list[str] = ["sam"]
 
     service_name: str = "antara"
     environment_label: str = "local · k3s"
