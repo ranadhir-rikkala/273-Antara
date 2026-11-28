@@ -1,3 +1,4 @@
+from opentelemetry import trace
 from psycopg_pool import AsyncConnectionPool
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -10,6 +11,7 @@ from agent.postgres import (
     PostgresIncidentUnitOfWork,
     PostgresToolUnitOfWork,
 )
+from agent.tools import genai_tool
 from common.config import settings
 from common.db import pool
 from common.llm import model_session
@@ -52,10 +54,15 @@ async def generate_answer(request: GenerateRequest) -> ModelTurn:
     return turn
 
 
+tracer = trace.get_tracer("antara.tools")
+
+
 @activity.defn(name=Activities.EXECUTE_TOOL)
 async def execute_tool(request: ToolRequest) -> ToolResult:
+    attributes = genai_tool(request.call.name, request.idempotency_key)
     try:
-        return await services.execute_tool(request, tool_unit_of_work(await pool()))
+        with tracer.start_as_current_span(f"execute_tool {request.call.name}", attributes=attributes):
+            return await services.execute_tool(request, tool_unit_of_work(await pool()))
     except services.UnknownToolError as error:
         raise ApplicationError(str(error), type=Errors.UNKNOWN_TOOL, non_retryable=True) from error
     except services.PermissionDeniedError as error:

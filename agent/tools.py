@@ -196,6 +196,15 @@ def describes_problem(question: str) -> bool:
     return sum(1 for word in words if word not in FILLER_WORDS) >= MIN_DESCRIPTION_WORDS
 
 
+def genai_tool(name: str, call_id: str) -> dict[str, str]:
+    return {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": name,
+        "gen_ai.tool.type": "function",
+        "gen_ai.tool.call.id": call_id,
+    }
+
+
 def prepare_arguments(spec: ToolSpec, arguments: Any, question: str) -> tuple[dict[str, Any], list[str]]:
     raw = arguments if isinstance(arguments, dict) else {}
     args = {key: value.strip() if isinstance(value, str) else value for key, value in raw.items()}

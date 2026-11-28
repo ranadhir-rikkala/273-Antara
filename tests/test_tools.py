@@ -112,3 +112,14 @@ def test_an_approver_can_shorten_access_but_never_extend_it() -> None:
     assert granted_lease(policy, "write", 30 * 86400) == 7 * 86400
     assert granted_lease(policy, "admin", None) == 7 * 86400
     assert granted_lease(policy, "read", 0) == 30 * 86400
+
+
+def test_a_tool_run_is_described_with_genai_attributes() -> None:
+    from agent.tools import genai_tool
+
+    assert genai_tool("request_access", "run-1:access") == {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "request_access",
+        "gen_ai.tool.type": "function",
+        "gen_ai.tool.call.id": "run-1:access",
+    }

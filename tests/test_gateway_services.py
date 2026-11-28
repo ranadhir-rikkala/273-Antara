@@ -200,3 +200,11 @@ def test_unreadable_bodies_still_name_the_call_and_never_raise() -> None:
     }
     assert genai_response(b"<html>busy</html>") == {}
     assert genai_response(b'["a list"]') == {}
+
+
+def test_finish_reasons_are_recorded_for_chat_replies() -> None:
+    from gateway.services import genai_response
+
+    reply = b'{"model": "m", "choices": [{"finish_reason": "tool_calls"}, {"finish_reason": "stop"}]}'
+    assert genai_response(reply)["gen_ai.response.finish_reasons"] == "tool_calls,stop"
+    assert "gen_ai.response.finish_reasons" not in genai_response(b'{"model": "m", "choices": [{}]}')

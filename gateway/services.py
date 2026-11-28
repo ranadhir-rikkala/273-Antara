@@ -41,6 +41,10 @@ def genai_response(body: bytes) -> dict[str, str | int]:
         attributes["gen_ai.usage.input_tokens"] = usage["prompt_tokens"]
     if isinstance(usage.get("completion_tokens"), int):
         attributes["gen_ai.usage.output_tokens"] = usage["completion_tokens"]
+    choices = reply.get("choices") if isinstance(reply.get("choices"), list) else []
+    reasons = [str(item["finish_reason"]) for item in choices if isinstance(item, dict) and item.get("finish_reason")]
+    if reasons:
+        attributes["gen_ai.response.finish_reasons"] = ",".join(reasons)
     return attributes
 
 
