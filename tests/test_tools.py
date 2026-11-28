@@ -1,4 +1,5 @@
 from agent.tools import REGISTRY, prepare_arguments, schemas
+from common.models import ConversationTurn
 
 
 def test_schemas_can_be_narrowed_by_name() -> None:
@@ -88,12 +89,24 @@ def test_an_access_request_keeps_the_users_own_words_when_the_model_drops_the_re
     assert args["reason"] == question
 
 
-def test_a_reason_the_model_gave_is_kept_and_other_tools_get_no_reason() -> None:
+def test_the_approver_sees_the_users_words_not_the_models_rewrite_and_other_tools_get_no_reason() -> None:
     spec = REGISTRY["request_access"]
-    args, _ = prepare_arguments(spec, {"system": "Jira", "role": "read", "reason": "audit"}, "read access to Jira")
-    assert args["reason"] == "audit"
+    question = "I need read access to the Analytics warehouse for the quarterly report"
+    args, _ = prepare_arguments(spec, {"system": "Analytics", "role": "read", "reason": "Quarterly Report"}, question)
+    assert args["reason"] == question
     ticket, _ = prepare_arguments(REGISTRY["create_ticket"], {"title": "x", "description": "y"}, "my keyboard broke")
     assert "reason" not in ticket
+
+
+def test_a_short_reply_to_a_clarifying_question_keeps_the_original_reason() -> None:
+    spec = REGISTRY["request_access"]
+    asked = spec.clarify["role"]
+    history = [
+        ConversationTurn("How do I reset my password?", "Use the self-service portal."),
+        ConversationTurn("I need access to the payroll system for the year-end audit", asked),
+    ]
+    args, _ = prepare_arguments(spec, {"system": "payroll", "role": "read"}, " read ", history)
+    assert args["reason"] == "I need access to the payroll system for the year-end audit · read"
 
 
 def test_a_ticket_reference_in_the_message_fills_the_ticket_id() -> None:

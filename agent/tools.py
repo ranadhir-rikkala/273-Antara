@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent.ports import ToolWorkspace
-from common.models import ToolRequest
+from common.models import ConversationTurn, ToolRequest
 
 
 @dataclass(frozen=True)
@@ -196,7 +196,19 @@ def describes_problem(question: str) -> bool:
     return sum(1 for word in words if word not in FILLER_WORDS) >= MIN_DESCRIPTION_WORDS
 
 
-def prepare_arguments(spec: ToolSpec, arguments: Any, question: str) -> tuple[dict[str, Any], list[str]]:
+def requester_words(spec: ToolSpec, question: str, history: list[ConversationTurn]) -> str:
+    prompts = tuple(spec.clarify.values())
+    words = [question.strip()]
+    for turn in reversed(history):
+        if not prompts or not turn.answer.startswith(prompts):
+            break
+        words.insert(0, turn.question.strip())
+    return " · ".join(word for word in words if word)
+
+
+def prepare_arguments(
+    spec: ToolSpec, arguments: Any, question: str, history: list[ConversationTurn] | None = None
+) -> tuple[dict[str, Any], list[str]]:
     raw = arguments if isinstance(arguments, dict) else {}
     args = {key: value.strip() if isinstance(value, str) else value for key, value in raw.items()}
     lowered = question.lower()
@@ -215,8 +227,8 @@ def prepare_arguments(spec: ToolSpec, arguments: Any, question: str) -> tuple[di
         found = pattern.search(question)
         if found:
             args[name] = found.group(1).strip()
-    if spec.justification and not str(args.get(spec.justification, "")).strip():
-        args[spec.justification] = question.strip()
+    if spec.justification:
+        args[spec.justification] = requester_words(spec, question, history or [])
     missing = [name for name in spec.parameters.get("required", []) if not str(args.get(name, "")).strip()]
     if spec.needs_description and not describes_problem(question) and "description" not in missing:
         missing.append("description")

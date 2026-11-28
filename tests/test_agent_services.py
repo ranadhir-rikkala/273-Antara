@@ -1,6 +1,7 @@
 import pytest
 
 from agent import services
+from agent.tools import REGISTRY
 from common.models import (
     ApprovalOpenRequest,
     CachedAnswer,
@@ -101,6 +102,14 @@ async def test_actions_offer_only_the_named_tools_and_parse_the_call() -> None:
     assert turn.tool_call == ToolCall(
         "request_access", {"system": "vpn", "role": "read", "reason": "I need vpn access"}, requires_approval=True
     )
+
+
+async def test_an_answer_to_a_clarifying_question_carries_the_earlier_reason_to_the_approver() -> None:
+    call = {"tool_calls": [{"function": {"name": "request_access", "arguments": '{"system": "vpn", "role": "read"}'}}]}
+    asked = ConversationTurn("I need vpn access to patch the branch office", REGISTRY["request_access"].clarify["role"])
+    request = GenerateRequest("read", [], tool_names=["request_access"], history=[asked])
+    turn = await services.generate(request, FakeModel(tool_message=call))
+    assert turn.tool_call.arguments["reason"] == "I need vpn access to patch the branch office · read"
 
 
 async def test_unknown_tool_names_from_the_model_never_require_approval() -> None:

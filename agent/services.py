@@ -275,7 +275,7 @@ async def generate(request: GenerateRequest, model: ChatModel, min_score: float 
     arguments = parse_arguments(function.get("arguments"))
     if spec is None:
         return ModelTurn(tool_call=ToolCall(name=function["name"], arguments=arguments))
-    arguments, missing = prepare_arguments(spec, arguments, request.question)
+    arguments, missing = prepare_arguments(spec, arguments, request.question, request.history)
     if missing:
         return ModelTurn(answer=clarifying_question(spec, missing), needs_input=True)
     return ModelTurn(tool_call=ToolCall(name=spec.name, arguments=arguments, requires_approval=spec.requires_approval))
