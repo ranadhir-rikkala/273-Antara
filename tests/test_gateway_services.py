@@ -159,3 +159,44 @@ async def test_a_failed_check_is_retried_within_seconds_while_a_good_one_lasts_a
     clock.now = 30
     await gateway.verify()
     assert catalog.calls == 2
+
+
+def test_a_chat_call_is_described_with_genai_attributes() -> None:
+    from gateway.services import genai_request, genai_response
+
+    request = genai_request("chat", b'{"model": "qwen2.5:1.5b", "messages": []}')
+    assert request == {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "ollama",
+        "gen_ai.request.model": "qwen2.5:1.5b",
+    }
+    reply = b'{"model": "qwen2.5:1.5b", "usage": {"prompt_tokens": 812, "completion_tokens": 64, "total_tokens": 876}}'
+    assert genai_response(reply) == {
+        "gen_ai.response.model": "qwen2.5:1.5b",
+        "gen_ai.usage.input_tokens": 812,
+        "gen_ai.usage.output_tokens": 64,
+    }
+
+
+def test_an_embedding_call_counts_only_input_tokens() -> None:
+    from gateway.services import genai_request, genai_response
+
+    assert genai_request("embed", b'{"model": "nomic-embed-text", "input": ["x"]}')["gen_ai.operation.name"] == (
+        "embeddings"
+    )
+    assert genai_response(b'{"model": "nomic-embed-text", "usage": {"prompt_tokens": 9, "total_tokens": 9}}') == {
+        "gen_ai.response.model": "nomic-embed-text",
+        "gen_ai.usage.input_tokens": 9,
+    }
+
+
+def test_unreadable_bodies_still_name_the_call_and_never_raise() -> None:
+    from gateway.services import genai_request, genai_response
+
+    assert genai_request("chat", b"not json") == {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "ollama",
+        "gen_ai.request.model": "unknown",
+    }
+    assert genai_response(b"<html>busy</html>") == {}
+    assert genai_response(b'["a list"]') == {}

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import time
 from collections.abc import Callable
 
@@ -8,6 +9,39 @@ from gateway.ports import GatewayMetrics, ModelCatalog, Upstream
 BUSY_RETRY_AFTER_SECONDS = 2
 VERIFY_EVERY_SECONDS = 60
 RETRY_FAILED_CHECK_SECONDS = 5
+
+
+GENAI_PROVIDER = "ollama"
+GENAI_OPERATIONS = {"chat": "chat", "embed": "embeddings"}
+
+
+def _json_object(body: bytes) -> dict:
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def genai_request(kind: str, body: bytes) -> dict[str, str]:
+    return {
+        "gen_ai.operation.name": GENAI_OPERATIONS.get(kind, kind),
+        "gen_ai.provider.name": GENAI_PROVIDER,
+        "gen_ai.request.model": str(_json_object(body).get("model") or "unknown"),
+    }
+
+
+def genai_response(body: bytes) -> dict[str, str | int]:
+    reply = _json_object(body)
+    usage = reply.get("usage") if isinstance(reply.get("usage"), dict) else {}
+    attributes: dict[str, str | int] = {}
+    if reply.get("model"):
+        attributes["gen_ai.response.model"] = str(reply["model"])
+    if isinstance(usage.get("prompt_tokens"), int):
+        attributes["gen_ai.usage.input_tokens"] = usage["prompt_tokens"]
+    if isinstance(usage.get("completion_tokens"), int):
+        attributes["gen_ai.usage.output_tokens"] = usage["completion_tokens"]
+    return attributes
 
 
 class ModelUnavailable(Exception):
