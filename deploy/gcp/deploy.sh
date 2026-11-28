@@ -28,6 +28,9 @@ kubectl wait --for=condition=Established --timeout=60s crd/clickhouseinstallatio
 kubectl -n antara delete job signoz-telemetrystore-migrator --ignore-not-found >/dev/null 2>&1 || true
 render | kubectl apply -f - >/dev/null
 
+echo "==> Updating the database schema"
+scripts/migrate.sh k3s
+
 echo "==> Making sure both Ollama copies have the models"
 until [ "$(kubectl -n antara get pods -l app=ollama --no-headers 2>/dev/null | grep -c Running)" -ge 2 ]; do sleep 5; done
 missing=""
