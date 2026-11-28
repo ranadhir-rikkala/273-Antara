@@ -1,0 +1,77 @@
+# Antara on local k3s, sized for a 16 GB laptop: one node, one pod per service, no standby replicas,
+# memory limits on everything, the thread-capped 1.5B model and a smaller SigNoz.
+# Use scripts/k8s-lite.sh rather than applying this directly.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../local/overlay
+
+patches:
+  # One pod per stateless service.
+  - target: {kind: Deployment, name: "api|gateway|otel-collector|reconciler|temporal|temporal-ui|agent|tools|ingest-cpu|ingest-gpu"}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+  # KEDA still scales the workers under load, within laptop limits.
+  - target: {kind: ScaledObject, name: "agent|ingest-cpu"}
+    patch: |-
+      - {op: replace, path: /spec/minReplicaCount, value: 1}
+      - {op: replace, path: /spec/maxReplicaCount, value: 2}
+  - target: {kind: ScaledObject, name: "tools|ingest-gpu"}
+    patch: |-
+      - {op: replace, path: /spec/minReplicaCount, value: 1}
+      - {op: replace, path: /spec/maxReplicaCount, value: 1}
+  # No standby databases or object-store replica.
+  - target: {kind: StatefulSet, name: "app-db-standby|temporal-db-standby|object-store-replica"}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 0}
+  # One model server. Its chat model is qwen2.5-lite (qwen2.5:1.5b with a fixed thread count).
+  - target: {kind: StatefulSet, name: ollama}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+      - {op: remove, path: /spec/template/spec/affinity}
+      - {op: replace, path: /spec/template/spec/containers/0/env, value: [{name: OLLAMA_KEEP_ALIVE, value: "-1"}, {name: OLLAMA_NUM_PARALLEL, value: "1"}, {name: OLLAMA_MAX_LOADED_MODELS, value: "2"}]}
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 500m, memory: 1536Mi}, limits: {memory: 4Gi}}}
+  - target: {kind: Deployment, name: gateway}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/env/1/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1"}
+      - {op: replace, path: /spec/template/spec/containers/0/env/2/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1"}
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}}
+  - target: {kind: ConfigMap, name: antara-config}
+    patch: |-
+      - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5-lite"}
+      - {op: add, path: /data/MAX_CONCURRENT_ACTIVITIES, value: "2"}
+      - {op: add, path: /data/EMBED_BATCH_SIZE, value: "8"}
+      - {op: add, path: /data/ENVIRONMENT_LABEL, value: "local · k3s lite"}
+  # Memory limits, so one runaway pod cannot starve the laptop.
+  - target: {kind: Deployment, name: "agent|tools|ingest-cpu|ingest-gpu|reconciler"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}}
+  - target: {kind: Deployment, name: api}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 384Mi}}}
+  - target: {kind: Deployment, name: temporal}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+  - target: {kind: Deployment, name: "temporal-ui|otel-collector"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}}
+  - target: {kind: StatefulSet, name: "app-db|temporal-db"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  - target: {kind: StatefulSet, name: object-store}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 20m, memory: 48Mi}, limits: {memory: 256Mi}}}
+  # A smaller SigNoz: ClickHouse capped well under its limit, the server and collector halved.
+  - target: {kind: ClickHouseInstallation, name: signoz-clickhouse}
+    patch: |-
+      - {op: replace, path: /spec/templates/podTemplates/0/spec/containers/0/resources, value: {requests: {cpu: 100m, memory: 768Mi}, limits: {memory: 2Gi}}}
+      - {op: add, path: /spec/configuration/settings/max_server_memory_usage, value: "1717986918"}
+      - {op: add, path: /spec/configuration/settings/mark_cache_size, value: "134217728"}
+      - {op: add, path: /spec/configuration/settings/uncompressed_cache_size, value: "0"}
+      - {op: add, path: /spec/configuration/settings/max_concurrent_queries, value: "16"}
+  - target: {kind: StatefulSet, name: signoz}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+  - target: {kind: Deployment, name: signoz-otel-collector}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}}

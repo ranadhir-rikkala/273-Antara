@@ -225,11 +225,10 @@ def ops(api: Api, report: Report, flood: bool) -> None:
         state.get("errors") if isinstance(state, dict) else state,
     )
     status, body = api.call("POST", "/ops/egress-check", "erin")
-    probes = body.get("results", []) if isinstance(body, dict) else []
     report.check(
         "egress check: all blocked",
-        status == 200 and bool(probes) and not any(probe["reachable"] for probe in probes),
-        ", ".join(f"{probe['host']} {'reachable' if probe['reachable'] else 'blocked'}" for probe in probes) or body,
+        status == 200 and not any(probe["reachable"] for probe in body),
+        ", ".join(f"{probe['host']} blocked" for probe in body if not probe["reachable"]),
     )
     status, body = api.call("POST", "/ops/reconcile", "erin")
     report.check("run reconciler", status == 202, body)

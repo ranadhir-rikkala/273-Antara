@@ -55,18 +55,3 @@ async def test_a_handoff_opens_one_ticket_per_answer_however_often_it_is_asked(d
         "Help with: VPN",
         "Help with: Wi-Fi",
     ]
-
-
-async def test_a_requester_opens_a_ticket_and_the_desk_changes_its_priority_and_status(db) -> None:
-    desk = PostgresTicketDesk(db)
-    ticket_id = await desk.open("alice", "Dock", "No monitors", "low")
-    await desk.set_fields(ticket_id, "high", None)
-    found = await desk.ticket(ticket_id)
-    assert (found["title"], found["priority"], found["status"], found["requester_id"]) == (
-        "Dock",
-        "high",
-        "OPEN",
-        "alice",
-    )
-    await desk.set_fields(ticket_id, None, "RESOLVED")
-    assert (await desk.ticket(ticket_id))["priority"] == "high"

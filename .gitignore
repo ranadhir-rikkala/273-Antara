@@ -19,3 +19,6 @@ deploy/aws/overlay/login.env
 deploy/gcp/.state
 deploy/gcp/.kubeconfig
 deploy/gcp/*.pub
+
+# Built by web/ (npm run build) and the Dockerfile
+api/static/app/

@@ -1,4 +1,6 @@
 import asyncio
+import json
+import logging
 import socket
 import ssl
 import time
@@ -21,6 +23,8 @@ CONTROL_PLANE_LABEL = "node-role.kubernetes.io/control-plane"
 RESTARTED_AT = "kubectl.kubernetes.io/restartedAt"
 SERVICE_LABEL = "antara/service"
 ROLE_LABEL = "antara/role"
+
+ops_log = logging.getLogger("antara.ops")
 
 
 class ClusterUnavailableError(Exception):
@@ -311,6 +315,13 @@ class PostgresOpsStore:
             await conn.execute(
                 "INSERT INTO ops_events (kind, actor_id, detail) VALUES (%s, %s, %s)", (kind, actor_id, Jsonb(detail))
             )
+        # The same event as a log line, so the SigNoz operations dashboard can show the event log.
+        ops_log.info(
+            "%s by %s",
+            kind,
+            actor_id,
+            extra={"ops.kind": kind, "ops.actor": actor_id, "ops.detail": json.dumps(detail, default=str)},
+        )
 
     async def corrupt_latest_document(self) -> dict[str, Any] | None:
         async with self._pool.connection() as conn, conn.transaction():

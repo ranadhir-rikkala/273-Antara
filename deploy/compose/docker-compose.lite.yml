@@ -1,0 +1,153 @@
+# Scaled-down stack for UI/UX review on a laptop.
+# Layered on top of docker-compose.yml; use scripts/lite.sh rather than calling this directly.
+#
+# Differences from the full compose stack:
+# - one ingest worker (no GPU lane; the dispatcher falls back to CPU) and no reconciler
+# - the small 1.5B chat model in an Ollama container, one request at a time through the gateway
+#   (qwen2.5-lite is qwen2.5:1.5b with a fixed thread count: llama.cpp otherwise starts one
+#   thread per host core, fights the other containers for CPU and slows to a crawl)
+# - two concurrent activities per worker, memory and CPU caps on every container
+# - every port bound to 127.0.0.1 and moved off the defaults so it does not clash
+#   with anything else on the machine (web app on http://localhost:8010)
+
+x-lite-env: &lite-env
+  TEMPORAL_ADDRESS: temporal:7233
+  DATABASE_URL: postgresql://antara:antara@app-db:5432/antara
+  S3_ENDPOINT: object-store:8333
+  LLM_BASE_URL: http://gateway:8080/v1
+  LLM_MODEL: ${LLM_MODEL:-qwen2.5-lite}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text}
+  TEMPORAL_METRICS_PORT: "9464"
+  MAX_CONCURRENT_ACTIVITIES: "2"
+  EMBED_BATCH_SIZE: "8"
+  ENVIRONMENT_LABEL: "local · lite"
+
+services:
+  temporal:
+    ports: !override
+      - "127.0.0.1:7243:7233"
+      - "127.0.0.1:8243:8233"
+    mem_limit: 512m
+    cpus: 1.0
+
+  app-db:
+    ports: !override
+      - "127.0.0.1:5443:5432"
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=50"]
+    mem_limit: 384m
+    cpus: 1.0
+
+  object-store:
+    ports: !override
+      - "127.0.0.1:8343:8333"
+    mem_limit: 256m
+    cpus: 0.5
+
+  gateway:
+    ports: !override
+      - "127.0.0.1:8098:8080"
+    environment:
+      LLM_UPSTREAM_URL: ${LLM_UPSTREAM_URL:-http://ollama:11434/v1}
+      SERVICE_NAME: gateway
+      GATEWAY_MAX_INFLIGHT_CHAT: "1"
+      GATEWAY_MAX_INFLIGHT_EMBED: "2"
+      GATEWAY_WAIT_SECONDS: "30"
+    mem_limit: 192m
+    cpus: 0.5
+
+  api:
+    ports: !override
+      - "127.0.0.1:8010:8000"
+    environment:
+      <<: *lite-env
+      SERVICE_NAME: api
+      AUTH_MODE: ${AUTH_MODE:-headers}
+      OIDC_ISSUER: http://localhost:8180/realms/antara
+      OIDC_JWKS_URL: http://keycloak:8080/realms/antara/protocol/openid-connect/certs
+      OPS_TARGET_URL: http://api:8000
+      TEMPORAL_UI_URL: http://localhost:8243
+      GATEWAY_PODS_URL: http://gateway:8080
+    volumes:
+      # Pages are read on every request, so UI edits show on reload without a rebuild.
+      - ../../api/static:/app/api/static:ro
+    mem_limit: 256m
+    cpus: 1.0
+
+  ingest-cpu:
+    environment:
+      <<: *lite-env
+      WORKER_QUEUE: ingest-cpu
+      SERVICE_NAME: ingest-cpu
+    mem_limit: 256m
+    cpus: 0.5
+
+  agent:
+    environment:
+      <<: *lite-env
+      WORKER_QUEUE: agent
+      SERVICE_NAME: agent
+    mem_limit: 256m
+    cpus: 0.5
+
+  tools:
+    environment:
+      <<: *lite-env
+      WORKER_QUEUE: tools
+      SERVICE_NAME: tools
+    mem_limit: 192m
+    cpus: 0.5
+
+  # Local models. Set LLM_UPSTREAM_URL=http://host.docker.internal:11434/v1 to use Ollama on the Mac instead.
+  ollama:
+    image: ollama/ollama:0.40.19
+    restart: unless-stopped
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_CONTEXT_LENGTH: "4096"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 3g
+    cpus: 6.0
+
+  # Pulls the two models once and builds the thread-capped chat model on top of qwen2.5:1.5b.
+  ollama-init:
+    image: ollama/ollama:0.40.19
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        ollama pull qwen2.5:1.5b
+        ollama pull nomic-embed-text
+        printf 'FROM qwen2.5:1.5b\nPARAMETER num_thread 6\n' > /tmp/Modelfile
+        ollama create qwen2.5-lite -f /tmp/Modelfile
+    restart: "no"
+
+  # Not needed to look at the UI. Start them anyway with: scripts/lite.sh up --profile full
+  ingest-gpu:
+    profiles: ["full"]
+  reconciler:
+    profiles: ["full"]
+
+  keycloak:
+    ports: !override
+      - "127.0.0.1:8180:8080"
+    mem_limit: 768m
+
+volumes:
+  # Reuses the models an earlier standalone Ollama container downloaded.
+  ollama-models:
+    name: antara-ollama

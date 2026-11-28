@@ -5,7 +5,6 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from common.db import vector_literal
 from common.models import VersionStatus
 
 
@@ -30,15 +29,47 @@ class PostgresDocumentCatalog:
             )
             await conn.execute(
                 "INSERT INTO document_versions "
-                "(version_id, document_id, version_number, status, object_key, content_type) "
-                "VALUES (%s, %s, 1, %s, %s, %s)",
-                (version_id, document_id, VersionStatus.UPLOADED, object_key, content_type),
+                "(version_id, document_id, version_number, status, object_key, content_type, uploaded_by) "
+                "VALUES (%s, %s, 1, %s, %s, %s, %s)",
+                (version_id, document_id, VersionStatus.UPLOADED, object_key, content_type, owner_id),
             )
             async with conn.cursor() as cursor:
                 await cursor.executemany(
                     "INSERT INTO document_acl (document_id, group_name) VALUES (%s, %s)",
                     [(document_id, group) for group in groups],
                 )
+
+    async def add_version(
+        self, document_id: str, version_id: str, uploaded_by: str, object_key: str, content_type: str, note: str
+    ) -> int:
+        async with self._pool.connection() as conn, conn.transaction():
+            # Lock the document so two uploads at once cannot take the same version number.
+            await conn.execute("SELECT 1 FROM documents WHERE document_id::text = %s FOR UPDATE", (document_id,))
+            row = await (
+                await conn.execute(
+                    "INSERT INTO document_versions "
+                    "(version_id, document_id, version_number, status, object_key, content_type, uploaded_by, note) "
+                    "SELECT %s, %s, coalesce(max(version_number), 0) + 1, %s, %s, %s, %s, %s "
+                    "FROM document_versions WHERE document_id::text = %s RETURNING version_number",
+                    (
+                        version_id,
+                        document_id,
+                        VersionStatus.UPLOADED,
+                        object_key,
+                        content_type,
+                        uploaded_by,
+                        note or None,
+                        document_id,
+                    ),
+                )
+            ).fetchone()
+        return int(row[0])
+
+    async def set_active(self, document_id: str, version_id: str) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET active_version_id = %s WHERE document_id::text = %s", (version_id, document_id)
+            )
 
     async def list_for_groups(self, groups: list[str], title: str | None = None) -> list[dict[str, Any]]:
         async with self._pool.connection() as conn:
@@ -70,34 +101,6 @@ class PostgresDocumentCatalog:
             for row in rows
         ]
 
-    async def add_version(self, document_id: str, version_id: str, object_key: str, content_type: str) -> int:
-        async with self._pool.connection() as conn, conn.transaction():
-            await conn.execute("SELECT 1 FROM documents WHERE document_id::text = %s FOR UPDATE", (document_id,))
-            row = await (
-                await conn.execute(
-                    "INSERT INTO document_versions "
-                    "(version_id, document_id, version_number, status, object_key, content_type) "
-                    "SELECT %s, %s, COALESCE(max(version_number), 0) + 1, %s, %s, %s FROM document_versions "
-                    "WHERE document_id = %s RETURNING version_number",
-                    (version_id, document_id, VersionStatus.UPLOADED, object_key, content_type, document_id),
-                )
-            ).fetchone()
-        return row[0]
-
-    async def set_groups(self, document_id: str, groups: list[str]) -> None:
-        async with self._pool.connection() as conn, conn.transaction():
-            await conn.execute("DELETE FROM document_acl WHERE document_id = %s", (document_id,))
-            async with conn.cursor() as cursor:
-                await cursor.executemany(
-                    "INSERT INTO document_acl (document_id, group_name) VALUES (%s, %s)",
-                    [(document_id, group) for group in groups],
-                )
-            await conn.execute(
-                "DELETE FROM answer_cache WHERE version_ids && "
-                "ARRAY(SELECT version_id FROM document_versions WHERE document_id = %s)",
-                (document_id,),
-            )
-
     async def count_in_flight(self) -> int:
         async with self._pool.connection() as conn:
             row = await (
@@ -122,8 +125,9 @@ class PostgresDocumentCatalog:
                 return None
             versions = await (
                 await conn.execute(
-                    "SELECT version_id::text, version_number, status, error FROM document_versions "
-                    "WHERE document_id::text = %s ORDER BY version_number",
+                    "SELECT version_id::text, version_number, status, error, object_key, text_key, content_type, "
+                    "created_at, uploaded_by, note "
+                    "FROM document_versions WHERE document_id::text = %s ORDER BY version_number",
                     (document_id,),
                 )
             ).fetchall()
@@ -134,7 +138,21 @@ class PostgresDocumentCatalog:
             "deleted": document[2],
             "owner_id": document[3],
             "groups": list(document[4]),
-            "versions": [{"version_id": v[0], "version_number": v[1], "status": v[2], "error": v[3]} for v in versions],
+            "versions": [
+                {
+                    "version_id": v[0],
+                    "version_number": v[1],
+                    "status": v[2],
+                    "error": v[3],
+                    "object_key": v[4],
+                    "text_key": v[5],
+                    "content_type": v[6],
+                    "created_at": v[7].isoformat(),
+                    "uploaded_by": v[8],
+                    "note": v[9],
+                }
+                for v in versions
+            ],
         }
 
 
@@ -234,25 +252,6 @@ class PostgresIncidentDesk:
             )
             await conn.execute(
                 "UPDATE incidents SET status = %s, updated_at = now() WHERE incident_id = %s", (status, incident_id)
-            )
-
-    async def open(self, title: str, system: str | None, embedding: list[float]) -> str:
-        async with self._pool.connection() as conn:
-            row = await (
-                await conn.execute(
-                    "INSERT INTO incidents (title, embedding, system) VALUES (%s, %s::vector, %s) "
-                    "RETURNING incident_id::text",
-                    (title, vector_literal(embedding), system),
-                )
-            ).fetchone()
-        return row[0]
-
-    async def edit(self, incident_id: str, title: str, system: str | None, embedding: list[float] | None) -> None:
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE incidents SET title = %s, system = %s, updated_at = now(), "
-                "embedding = COALESCE(%s::vector, embedding) WHERE incident_id::text = %s",
-                (title, system, vector_literal(embedding) if embedding else None, incident_id),
             )
 
     async def reported_by(self, reporter_id: str, limit: int) -> list[dict[str, Any]]:
@@ -379,12 +378,15 @@ class PostgresTicketDesk:
             "comments": [{"author_id": c[0], "text": c[1], "created_at": c[2]} for c in comments],
         }
 
-    async def assign(self, ticket_id: str, assignee_id: str) -> None:
+    async def assign(self, ticket_id: str, assignee_id: str | None) -> None:
+        # Someone holding it means In progress; back in the queue means Open again.
         async with self._pool.connection() as conn:
             await conn.execute(
-                "UPDATE tickets SET assignee_id = %s, updated_at = now(), "
-                "status = CASE WHEN status = 'OPEN' THEN 'IN_PROGRESS' ELSE status END WHERE ticket_id::text = %s",
-                (assignee_id, ticket_id),
+                "UPDATE tickets SET assignee_id = %s, updated_at = now(), status = CASE "
+                "WHEN %s::text IS NOT NULL AND status = 'OPEN' THEN 'IN_PROGRESS' "
+                "WHEN %s::text IS NULL AND status = 'IN_PROGRESS' THEN 'OPEN' ELSE status END "
+                "WHERE ticket_id::text = %s",
+                (assignee_id, assignee_id, assignee_id, ticket_id),
             )
 
     async def comment(self, ticket_id: str, author_id: str, text: str, status: str | None) -> None:
@@ -398,25 +400,6 @@ class PostgresTicketDesk:
                 (status, ticket_id),
             )
 
-    async def open(self, requester_id: str, title: str, description: str, priority: str) -> str:
-        async with self._pool.connection() as conn:
-            row = await (
-                await conn.execute(
-                    "INSERT INTO tickets (title, description, priority, requester_id) VALUES (%s, %s, %s, %s) "
-                    "RETURNING ticket_id::text",
-                    (title, description, priority, requester_id),
-                )
-            ).fetchone()
-        return row[0]
-
-    async def set_fields(self, ticket_id: str, priority: str | None, status: str | None) -> None:
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE tickets SET priority = COALESCE(%s, priority), status = COALESCE(%s, status), "
-                "updated_at = now() WHERE ticket_id::text = %s",
-                (priority, status, ticket_id),
-            )
-
     async def handoff(self, run_id: str, requester_id: str, title: str, description: str, priority: str) -> str:
         async with self._pool.connection() as conn:
             row = await (
@@ -428,53 +411,3 @@ class PostgresTicketDesk:
                 )
             ).fetchone()
         return row[0]
-
-
-ACCOUNT_COLUMNS = ("username", "password_hash", "groups", "disabled", "created_by", "created_at")
-
-
-class PostgresAccountStore:
-    def __init__(self, pool: AsyncConnectionPool) -> None:
-        self._pool = pool
-
-    async def get(self, username: str) -> dict[str, Any] | None:
-        async with self._pool.connection() as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT username, password_hash, groups, disabled, created_by, created_at FROM accounts "
-                    "WHERE username = %s",
-                    (username,),
-                )
-            ).fetchone()
-        return None if row is None else dict(zip(ACCOUNT_COLUMNS, row, strict=True))
-
-    async def all(self) -> list[dict[str, Any]]:
-        async with self._pool.connection() as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT username, password_hash, groups, disabled, created_by, created_at FROM accounts "
-                    "ORDER BY username"
-                )
-            ).fetchall()
-        return [dict(zip(ACCOUNT_COLUMNS, row, strict=True)) for row in rows]
-
-    async def create(self, username: str, password_hash: str, groups: list[str], created_by: str) -> bool:
-        async with self._pool.connection() as conn:
-            row = await (
-                await conn.execute(
-                    "INSERT INTO accounts (username, password_hash, groups, created_by) VALUES (%s, %s, %s, %s) "
-                    "ON CONFLICT (username) DO NOTHING RETURNING username",
-                    (username, password_hash, groups, created_by),
-                )
-            ).fetchone()
-        return row is not None
-
-    async def update(
-        self, username: str, groups: list[str] | None, password_hash: str | None, disabled: bool | None
-    ) -> None:
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE accounts SET groups = COALESCE(%s, groups), password_hash = COALESCE(%s, password_hash), "
-                "disabled = COALESCE(%s, disabled), updated_at = now() WHERE username = %s",
-                (groups, password_hash, disabled, username),
-            )

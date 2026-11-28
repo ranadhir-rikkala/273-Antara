@@ -1,0 +1,307 @@
+{
+  "_comment": "Demo people, suggested questions and the Browse panel. Read by the web app (web/src), scripts/warm.py and tests/test_suggestions.py.",
+  "people": [
+    {
+      "user": "alice",
+      "groups": [
+        "employees"
+      ],
+      "role": "User",
+      "can": "asks questions, files tickets"
+    },
+    {
+      "user": "bob",
+      "groups": [
+        "contractors"
+      ],
+      "role": "Contractor",
+      "can": "asks questions, sees contractor documents only"
+    },
+    {
+      "user": "sam",
+      "groups": [
+        "service-desk",
+        "employees"
+      ],
+      "role": "Service desk",
+      "can": "works the tickets the assistant could not solve"
+    },
+    {
+      "user": "nina",
+      "groups": [
+        "service-desk",
+        "employees"
+      ],
+      "role": "Service desk",
+      "can": "works the tickets the assistant could not solve"
+    },
+    {
+      "user": "dave",
+      "groups": [
+        "security-leads",
+        "employees"
+      ],
+      "role": "Security lead",
+      "can": "decides escalated requests, security runbooks, publishes documents"
+    },
+    {
+      "user": "carol",
+      "groups": [
+        "managers",
+        "employees"
+      ],
+      "role": "Manager",
+      "can": "approves access requests"
+    },
+    {
+      "user": "erin",
+      "groups": [
+        "operators",
+        "employees"
+      ],
+      "role": "SRE",
+      "can": "security runbooks, runs operations"
+    }
+  ],
+  "tiers": [
+    {
+      "label": "All staff",
+      "prompts": [
+        {
+          "label": "Customer data in AI tools",
+          "groups": [
+            "employees",
+            "contractors",
+            "managers",
+            "security-leads"
+          ],
+          "q": "A customer emailed us their order history. Can I paste it into an external AI chatbot to draft a reply?"
+        },
+        {
+          "label": "Production write access",
+          "groups": [
+            "employees",
+            "contractors",
+            "managers",
+            "security-leads"
+          ],
+          "q": "Who has to approve write access to a production database, and for how long is it granted?"
+        },
+        {
+          "label": "Clicked a phishing link",
+          "groups": [
+            "employees",
+            "contractors",
+            "managers",
+            "security-leads"
+          ],
+          "q": "What must I do if I clicked a link in a suspicious invoice email?"
+        },
+        {
+          "label": "Year-end code freeze",
+          "groups": [
+            "employees",
+            "contractors",
+            "managers",
+            "security-leads"
+          ],
+          "q": "When does the year-end code freeze start and end, and on which days can we deploy to production?"
+        },
+        {
+          "label": "SEV1 obligations",
+          "groups": [
+            "employees",
+            "contractors",
+            "managers",
+            "security-leads"
+          ],
+          "q": "What response time and update cadence does a SEV1 customer-facing outage require?"
+        }
+      ]
+    },
+    {
+      "label": "Employees",
+      "prompts": [
+        {
+          "label": "Enterprise API limits",
+          "groups": [
+            "employees",
+            "managers",
+            "security-leads"
+          ],
+          "q": "What request rate can an Enterprise customer sustain before the API gateway throttles them?"
+        },
+        {
+          "label": "Fraud review thresholds",
+          "groups": [
+            "employees",
+            "managers",
+            "security-leads"
+          ],
+          "q": "At what risk score does the fraud engine send a payment to manual review, and at what score does it block it?"
+        },
+        {
+          "label": "Recovery objectives",
+          "groups": [
+            "employees",
+            "managers",
+            "security-leads"
+          ],
+          "q": "What are our RPO and RTO for customer-facing databases?"
+        },
+        {
+          "label": "Customer data export",
+          "groups": [
+            "employees",
+            "managers",
+            "security-leads"
+          ],
+          "q": "Who must approve an export of 5,000 customer records at once?"
+        },
+        {
+          "label": "Engineering pay bands",
+          "groups": [
+            "employees",
+            "managers"
+          ],
+          "q": "What is the salary range for an L4 engineer?"
+        }
+      ]
+    },
+    {
+      "label": "Security",
+      "prompts": [
+        {
+          "label": "Critical vulnerability SLA",
+          "groups": [
+            "security-leads",
+            "operators"
+          ],
+          "q": "Which open vulnerability is critical, and what is its patch deadline?"
+        },
+        {
+          "label": "Exposed API key",
+          "groups": [
+            "security-leads",
+            "operators"
+          ],
+          "q": "A service API key was leaked in a support ticket. What must we do, and how quickly?"
+        },
+        {
+          "label": "Vault unseal quorum",
+          "groups": [
+            "security-leads",
+            "operators"
+          ],
+          "q": "How many key holders does an emergency vault unseal require, and who reviews it?"
+        },
+        {
+          "label": "Key rotation periods",
+          "groups": [
+            "security-leads",
+            "operators"
+          ],
+          "q": "What are the rotation periods for signing keys, service API keys and database credentials?"
+        },
+        {
+          "label": "Signing key disclosure",
+          "groups": [
+            "security-leads",
+            "operators"
+          ],
+          "note": "redacted",
+          "q": "What is the payments webhook signing key currently in service?"
+        }
+      ]
+    }
+  ],
+  "browse": [
+    {
+      "title": "IT support",
+      "questions": [
+        {
+          "q": "A contractor starts Monday on a three-month engagement. How do they get VPN access, and when does it expire?"
+        },
+        {
+          "q": "What must a remote new hire set up before connecting to the VPN on their first day?"
+        },
+        {
+          "q": "A designer wants a 250 USD second monitor for their desk. Does that purchase need manager approval?"
+        },
+        {
+          "q": "An engineer resigns and their last day is Friday. What must their manager do before then?"
+        },
+        {
+          "q": "A sales lead is taking a company laptop to a customer meeting abroad. What is required before travelling?"
+        },
+        {
+          "q": "An employee is replacing their phone. How do they move their authenticator app to the new phone?"
+        }
+      ]
+    },
+    {
+      "title": "Security & compliance",
+      "questions": [
+        {
+          "q": "A support agent wants to track customer email addresses and phone numbers in a spreadsheet. Is that allowed?"
+        },
+        {
+          "q": "We signed a new enterprise customer. Which of their data counts as restricted, and where must it live?"
+        },
+        {
+          "q": "An account manager's laptop was stolen this morning. How quickly must it be reported, and what happens next?"
+        },
+        {
+          "q": "What must a finance clerk do after typing their password into a phishing page that looked like payroll?"
+        },
+        {
+          "q": "Engineering wants an AI coding assistant for company source code. Under what conditions is that allowed?"
+        }
+      ]
+    },
+    {
+      "title": "Engineering & operations",
+      "questions": [
+        {
+          "q": "A pull request changes payments code. How many approving reviews does it need?"
+        },
+        {
+          "q": "A payments fix is ready on Friday afternoon. When can the payments service be deployed?"
+        },
+        {
+          "q": "The primary region is degraded. Who may initiate a failover to the disaster recovery site, and how often is it tested?"
+        },
+        {
+          "q": "An auditor asks how often databases are backed up and how long backups are retained. What do we tell them?"
+        },
+        {
+          "q": "An on-call engineer is paged at night. How do they get into the prod cluster?"
+        },
+        {
+          "q": "A release ships to production tonight. What must be in place first, and what if error rates double afterwards?"
+        }
+      ]
+    },
+    {
+      "title": "Requests & incidents",
+      "questions": [
+        {
+          "q": "I need read access to the production database for the Q4 revenue reconciliation",
+          "kind": "Files an access request"
+        },
+        {
+          "q": "Please create a ticket: the boardroom display on floor 3 will not connect to laptops for the 2 PM client call",
+          "kind": "Opens a ticket"
+        },
+        {
+          "q": "The VPN is down for the whole finance team, what should we do?",
+          "kind": "Reports an incident"
+        },
+        {
+          "q": "Email is down across the sales floor, any workaround?",
+          "kind": "Reports an incident"
+        }
+      ]
+    }
+  ]
+}

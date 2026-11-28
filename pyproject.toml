@@ -71,7 +71,6 @@ include = [
     "ingest/dispatch.py",
     "api/admission.py",
     "api/surfaces.py",
-    "api/accounts.py",
     "api/auth.py",
     "api/runs.py",
     "common/passwords.py",

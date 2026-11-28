@@ -58,6 +58,18 @@ class SignozMetrics:
         return {row["metric"].get(label, "?"): float(row["value"][1]) for row in await self._query(query)}
 
 
+class SignozDashboards:
+    def __init__(self, signoz: SignozClient) -> None:
+        self._signoz = signoz
+
+    async def find(self, title: str) -> str | None:
+        reply = await self._signoz.request("GET", "/api/v2/dashboards")
+        for board in (reply.get("data") or {}).get("dashboards") or []:
+            if ((board.get("spec") or {}).get("display") or {}).get("name") == title:
+                return str(board["id"])
+        return None
+
+
 def _nanoseconds(stamp: str) -> int:
     whole, _, fraction = stamp.rstrip("Z").partition(".")
     seconds = int(datetime.fromisoformat(f"{whole}+00:00").timestamp())

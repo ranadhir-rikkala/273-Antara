@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from api.signoz import SignozClient, SignozMetrics, SignozTraces
+from api.signoz import SignozClient, SignozDashboards, SignozMetrics, SignozTraces
 
 ORG = "01a1ebb0-6944-704a-bfdf-8d7c3d463567"
 
@@ -140,3 +140,15 @@ async def test_without_a_password_requests_go_out_without_logging_in() -> None:
     assert await SignozMetrics(signoz).scalar("q") == 4.0
     assert [request.url.path for request in seen] == ["/signoz/api/v1/query"]
     assert "authorization" not in seen[0].headers
+
+
+async def test_a_dashboard_is_found_by_its_title() -> None:
+    boards = [
+        {"id": "one", "spec": {"display": {"name": "Other"}}},
+        {"id": "two", "spec": {"display": {"name": "Antara operations"}}},
+    ]
+    fake = FakeSignoz({"status": "success", "data": {"dashboards": boards}})
+    dashboards = SignozDashboards(client(fake))
+    assert await dashboards.find("Antara operations") == "two"
+    assert await dashboards.find("Missing") is None
+    assert fake.seen[-1].url.path == "/signoz/api/v2/dashboards"

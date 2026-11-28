@@ -67,6 +67,13 @@ metadata:
 data:
   config.yaml: |
     receivers:
+      # CPU, memory, network and filesystem for this node and every pod and container on it.
+      kubeletstats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: "https://${env:K8S_NODE_IP}:10250"
+        insecure_skip_verify: true
+        metric_groups: [node, pod, container]
       filelog:
         include: [/var/log/pods/antara_*/*/*.log]
         exclude:
@@ -93,6 +100,10 @@ data:
           receivers: [filelog]
           processors: [resource, batch]
           exporters: [otlp]
+        metrics:
+          receivers: [kubeletstats]
+          processors: [batch]
+          exporters: [otlp]
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -104,6 +115,7 @@ spec:
   template:
     metadata: {labels: {app: log-collector}}
     spec:
+      serviceAccountName: antara-node-metrics
       tolerations:
         - {key: antara.dev/workers-only, operator: Exists, effect: NoSchedule}
       containers:
@@ -111,6 +123,9 @@ spec:
           image: docker.io/signoz/signoz-otel-collector:v0.144.15
           command: ["/signoz-otel-collector"]
           args: ["--config=/etc/otelcol/config.yaml"]
+          env:
+            - name: K8S_NODE_IP
+              valueFrom: {fieldRef: {fieldPath: status.hostIP}}
           resources:
             requests: {cpu: 20m, memory: 64Mi}
             limits: {memory: 256Mi}
@@ -122,3 +137,113 @@ spec:
           configMap: {name: log-collector}
         - name: pods
           hostPath: {path: /var/log/pods}
+---
+# Pods, containers and nodes as SigNoz metrics: kubelet stats from each node (log-collector above)
+# and cluster state (phases, restarts, readiness, replica counts) from one cluster-metrics pod.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: antara-node-metrics
+  namespace: antara
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: antara-cluster-metrics
+  namespace: antara
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: antara-node-metrics
+rules:
+  - apiGroups: [""]
+    resources: [nodes/stats, nodes/proxy, nodes, pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: antara-node-metrics
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: antara-node-metrics}
+subjects:
+  - {kind: ServiceAccount, name: antara-node-metrics, namespace: antara}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: antara-cluster-metrics
+rules:
+  - apiGroups: [""]
+    resources: [events, namespaces, namespaces/status, nodes, nodes/spec, pods, pods/status, replicationcontrollers, replicationcontrollers/status, resourcequotas, services, persistentvolumes, persistentvolumeclaims]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: antara-cluster-metrics
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: antara-cluster-metrics}
+subjects:
+  - {kind: ServiceAccount, name: antara-cluster-metrics, namespace: antara}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-metrics
+  namespace: antara
+data:
+  config.yaml: |
+    receivers:
+      k8s_cluster:
+        collection_interval: 30s
+        node_conditions_to_report: [Ready, MemoryPressure, DiskPressure]
+        allocatable_types_to_report: [cpu, memory]
+    processors:
+      batch: {}
+    exporters:
+      otlp:
+        endpoint: signoz-otel-collector:4317
+        tls: {insecure: true}
+    service:
+      pipelines:
+        metrics:
+          receivers: [k8s_cluster]
+          processors: [batch]
+          exporters: [otlp]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cluster-metrics
+  namespace: antara
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: cluster-metrics}}
+  template:
+    metadata: {labels: {app: cluster-metrics}}
+    spec:
+      serviceAccountName: antara-cluster-metrics
+      tolerations:
+        - {key: antara.dev/workers-only, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: collector
+          image: docker.io/signoz/signoz-otel-collector:v0.144.15
+          command: ["/signoz-otel-collector"]
+          args: ["--config=/etc/otelcol/config.yaml"]
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 192Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/otelcol, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: cluster-metrics}

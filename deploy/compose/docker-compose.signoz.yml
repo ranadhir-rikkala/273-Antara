@@ -1,0 +1,187 @@
+# SigNoz for the lite stack: traces, metrics and logs from every service, and the operations dashboards.
+# Layered on top of docker-compose.yml and docker-compose.lite.yml; use scripts/lite.sh rather than calling this directly.
+#
+# Laid out like SigNoz's own Foundry compose deployment (ClickHouse + Keeper, a Postgres metastore,
+# the SigNoz server and its ingester), with versions pinned and memory capped for a 16 GB laptop.
+# SigNoz is served under /signoz on http://localhost:8301 so trace links match the k3s layout.
+
+x-signoz-app-env: &signoz-app-env
+  OTEL_ENDPOINT: http://signoz-ingester:4317
+  SIGNOZ_URL: http://signoz:8080/signoz
+  SIGNOZ_EMAIL: admin@antara.local
+  SIGNOZ_PASSWORD: Antara-Observe-2026!
+  SIGNOZ_PUBLIC_URL: http://localhost:8301/signoz
+
+x-clickhouse-dsn: &clickhouse-dsn
+  SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://signoz-clickhouse:9000
+  SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+
+services:
+  api:
+    environment: *signoz-app-env
+  gateway:
+    environment:
+      OTEL_ENDPOINT: http://signoz-ingester:4317
+  ingest-cpu:
+    environment: *signoz-app-env
+  agent:
+    environment: *signoz-app-env
+  tools:
+    environment: *signoz-app-env
+
+  signoz-keeper:
+    image: clickhouse/clickhouse-keeper:25.12.5
+    entrypoint: ["/usr/bin/clickhouse-keeper", "--config-file=/etc/clickhouse-keeper/keeper.yaml"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "clickhouse-keeper-client", "-h", "localhost", "-p", "9181", "-q", "ls"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - signoz-keeper-data:/var/lib/clickhouse-keeper
+      - ./signoz/keeper.yaml:/etc/clickhouse-keeper/keeper.yaml:ro
+    mem_limit: 160m
+    cpus: 0.5
+
+  # Fetches the histogramQuantile function ClickHouse needs for latency percentiles. Runs once.
+  signoz-clickhouse-scripts:
+    image: clickhouse/clickhouse-server:25.12.5
+    restart: on-failure
+    command:
+      - bash
+      - -c
+      - |-
+        [ -x /var/lib/clickhouse/user_scripts/histogramQuantile ] && exit 0
+        version="v0.0.1"
+        node_os=$$(uname -s | tr '[:upper:]' '[:lower:]')
+        node_arch=$$(uname -m | sed s/aarch64/arm64/ | sed s/x86_64/amd64/)
+        cd /tmp
+        wget -O histogram-quantile.tar.gz "https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2F$${version}/histogram-quantile_$${node_os}_$${node_arch}.tar.gz"
+        tar -xzf histogram-quantile.tar.gz
+        mv histogram-quantile /var/lib/clickhouse/user_scripts/histogramQuantile
+    volumes:
+      - signoz-clickhouse-scripts:/var/lib/clickhouse/user_scripts
+    mem_limit: 128m
+
+  signoz-clickhouse:
+    image: clickhouse/clickhouse-server:25.12.5
+    restart: unless-stopped
+    depends_on:
+      signoz-keeper:
+        condition: service_healthy
+      signoz-clickhouse-scripts:
+        condition: service_completed_successfully
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+      CLICKHOUSE_CONFIG: /etc/clickhouse-server/clickhouse.yaml
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - signoz-clickhouse-data:/var/lib/clickhouse
+      - signoz-clickhouse-scripts:/var/lib/clickhouse/user_scripts:ro
+      - ./signoz/clickhouse.yaml:/etc/clickhouse-server/clickhouse.yaml:ro
+      - ./signoz/functions.yaml:/etc/clickhouse-server/functions.yaml:ro
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    mem_limit: 1280m
+    cpus: 1.5
+
+  signoz-migrator:
+    image: signoz/signoz-otel-collector:v0.144.19
+    restart: on-failure
+    depends_on:
+      signoz-clickhouse:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /signoz-otel-collector migrate ready &&
+        /signoz-otel-collector migrate bootstrap &&
+        /signoz-otel-collector migrate sync up &&
+        /signoz-otel-collector migrate async up
+    environment: *clickhouse-dsn
+    mem_limit: 256m
+
+  signoz-meta-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: signoz
+      POSTGRES_USER: signoz
+      POSTGRES_PASSWORD: signoz
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signoz -d signoz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - signoz-meta-db-data:/var/lib/postgresql/data
+    mem_limit: 160m
+    cpus: 0.5
+
+  signoz:
+    image: signoz/signoz:v0.152.0
+    restart: unless-stopped
+    depends_on:
+      signoz-meta-db:
+        condition: service_healthy
+      signoz-migrator:
+        condition: service_completed_successfully
+    environment:
+      SIGNOZ_SQLSTORE_PROVIDER: postgres
+      SIGNOZ_SQLSTORE_POSTGRES_DSN: postgres://signoz:signoz@signoz-meta-db:5432/signoz?sslmode=disable
+      SIGNOZ_TELEMETRYSTORE_PROVIDER: clickhouse
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz-clickhouse:9000
+      SIGNOZ_GLOBAL_EXTERNAL__URL: http://localhost:8301/signoz
+      SIGNOZ_ALERTMANAGER_SIGNOZ_EXTERNAL__URL: http://localhost:8301/signoz
+      SIGNOZ_ANALYTICS_ENABLED: "false"
+      SIGNOZ_STATSREPORTER_ENABLED: "false"
+      SIGNOZ_EMAILING_ENABLED: "false"
+      SIGNOZ_PROMETHEUS_ACTIVE__QUERY__TRACKER_ENABLED: "false"
+      SIGNOZ_USER_ROOT_ENABLED: "true"
+      SIGNOZ_USER_ROOT_EMAIL: admin@antara.local
+      SIGNOZ_USER_ROOT_PASSWORD: Antara-Observe-2026!
+      SIGNOZ_USER_ROOT_ORG__NAME: antara
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/api/v1/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    ports:
+      - "127.0.0.1:8301:8080"
+    mem_limit: 512m
+    cpus: 1.0
+
+  signoz-ingester:
+    image: signoz/signoz-otel-collector:v0.144.19
+    restart: unless-stopped
+    depends_on:
+      signoz-migrator:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /signoz-otel-collector migrate sync check &&
+        /signoz-otel-collector --config=/etc/otel-collector-config.yaml --manager-config=/etc/opamp-config.yaml --copy-path=/var/tmp/collector-config.yaml
+    environment:
+      <<: *clickhouse-dsn
+      LOW_CARDINAL_EXCEPTION_GROUPING: "false"
+    volumes:
+      - ./signoz/ingester.yaml:/etc/otel-collector-config.yaml:ro
+      - ./signoz/opamp.yaml:/etc/opamp-config.yaml:ro
+    mem_limit: 320m
+    cpus: 0.5
+
+volumes:
+  signoz-keeper-data:
+  signoz-clickhouse-data:
+  signoz-clickhouse-scripts:
+  signoz-meta-db-data:

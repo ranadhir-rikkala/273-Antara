@@ -1,6 +1,6 @@
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from textwrap import shorten
@@ -16,7 +16,7 @@ from api.ports import (
     TicketDesk,
     TraceStore,
 )
-from common.models import AgentRunState, IngestRequest, UserContext
+from common.models import AgentRunState, IngestRequest, UserContext, VersionStatus
 
 APPROVER_GROUP = "managers"
 ESCALATION_GROUP = "security-leads"
@@ -110,11 +110,125 @@ def may_read_document(user: UserContext, groups: list[str]) -> bool:
     return bool(set(user.groups).intersection(groups))
 
 
+MAX_VERSION_NOTE = 500
+BUSY_VERSION_STATES = frozenset({VersionStatus.UPLOADED, VersionStatus.PROCESSING})
+
+
 async def readable_document(document_id: str, user: UserContext, catalog: DocumentCatalog) -> dict[str, object]:
     document = await catalog.get(document_id)
     if document is None or document["deleted"] or not may_read_document(user, document["groups"]):
         raise NotFoundError("Document not found")
     return document
+
+
+PREVIEW_CHARS = 200_000
+
+
+def _active_version(document: dict[str, Any]) -> dict[str, Any] | None:
+    return next(
+        (v for v in document.get("versions") or [] if v["version_id"] == document.get("active_version_id")), None
+    )
+
+
+def _pick_version(document: dict[str, Any], version_id: str | None) -> dict[str, Any] | None:
+    if version_id is None:
+        return _active_version(document)
+    version = next((v for v in document.get("versions") or [] if v["version_id"] == version_id), None)
+    if version is None:
+        raise NotFoundError("No such version")
+    return version
+
+
+async def document_detail(document_id: str, user: UserContext, catalog: DocumentCatalog) -> dict[str, object]:
+    """A document with its version history, minus where the files are stored."""
+    document = await readable_document(document_id, user, catalog)
+    hidden = {"object_key", "text_key"}
+    versions = [{k: v for k, v in version.items() if k not in hidden} for version in document.get("versions") or []]
+    return {**document, "versions": versions, "can_edit": may_delete(user, document)}
+
+
+async def register_version(
+    document_id: str,
+    user: UserContext,
+    filename: str | None,
+    content_type: str | None,
+    data: bytes,
+    note: str,
+    objects: ObjectStore,
+    catalog: DocumentCatalog,
+) -> IngestRequest:
+    """A new version of an existing document. It replaces the current one in search once it is indexed."""
+    document = await readable_document(document_id, user, catalog)
+    if not may_delete(user, document):
+        raise ForbiddenError("Only the owner, security leads and SREs can add a version")
+    check_upload_size(len(data))
+    note = note.strip()
+    if len(note) > MAX_VERSION_NOTE:
+        raise InvalidQuestionError(f"Keep the note under {MAX_VERSION_NOTE} characters")
+    if any(v["status"] in BUSY_VERSION_STATES for v in document.get("versions") or []):
+        raise ConflictError("The last version is still being indexed; try again when it is ready")
+    version_id = str(uuid.uuid4())
+    content_type = content_type or DEFAULT_CONTENT_TYPE
+    object_key = f"originals/{document_id}/{version_id}/{filename or document['title']}"
+    await objects.put(object_key, data, content_type)
+    await catalog.add_version(document_id, version_id, user.user_id, object_key, content_type, note)
+    return IngestRequest(
+        document_id=document_id, version_id=version_id, object_key=object_key, content_type=content_type
+    )
+
+
+async def restore_version(document_id: str, version_id: str, user: UserContext, catalog: DocumentCatalog) -> bool:
+    """Make an earlier version the one search uses. Answers cached from the other version stop being served."""
+    document = await readable_document(document_id, user, catalog)
+    if not may_delete(user, document):
+        raise ForbiddenError("Only the owner, security leads and SREs can change the current version")
+    version = _pick_version(document, version_id)
+    if version["version_id"] == document.get("active_version_id"):
+        return False
+    if version["status"] != VersionStatus.READY:
+        raise ConflictError(f"Version {version['version_number']} is {version['status']} and cannot be made current")
+    await catalog.set_active(document_id, version_id)
+    return True
+
+
+async def document_preview(
+    document_id: str,
+    user: UserContext,
+    catalog: DocumentCatalog,
+    store: ObjectStore,
+    version_id: str | None = None,
+) -> dict[str, object]:
+    """The text the assistant searches, or an older version's. None until extraction has finished."""
+    document = await readable_document(document_id, user, catalog)
+    version = _pick_version(document, version_id)
+    if version is None or not version.get("text_key"):
+        return {
+            "title": document["title"],
+            "status": version["status"] if version else "UPLOADED",
+            "text": None,
+            "truncated": False,
+        }
+    text = (await store.get(version["text_key"])).decode("utf-8", "replace")
+    return {
+        "title": document["title"],
+        "status": version["status"],
+        "text": text[:PREVIEW_CHARS],
+        "truncated": len(text) > PREVIEW_CHARS,
+    }
+
+
+async def document_file(
+    document_id: str,
+    user: UserContext,
+    catalog: DocumentCatalog,
+    store: ObjectStore,
+    version_id: str | None = None,
+) -> tuple[bytes, str, str]:
+    document = await readable_document(document_id, user, catalog)
+    version = _pick_version(document, version_id)
+    if version is None:
+        raise NotFoundError("This document has no file yet")
+    return await store.get(version["object_key"]), version["content_type"], document["title"]
 
 
 def may_delete(user: UserContext, document: dict[str, Any]) -> bool:
@@ -123,33 +237,6 @@ def may_delete(user: UserContext, document: dict[str, Any]) -> bool:
 
 def mark_deletable(user: UserContext, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**document, "can_delete": may_delete(user, document)} for document in documents]
-
-
-async def register_version(
-    user: UserContext,
-    document_id: str,
-    filename: str | None,
-    content_type: str | None,
-    data: bytes,
-    objects: ObjectStore,
-    catalog: DocumentCatalog,
-) -> IngestRequest:
-    await authorize_delete(document_id, user, catalog)
-    check_upload_size(len(data))
-    version_id = str(uuid.uuid4())
-    content_type = content_type or DEFAULT_CONTENT_TYPE
-    object_key = f"originals/{document_id}/{version_id}/{filename or DEFAULT_TITLE}"
-    await objects.put(object_key, data, content_type)
-    await catalog.add_version(document_id, version_id, object_key, content_type)
-    return IngestRequest(
-        document_id=document_id, version_id=version_id, object_key=object_key, content_type=content_type
-    )
-
-
-async def change_audience(user: UserContext, document_id: str, groups: list[str], catalog: DocumentCatalog) -> None:
-    await authorize_delete(document_id, user, catalog)
-    check_sharing(user, groups)
-    await catalog.set_groups(document_id, groups)
 
 
 async def authorize_delete(document_id: str, user: UserContext, catalog: DocumentCatalog) -> None:
@@ -378,11 +465,50 @@ async def desk_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, now: 
     return {**_desk_item(ticket, now), "comments": comments}
 
 
-async def assign_ticket(user: UserContext, desk: TicketDesk, ticket_id: str) -> None:
+async def _requesters_ticket(user: UserContext, desk: TicketDesk, ticket_id: str) -> dict[str, Any]:
+    ticket = await desk.ticket(ticket_id)
+    if ticket is None or (ticket["requester_id"] != user.user_id and DESK_GROUP not in user.groups):
+        raise NotFoundError("Ticket not found")
+    return ticket
+
+
+async def my_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, now: datetime) -> dict[str, Any]:
+    """A ticket as the person who raised it sees it: the description and every reply."""
+    ticket = await _requesters_ticket(user, desk, ticket_id)
+    comments = [
+        {**comment, "created_at": comment["created_at"].isoformat()} for comment in ticket.get("comments") or []
+    ]
+    return {**_desk_item(ticket, now), "comments": comments}
+
+
+async def reply_as_requester(user: UserContext, desk: TicketDesk, ticket_id: str, text: str) -> None:
+    reply = clean_question(text)
+    if (await _requesters_ticket(user, desk, ticket_id))["status"] == "RESOLVED":
+        raise ConflictError("This ticket is resolved; ask the assistant to open a new request")
+    await desk.comment(ticket_id, user.user_id, reply, None)
+
+
+def desk_agents(
+    user: UserContext, configured: Sequence[str], login_users: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """Who a ticket can be assigned to: the configured agents, desk accounts that sign in, and the caller."""
+    _require_desk(user)
+    signed_in = [name for name, account in login_users.items() if DESK_GROUP in (account.get("groups") or [])]
+    return sorted({*configured, *signed_in, user.user_id})
+
+
+async def assign_ticket(
+    user: UserContext, desk: TicketDesk, ticket_id: str, assignee_id: str | None = "", agents: Sequence[str] = ()
+) -> None:
+    """Give a ticket to someone on the desk. Empty means the caller takes it; None puts it back in the queue."""
     _require_desk(user)
     if (await _open_ticket(desk, ticket_id))["status"] == "RESOLVED":
         raise ConflictError("This ticket is already resolved")
-    await desk.assign(ticket_id, user.user_id)
+    if assignee_id == "":
+        assignee_id = user.user_id
+    elif assignee_id is not None and assignee_id not in agents:
+        raise InvalidQuestionError(f"{assignee_id} is not on the service desk")
+    await desk.assign(ticket_id, assignee_id)
 
 
 async def reply_to_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, text: str, resolve: bool) -> None:
@@ -403,57 +529,3 @@ async def hand_off(
     description = f"{user.user_id} asked: {asked}\n\nThe assistant answered: {state.answer or '(no answer)'}"
     ticket_id = await desk.handoff(run_id, user.user_id, title, description, HANDOFF_PRIORITY)
     return {"ticket_id": ticket_id, "reference": f"TKT-{ticket_id[:8]}"}
-
-
-TICKET_TITLE_CHARS = 120
-
-
-def _priority(priority: str) -> str:
-    if priority not in SLA:
-        raise InvalidQuestionError(f"Priority must be one of {', '.join(SLA)}")
-    return priority
-
-
-async def open_ticket(
-    user: UserContext, desk: TicketDesk, title: str, description: str, priority: str
-) -> dict[str, str]:
-    heading = clean_question(title)
-    if len(heading) > TICKET_TITLE_CHARS:
-        raise InvalidQuestionError(f"Keep the title under {TICKET_TITLE_CHARS} characters")
-    ticket_id = await desk.open(user.user_id, heading, clean_question(description), _priority(priority))
-    return {"ticket_id": ticket_id, "reference": f"TKT-{ticket_id[:8]}"}
-
-
-async def _own_ticket(user: UserContext, desk: TicketDesk, ticket_id: str) -> dict[str, Any]:
-    ticket = await desk.ticket(ticket_id)
-    if ticket is None or ticket["requester_id"] != user.user_id:
-        raise NotFoundError("Ticket not found")
-    return ticket
-
-
-def _reopened(ticket: dict[str, Any]) -> str:
-    return "IN_PROGRESS" if ticket["assignee_id"] else "OPEN"
-
-
-async def my_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, now: datetime) -> dict[str, Any]:
-    ticket = await _own_ticket(user, desk, ticket_id)
-    comments = [{**comment, "created_at": comment["created_at"].isoformat()} for comment in ticket["comments"]]
-    return {**_desk_item(ticket, now), "comments": comments}
-
-
-async def requester_reply(user: UserContext, desk: TicketDesk, ticket_id: str, text: str) -> None:
-    ticket = await _own_ticket(user, desk, ticket_id)
-    reply = clean_question(text)
-    status = _reopened(ticket) if ticket["status"] == "RESOLVED" else None
-    await desk.comment(ticket_id, user.user_id, reply, status)
-
-
-async def change_ticket(
-    user: UserContext, desk: TicketDesk, ticket_id: str, priority: str | None, reopen: bool
-) -> None:
-    _require_desk(user)
-    ticket = await _open_ticket(desk, ticket_id)
-    if reopen and ticket["status"] != "RESOLVED":
-        raise ConflictError("Only a resolved ticket can be reopened")
-    status = _reopened(ticket) if reopen else None
-    await desk.set_fields(ticket_id, _priority(priority) if priority else None, status)

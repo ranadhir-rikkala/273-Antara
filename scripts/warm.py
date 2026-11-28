@@ -1,8 +1,8 @@
 import argparse
 import asyncio
+import json
 import os
 import time
-from html.parser import HTMLParser
 from pathlib import Path
 
 import httpx
@@ -10,40 +10,17 @@ import httpx
 from agent.triage import classify_by_rules, needs_model
 from common.models import Intent
 
-PAGE = Path(__file__).resolve().parent.parent / "api" / "static" / "index.html"
+CATALOG = Path(__file__).resolve().parent.parent / "api" / "static" / "suggestions.json"
 DONE = {"COMPLETED", "DENIED", "FAILED", "WAITING_APPROVAL", "ESCALATED"}
 
 
-class Samples(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.users: list[tuple[str, str]] = []
-        self.chips: list[tuple[str, set[str]]] = []
-        self.browse: list[str] = []
-        self._select = ""
-        self._browse = False
+class Samples:
+    """The demo people and suggested questions the helpdesk shows, from api/static/suggestions.json."""
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values = {key: value or "" for key, value in attrs}
-        if tag == "select":
-            self._select = values.get("id", "")
-        elif tag == "option" and self._select == "who" and "|" in values.get("value", ""):
-            user, groups = values["value"].split("|", 1)
-            self.users.append((user, groups))
-        elif tag == "button" and "sample" in values.get("class", "").split():
-            self.chips.append((values["data-q"], set(values["data-groups"].split(","))))
-        elif tag == "button" and "browse-q" in values.get("class", "").split():
-            self._browse = True
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "select":
-            self._select = ""
-        elif tag == "button":
-            self._browse = False
-
-    def handle_data(self, data: str) -> None:
-        if self._browse and data.strip():
-            self.browse.append(data.strip())
+    def __init__(self, catalog: dict) -> None:
+        self.users = [(person["user"], ",".join(person["groups"])) for person in catalog["people"]]
+        self.chips = [(prompt["q"], set(prompt["groups"])) for tier in catalog["tiers"] for prompt in tier["prompts"]]
+        self.browse = [item["q"] for group in catalog["browse"] for item in group["questions"]]
 
 
 def plain_question(question: str) -> bool:
@@ -75,20 +52,8 @@ async def ask(client: httpx.AsyncClient, user: str, groups: str, question: str, 
     return "TIMEOUT", False
 
 
-async def wait_for_api(client: httpx.AsyncClient, attempts: int = 30, pause: float = 2) -> None:
-    for attempt in range(1, attempts + 1):
-        try:
-            (await client.get("/healthz")).raise_for_status()
-            return
-        except httpx.TransportError:
-            if attempt == attempts:
-                raise
-            await asyncio.sleep(pause)
-
-
 async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None:
-    samples = Samples()
-    samples.feed(PAGE.read_text())
+    samples = Samples(json.loads(CATALOG.read_text()))
     jobs = plan(samples, browse)
     gate = asyncio.Semaphore(concurrency)
     tally: dict[str, list[int]] = {user: [0, 0, 0] for user, _ in samples.users}
@@ -101,7 +66,6 @@ async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None
         print(f"{'cached' if cached else status.lower():<10} {user:<6} {question}")
 
     async with httpx.AsyncClient(base_url=api, timeout=30) as client:
-        await wait_for_api(client)
         await asyncio.gather(*(one(client, *job) for job in jobs))
     print(f"\n{len(jobs)} questions in {time.perf_counter() - started:.0f}s")
     for user, (cached, fresh, other) in tally.items():

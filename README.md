@@ -10,7 +10,7 @@ Needs a Mac with 24 GB of RAM or more and about 60 GB of free disk. Nothing has 
 
 `scripts/setup.sh` installs Homebrew (it asks for your Mac password once), Colima, Docker, kubectl, git and Python; starts Docker with 8 CPUs and 16 GB; clones this repository into `~/273-Antara`; starts a two-node Kubernetes cluster in Docker; installs KEDA; builds and deploys every service (about 36 pods, including SigNoz for traces, metrics and logs); downloads the two models; blocks internet access again and loads the demo documents. The first run takes 20 to 40 minutes, mostly downloads. Running it again (`~/273-Antara/scripts/setup.sh`) skips whatever is already done.
 
-Then open the helpdesk at http://localhost:8000, the operations console at http://localhost:8000/ops (choose erin · Operator) and SigNoz at http://localhost:8000/signoz. `python3 scripts/smoke.py` clicks every button and should end with 42/42 passed.
+Then open the helpdesk at http://localhost:8000, the operations controls at http://localhost:8000/#operations (choose erin · SRE) and the operations dashboards at http://localhost:8000/ops, which open in SigNoz. `python3 scripts/smoke.py` clicks every button and should end with 42/42 passed.
 
 Later starts: `colima start --cpu 8 --memory 16`, then `scripts/local-cluster.sh`. To run on one node with fewer pods, `scripts/local-cluster.sh worker-off`; `worker-on` brings node 2 back.
 
@@ -59,7 +59,7 @@ Pass references to privately stored documents, prompts, and results through Temp
 
 ## Development
 
-The code is a Python monorepo: `common/` holds the shared contracts, and `api/`, `ingest/`, `agent/`, `gateway/` and `reconciler/` each hold one service. Start the whole stack locally with:
+The code is a Python monorepo: `common/` holds the shared contracts, and `api/`, `ingest/`, `agent/`, `gateway/` and `reconciler/` each hold one service. On a laptop, `scripts/lite.sh up` runs a capped version with SigNoz (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#lite-stack-for-uiux-review)). Start the whole stack locally with:
 
 ```bash
 docker compose -f deploy/compose/docker-compose.yml up -d --build

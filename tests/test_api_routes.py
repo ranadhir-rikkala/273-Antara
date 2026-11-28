@@ -57,22 +57,14 @@ def temporal() -> Temporal:
     return Temporal()
 
 
-accounts_store = None
-
-
 @pytest.fixture
 async def client(temporal: Temporal):
-    global accounts_store
-    from tests.test_accounts import Store
-
-    accounts_store = Store()
     api_app.app.dependency_overrides = {
         api_app.catalog: lambda: FakeCatalog(dict(DOCUMENTS)),
         api_app.temporal: lambda: temporal,
         api_app.objects: lambda: FakeObjectStore(),
         api_app.admission: lambda: None,
         api_app.admit_ingest: lambda: None,
-        api_app.account_store: lambda: accounts_store,
     }
     transport = httpx.ASGITransport(app=api_app.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
@@ -178,24 +170,14 @@ async def test_sessions_are_secure_cookies_behind_https(client: httpx.AsyncClien
 
 async def test_tool_pages_are_for_operators_only(client: httpx.AsyncClient, password_mode) -> None:
     response = await client.get("/auth/check/operators")
-    assert response.status_code == 302 and response.headers["location"] == "/ops"
+    assert response.status_code == 302 and response.headers["location"] == "/#operations"
     await client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})
     assert (await client.get("/auth/check/operators")).status_code == 403
     await client.post("/auth/login", json={"username": "erin", "password": "erin-pw"})
     assert (await client.get("/auth/check/operators")).status_code == 204
 
 
-async def test_the_shared_login_script_is_served(client: httpx.AsyncClient) -> None:
-    response = await client.get("/login.js")
-    assert response.status_code == 200 and "javascript" in response.headers["content-type"]
-
-
-async def test_the_shared_layout_stylesheet_is_served(client: httpx.AsyncClient) -> None:
-    response = await client.get("/shell.css")
-    assert response.status_code == 200 and response.headers["content-type"].startswith("text/css")
-
-
-async def test_auth_config_names_the_environment_and_never_lists_who_can_sign_in(
+async def test_auth_config_names_the_environment_and_lists_users_only_in_password_mode(
     client: httpx.AsyncClient, monkeypatch
 ) -> None:
     from common.config import settings
@@ -205,12 +187,8 @@ async def test_auth_config_names_the_environment_and_never_lists_who_can_sign_in
     monkeypatch.setattr(settings, "environment_label", "aws · k3s")
     monkeypatch.setattr(settings, "auth_mode", "password")
     monkeypatch.setattr(settings, "login_users", {"erin": {}, "alice": {}})
-    monkeypatch.setattr(settings, "temporal_ui_url", "http://localhost:8243")
-    monkeypatch.setattr(settings, "signoz_ui_url", "")
     config = (await client.get("/auth/config")).json()
-    assert config["environment"] == "aws · k3s" and config["users"] == []
-    assert config["links"] == {"signoz": "", "temporal": "http://localhost:8243"}
-    assert config["roles"]["admins"] == "Admin" and config["roles"]["service-desk"] == "Service desk"
+    assert config["environment"] == "aws · k3s" and config["users"] == ["alice", "erin"]
 
 
 async def test_the_document_list_marks_what_each_user_may_delete(client: httpx.AsyncClient) -> None:
@@ -227,16 +205,55 @@ async def test_deleting_a_document_twice_is_accepted_both_times(client: httpx.As
     assert temporal.started == ["delete-handbook"]
 
 
-async def test_the_self_hosted_fonts_are_served_and_nothing_else_from_that_folder(client: httpx.AsyncClient) -> None:
-    font = await client.get("/fonts/hind-400.woff2")
-    assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
-    assert (await client.get("/fonts/../app.py")).status_code == 404
+async def test_the_web_app_and_its_assets_are_served(client: httpx.AsyncClient, tmp_path, monkeypatch) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "assets" / "app.js").write_text("console.log(1)")
+    monkeypatch.setattr(api_app, "APP_DIR", tmp_path)
+    page = await client.get("/")
+    assert (
+        page.status_code == 200 and page.text == "<div id=root></div>" and page.headers["cache-control"] == "no-cache"
+    )
+    script = await client.get("/assets/app.js")
+    assert script.status_code == 200 and script.headers["content-type"].startswith("text/javascript")
+    assert "immutable" in script.headers["cache-control"]
+    assert (await client.get("/assets/../app.py")).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/", "/ops", "/login.js", "/shell.css"])
-async def test_pages_are_revalidated_so_a_deploy_never_leaves_stale_ones(client: httpx.AsyncClient, path: str) -> None:
-    response = await client.get(path)
-    assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+async def test_a_missing_web_build_says_how_to_build_it(client: httpx.AsyncClient, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(api_app, "APP_DIR", tmp_path / "missing")
+    page = await client.get("/")
+    assert page.status_code == 503 and "npm run build" in page.text
+
+
+class Dashboards:
+    def __init__(self, found: str | None, title: str = "Antara operations") -> None:
+        self.found = found
+        self.title = title
+
+    async def find(self, title: str) -> str | None:
+        assert title == self.title
+        return self.found
+
+
+@pytest.mark.parametrize(("found", "location"), [("abc", "/signoz/dashboard/abc"), (None, "/signoz/dashboard")])
+async def test_the_ops_console_opens_the_signoz_operations_dashboard(
+    client: httpx.AsyncClient, found: str | None, location: str
+) -> None:
+    api_app.app.dependency_overrides[api_app.dashboards] = lambda: Dashboards(found)
+    response = await client.get("/ops")
+    assert response.status_code == 302 and response.headers["location"] == location
+
+
+async def test_auth_config_tells_the_app_where_signoz_and_temporal_are(client: httpx.AsyncClient, monkeypatch) -> None:
+    from common.config import settings
+
+    monkeypatch.setattr(settings, "signoz_public_url", "http://localhost:8301/signoz/")
+    monkeypatch.setattr(settings, "temporal_ui_url", "http://localhost:8243")
+    monkeypatch.setattr(settings, "llm_model", "qwen2.5-lite")
+    config = (await client.get("/auth/config")).json()
+    assert config["model"] == "qwen2.5-lite"
+    assert config["signoz_url"] == "http://localhost:8301/signoz" and config["temporal_url"] == "http://localhost:8243"
 
 
 class Boundary:
@@ -372,34 +389,28 @@ async def test_a_request_card_is_served_only_to_the_asker_and_only_for_requests(
     assert "Read access to prod db" in texts and "Waiting on a manager" in texts
 
 
-async def test_an_admin_creates_an_account_that_can_then_sign_in(client: httpx.AsyncClient, password_mode) -> None:
-    from common.config import settings
-    from common.passwords import hash_password
-
-    settings.login_users["root"] = {"groups": ["admins"], "password": hash_password("root-pw", iterations=1000)}
-    body = {"username": "sam", "password": "service desk pw", "groups": ["service-desk", "employees"]}
-    assert (await client.post("/admin/accounts", json=body)).status_code == 401
-    await client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})
-    assert (await client.post("/admin/accounts", json=body)).status_code == 403
-    assert (await client.get("/admin/accounts")).status_code == 403
-    await client.post("/auth/login", json={"username": "root", "password": "root-pw"})
-    made = await client.post("/admin/accounts", json=body)
-    assert made.status_code == 201 and made.json()["groups"] == ["employees", "service-desk"]
-    assert (await client.post("/admin/accounts", json=body)).status_code == 409
-    weak = {**body, "username": "weak", "password": "short"}
-    assert (await client.post("/admin/accounts", json=weak)).status_code == 422
-    names = [row["username"] for row in (await client.get("/admin/accounts")).json()]
-    assert "sam" in names and "root" in names
-    changed = await client.patch("/admin/accounts/sam", json={"groups": ["managers"]})
-    assert changed.status_code == 200 and changed.json()["groups"] == ["managers"]
-    assert (await client.patch("/admin/accounts/nobody", json={"disabled": True})).status_code == 404
-    signed_in = await client.post("/auth/login", json={"username": "sam", "password": "service desk pw"})
-    assert signed_in.status_code == 200 and signed_in.json()["groups"] == ["managers"]
-    await client.post("/auth/login", json={"username": "root", "password": "root-pw"})
-    await client.patch("/admin/accounts/sam", json={"disabled": True})
-    refused = await client.post("/auth/login", json={"username": "sam", "password": "service desk pw"})
-    assert refused.status_code == 401
+async def test_a_document_preview_and_its_file_are_only_for_readers(client: httpx.AsyncClient) -> None:
+    version = {
+        "version_id": "v1",
+        "status": "READY",
+        "object_key": "raw/s",
+        "text_key": "text/s",
+        "content_type": "text/markdown",
+    }
+    document = {**DOCUMENTS["secret"], "active_version_id": "v1", "versions": [version]}
+    api_app.app.dependency_overrides[api_app.catalog] = lambda: FakeCatalog({"secret": document})
+    api_app.app.dependency_overrides[api_app.objects] = lambda: FakeObjectStore(
+        {"text/s": b"# Runbook", "raw/s": b"raw"}
+    )
+    assert (await client.get("/documents/secret/content", headers=ALICE)).status_code == 404
+    assert (await client.get("/documents/secret/file", headers=ALICE)).status_code == 404
+    assert (await client.get("/documents/secret/content", headers=DAVE)).json()["text"] == "# Runbook"
+    file = await client.get("/documents/secret/file", headers=DAVE)
+    assert file.content == b"raw" and file.headers["content-disposition"].startswith("inline")
+    assert file.headers["cache-control"] == "private, no-store"
 
 
-async def test_sign_in_is_off_outside_password_mode(client: httpx.AsyncClient) -> None:
-    assert (await client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})).status_code == 401
+async def test_the_kubernetes_dashboard_has_its_own_short_link(client: httpx.AsyncClient) -> None:
+    api_app.app.dependency_overrides[api_app.dashboards] = lambda: Dashboards("k8s", "Antara Kubernetes")
+    response = await client.get("/ops/kubernetes")
+    assert response.status_code == 302 and response.headers["location"] == "/signoz/dashboard/k8s"

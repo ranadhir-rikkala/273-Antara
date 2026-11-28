@@ -26,11 +26,27 @@ The compose setup has no tracing backend; observability (SigNoz) runs in the clu
 
 The gateway forwards to Ollama on the host at `http://host.docker.internal:11434/v1`. Point it elsewhere with `LLM_UPSTREAM_URL` and `EMBED_UPSTREAM_URL`.
 
-The schema files in `deploy/sql` only run on an empty database. After pulling new schema files, reset the local data with `docker compose -f deploy/compose/docker-compose.yml down -v`. Schemas `009` to `011` are additive and safe to run on a live database instead: `scripts/migrate.sh compose` (or `scripts/migrate.sh k3s`; `scripts/local-deploy.sh` runs it).
+The schema files in `deploy/sql` only run on an empty database. After pulling new schema files, reset the local data with `docker compose -f deploy/compose/docker-compose.yml down -v`. `009_service_desk.sql` is additive and safe to run on a live database instead: `psql -U antara < deploy/sql/009_service_desk.sql` (on the lite stack, through `docker compose -p antara-lite ... exec -T app-db`).
 
-### Accounts and sign-in
+### Lite stack for UI/UX review
 
-With `AUTH_MODE=password`, people sign in with accounts instead of the identity picker. `LOGIN_USERS` (JSON: name → groups and a `common.passwords` hash) holds the bootstrap admin; give it the `admins` group. Admins then open **Accounts** in the helpdesk to create accounts, assign roles (User, Contractor, Manager, Security lead, Service desk, SRE, Admin), reset passwords and disable accounts; these live in the `accounts` table. Scripts that act for a user (`seed.sh`, `demo_data.py`, `smoke.py`, `ask.py`, `evals.run`) need `ANTARA_SERVICE_TOKEN`; `python -m evals.ux` signs in for real and needs `ANTARA_DEMO_PASSWORD` (shared by the demo accounts) and `ANTARA_ADMIN_PASSWORD`.
+A laptop-sized stack (tested on a 16 GB Mac). `scripts/lite.sh up` builds the web app, then starts 18 small containers with memory caps: the app services, the 1.5B chat model and the embedding model in an Ollama container, and SigNoz (ClickHouse, its keeper and metastore, the server and the ingester). Nothing has to be installed on the Mac except Docker and Node.js. `scripts/lite.sh seed` loads the demo documents and `scripts/lite.sh demo` resets the requests and seeds the demo scenarios, like `scripts/demo-data.sh fresh`.
+
+| What | Where |
+| --- | --- |
+| Helpdesk | http://localhost:8010 |
+| Operations controls (erin · SRE) | http://localhost:8010/#operations |
+| Operations dashboards | http://localhost:8010/ops, which opens SigNoz; `admin@antara.local` / `Antara-Observe-2026!` |
+| SigNoz | http://localhost:8301/signoz |
+| Temporal UI | http://localhost:8243 |
+
+Every port is bound to 127.0.0.1. The chat model is `qwen2.5-lite`: `qwen2.5:1.5b` with its thread count fixed at 6. Without the cap llama.cpp starts one thread per core, fights the other containers for CPU and slows from about 90 to under 1 token a second. `NO_SIGNOZ=1 scripts/lite.sh up` leaves SigNoz out and saves about 2.5 GB; answers still work, but the dashboards, traces and the per-answer network check do not. To use Ollama on the Mac instead of the container, set `LLM_UPSTREAM_URL=http://host.docker.internal:11434/v1`.
+
+Compared with k3s there is no GPU lane, reconciler schedule, KEDA or NetworkPolicy, so the chaos actions are off and **the boundary shows Open: containers can reach the internet**. `python -m evals.ux --api http://localhost:8010` (after `scripts/lite.sh demo`) walks every journey. `scripts/lite.sh down` stops it and `scripts/lite.sh reset` also deletes its data.
+
+### Web app
+
+The helpdesk is a React app in `web/` built with [assistant-ui](https://www.assistant-ui.com/) (the chat thread, composer, messages and markdown) and the shadcn/ui components assistant-ui is built on (sidebar, cards, dialogs, tables, forms). The chat uses assistant-ui's external-store runtime over Antara's own API: a question starts a Temporal agent run, and the message follows it by polling, so answers survive a reload or an outage. `npm run build` in `web/` writes it to `api/static/app`, which the API serves at `/`; the Dockerfile builds it too. For live reload, run `npm run dev` in `web/` (it proxies the API on :8010) and open http://localhost:5173. The demo people and suggested questions live in `api/static/suggestions.json`, shared by the app, `scripts/warm.py` and the tests. Chats are assistant-ui threads saved per person in the browser (each question in them is a server-side run). Clicking a document, or a source under an answer, opens it in a side panel (`/documents/{id}/content` for the text, `/documents/{id}/file` for the original); clicking a ticket under My requests opens its description and the whole conversation with the service desk, where the requester can reply (`/me/tickets/{id}`). The look lives in the theme tokens in `web/src/index.css`.
 
 ## Demo identities
 
@@ -79,7 +95,7 @@ for pod in ollama-0 ollama-1; do kubectl -n antara exec $pod -- ollama pull qwen
 scripts/local-deploy.sh
 ```
 
-SigNoz (traces, metrics and alerts in one place) is at `/signoz`, with no login: it runs in impersonation mode, so every visitor is an administrator. The two OpenTelemetry collectors send it every span, and its own collector scrapes every pod annotated `prometheus.io/scrape`. A log collector on each node (DaemonSet `log-collector`) tails the pods' log files and sends every line to SigNoz Logs, with the container name as the service. The ops console reads its numbers from SigNoz. The Temporal UI is at `/temporal`, read-only, also with no login. Anyone who can reach the app can read both, including every question and answer in the Temporal UI.
+SigNoz (traces, metrics and alerts in one place) is at `/signoz`, with no login: it runs in impersonation mode, so every visitor is an administrator. The two OpenTelemetry collectors send it every span, and its own collector scrapes every pod annotated `prometheus.io/scrape`. A log collector on each node (DaemonSet `log-collector`) tails the pods' log files and sends every line to SigNoz Logs, with the container name as the service. `/ops` opens the **Antara operations** dashboard in SigNoz (traffic, latency and errors per service, Temporal workers and queue backlog, the model gateway, the ops event log and warnings), created by `python3 scripts/signoz_dashboards.py`. The actions SigNoz cannot run (incidents, egress checks, chaos, the reconciler, request lookup) are on the helpdesk's Operations page, for operators. The Temporal UI is at `/temporal`, read-only, also with no login. Anyone who can reach the app can read both, including every question and answer in the Temporal UI.
 
 SigNoz is rendered from its Helm chart into plain manifests by `scripts/render-signoz.sh` (rerun it after changing `deploy/signoz/values.yaml`). ClickHouse needs a small helper binary at start; it is baked into a local image (`deploy/signoz/udf`, checksum-pinned) instead of being downloaded, because pods cannot reach the internet.
 
@@ -110,7 +126,7 @@ Read [AGENTS.md](../AGENTS.md) first: services hold the rules, adapters hold the
 | `scripts/integration.sh` | Every Postgres adapter against a real pgvector database | Docker |
 | `python -m evals.run` | Model behaviour: right answers, right citations, no leaks, no invented confirmations | A running stack with models |
 | `python -m evals.run --cases evals/demo.json` | The 74 questions most likely in the live demo, across every user and harness layer, including multi-fact questions that must contain every fact. Run it before every demo | A running stack with the demo documents |
-| `python -m evals.ux` | 16 persona journeys in a real browser: what each role can see and click, approve and deny round trips, the scope the approver sees, refusals, redaction, incident status, upload and delete, reload, phone layout, ops console | A running stack seeded with `scripts/demo-data.sh fresh`, and `pip install -e '.[ux]'` |
+| `python -m evals.ux` | 21 persona journeys in a real browser: what each role can see and click, approve and deny round trips, the scope the approver sees, refusals, redaction, incident status, upload and delete, reload, phone layout, the Operations page and the SigNoz hand-off | A running stack seeded with `scripts/demo-data.sh fresh`, and `pip install -e '.[ux]'` |
 
 The eval suite must stay at 100%. When you find a new hallucination, add a case to `evals/cases.json` that reproduces it, watch it fail, then fix the harness.
 

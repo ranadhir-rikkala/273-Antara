@@ -46,7 +46,8 @@ metadata:
   namespace: antara
 spec:
   podSelector:
-    matchExpressions: [{key: app, operator: In, values: [api]}]
+    # The API and the two metrics collectors talk to the Kubernetes API; the node collector also reads the kubelet.
+    matchExpressions: [{key: app, operator: In, values: [api, cluster-metrics, log-collector]}]
   policyTypes: [Egress]
   egress:
     - to:
@@ -56,6 +57,7 @@ spec:
       ports:
         - {protocol: TCP, port: 443}
         - {protocol: TCP, port: 6443}
+        - {protocol: TCP, port: 10250}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

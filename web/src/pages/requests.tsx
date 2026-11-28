@@ -1,0 +1,80 @@
+import { ChevronRightIcon, KeyRoundIcon, SirenIcon, TicketIcon } from "lucide-react";
+import { useState } from "react";
+import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
+import { requestTone, usePreview, type RequestItem } from "@/components/preview";
+import { api } from "@/lib/api";
+import { DATE_TIME, minutesAgo } from "@/lib/antara";
+import { usePolled } from "@/lib/session";
+import { cn } from "@/lib/utils";
+
+export type { RequestItem };
+
+const KINDS = {
+  access: { name: "Access request", icon: KeyRoundIcon, label: "Your reason" },
+  ticket: { name: "Ticket", icon: TicketIcon, label: "Latest reply" },
+  incident: { name: "Incident", icon: SirenIcon, label: "Latest update" },
+};
+
+export function useRequests() {
+  return usePolled(() => api<RequestItem[]>("/me/requests"));
+}
+
+export function RequestsPage() {
+  const [show, setShow] = useState<"all" | "open">("all");
+  const { data: items, error } = useRequests();
+  const { openRequest } = usePreview();
+  const shown = (items || []).filter((item) => show === "all" || item.open);
+
+  return (
+    <Page>
+      <PageHeader title="My requests">
+        <Filter value={show} onChange={setShow} options={[["all", "All"], ["open", "Open"]]} />
+      </PageHeader>
+      <ErrorText>{error}</ErrorText>
+      {items && !shown.length ? (
+        <Empty title={items.length ? "Nothing open right now" : "No requests yet"}>
+          {!items.length && "Ask the assistant for access, a ticket or to report an outage, and it shows up here."}
+        </Empty>
+      ) : (
+        <List>
+          {shown.map((item) => {
+            const kind = KINDS[item.kind] ?? KINDS.ticket;
+            const when = item.updated_at ? `Updated ${minutesAgo(item.updated_at)}` : null;
+            const until = item.expires_at ? `Until ${DATE_TIME.format(new Date(item.expires_at))}` : null;
+            return (
+              <li key={`${item.kind}-${item.id}`} className={cn("request", !item.open && "closed")}>
+                <button type="button" onClick={() => openRequest(item)} className="hover:bg-accent/60 group flex w-full items-start gap-4 px-5 py-4 text-start transition-colors">
+                  <kind.icon className={cn("text-muted-foreground mt-0.5 size-4 shrink-0", !item.open && "text-faint")} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className={cn("font-medium", !item.open && "text-muted-foreground")}>{item.title}</span>
+                    </div>
+                    {item.detail && (
+                      <p className="text-muted-foreground line-clamp-2 text-sm">
+                        <span className="text-faint">{kind.label}: </span>
+                        {item.detail}
+                      </p>
+                    )}
+                    {item.note && (
+                      <p className="text-muted-foreground text-sm">
+                        <span className="text-faint">Approver's note: </span>
+                        {item.note}
+                      </p>
+                    )}
+                    <p className="text-faint flex flex-wrap gap-x-3 text-xs">
+                      <span>{kind.name}{item.kind === "ticket" ? ` ${item.id}` : ""}</span>
+                      {when && <span>{when}</span>}
+                      {until && <span>{until}</span>}
+                    </p>
+                  </div>
+                  <StatusBadge tone={requestTone(item.status)} className="state">{item.status}</StatusBadge>
+                  <ChevronRightIcon className="text-faint mt-1 size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              </li>
+            );
+          })}
+        </List>
+      )}
+    </Page>
+  );
+}

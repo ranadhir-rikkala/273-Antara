@@ -1,5 +1,4 @@
-import html
-import re
+import json
 from pathlib import Path
 
 import pytest
@@ -7,13 +6,9 @@ import pytest
 from agent.triage import classify_by_rules, needs_model
 from common.models import Intent
 
-PAGE = (Path(__file__).parents[1] / "api" / "static" / "index.html").read_text()
-CHIPS = [html.unescape(q) for q in re.findall(r'class="sample"[^>]*data-q="([^"]+)"', PAGE)]
-BROWSE = re.search(r'<dialog id="browse"[^>]*>(.*?)</dialog>', PAGE, re.S).group(1)
-GROUPS = {
-    html.unescape(label): [html.unescape(q) for q in re.findall(r'class="browse-q"[^>]*>([^<]+)</button>', body)]
-    for label, body in re.findall(r'<section class="browse-group">\s*<h3>([^<]+)</h3>(.*?)</section>', BROWSE, re.S)
-}
+DATA = json.loads((Path(__file__).parents[1] / "api" / "static" / "suggestions.json").read_text())
+CHIPS = [prompt["q"] for tier in DATA["tiers"] for prompt in tier["prompts"]]
+GROUPS = {group["title"]: [item["q"] for item in group["questions"]] for group in DATA["browse"]}
 QUESTIONS = CHIPS + [q for label, qs in GROUPS.items() if label != "Requests & incidents" for q in qs]
 
 
@@ -33,7 +28,5 @@ def test_there_are_fifteen_suggestions_and_twenty_one_browse_questions() -> None
     assert sum(len(qs) for qs in GROUPS.values()) == 21
 
 
-def test_browse_questions_open_in_a_panel_instead_of_a_dropdown() -> None:
-    assert '<select id="helpdesk-samples"' not in PAGE
-    assert 'id="browse-open"' in PAGE
+def test_browse_questions_are_grouped_by_area() -> None:
     assert list(GROUPS) == ["IT support", "Security & compliance", "Engineering & operations", "Requests & incidents"]

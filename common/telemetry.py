@@ -1,6 +1,12 @@
+import logging
+
 from opentelemetry import trace
+from opentelemetry._logs import set_logger_provider
+from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -17,11 +23,31 @@ def setup_tracing() -> None:
     global _configured
     if _configured or not settings.otel_endpoint:
         return
-    provider = TracerProvider(resource=Resource.create({"service.name": settings.service_name}))
+    resource = Resource.create({"service.name": settings.service_name})
+    provider = TracerProvider(resource=resource)
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=settings.otel_endpoint, insecure=True)))
     trace.set_tracer_provider(provider)
+    setup_log_export(resource)
     HTTPXClientInstrumentor().instrument()
     _configured = True
+
+
+def setup_log_export(resource: Resource) -> None:
+    """Send Python log records (INFO and up) to the same OTLP endpoint, tagged with the active trace."""
+    logs = LoggerProvider(resource=resource)
+    logs.add_log_record_processor(
+        BatchLogRecordProcessor(OTLPLogExporter(endpoint=settings.otel_endpoint, insecure=True))
+    )
+    set_logger_provider(logs)
+    root = logging.getLogger()
+    handler = LoggingHandler(level=logging.INFO, logger_provider=logs)
+    # httpx logs every request at INFO; those are already spans, so only its warnings are exported.
+    handler.addFilter(
+        lambda record: record.levelno >= logging.WARNING or not record.name.startswith(("httpx", "httpcore"))
+    )
+    root.addHandler(handler)
+    if root.level > logging.INFO or root.level == logging.NOTSET:
+        root.setLevel(logging.INFO)
 
 
 def temporal_interceptors() -> list[TracingInterceptor]:
