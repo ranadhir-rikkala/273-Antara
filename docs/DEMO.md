@@ -9,8 +9,10 @@ The user picker uses ITSM role names. The access groups behind them are unchange
 | User | Role | Group | Can do |
 | --- | --- | --- | --- |
 | alice | User | employees | Ask, file tickets, request access, report incidents |
-| dave | Service desk | security-leads | Restricted security runbooks, approve escalated requests, publish documents |
+| bob | Contractor | contractors | Ask; sees only documents shared with contractors and cannot request access |
+| dave | Security lead | security-leads | Restricted security runbooks, approve escalated requests, publish documents |
 | carol | Manager | managers | Approve access requests |
+| sam | Service desk | service-desk, employees | Service desk queue: take, reply to and resolve tickets, including answers handed over with Get a person |
 | erin | SRE | operators, employees | Operations console (incidents, chaos experiments, egress proof), security runbooks (secrets, vault, open vulnerabilities), publish documents |
 
 ## Pre-flight (30 minutes before)
@@ -46,6 +48,16 @@ The user picker uses ITSM role names. The access groups behind them are unchange
 
 **Optional finale (30 s):** turn off the Mac's Wi-Fi and ask one more question. It still answers.
 
+## The helpdesk loop (2 extra minutes, after Grounded answers)
+
+| Act | Do | Say / point at |
+| --- | --- | --- |
+| **Trust badge** | Helpdesk sidebar as **alice**. | The badge is the cluster's own egress check, not a label: "Sealed: nothing leaves". Open the boundary from the console and it turns red here too. |
+| **Approve with evidence** | As **carol**, open **Approvals**. | The card quotes alice's reason, how long it waited and how long access lasts; leave a note. Locally the lease is 3 minutes, so there is no day picker; on AWS carol picks 1–30 days, never more than policy. |
+| **Close the loop** | As **alice**, open **My requests**. In the chat, the access request shows a live card. | Status moves Waiting on a manager → Active with its end time; carol's note is shown. The card is A2UI built by the harness from workflow state; the model never writes UI. |
+| **Get a person** | As **alice**, ask anything, click **Get a person**. Switch to **sam** → **Service desk**: **Take it**, reply, **Reply and resolve**. Back to alice → **My requests**. | One ticket per answer, with the question and the answer attached, an SLA by priority, and sam's reply in front of alice. |
+| **Ops at a glance** | Console **Overview**, then **Observability** → paste a request ID. | Service health on top (approvals, tickets nobody took, incidents); the lookup shows one request's requester, status, sources, tools and guardrails, with its Temporal history. |
+
 ## If something goes wrong
 
 | Symptom | Do |
@@ -54,6 +66,7 @@ The user picker uses ITSM role names. The access groups behind them are unchange
 | An experiment errors | Skip it and point at [RESULTS.md](RESULTS.md) for the measured value. |
 | The console says "Connecting" | `kubectl -n antara get pods`; if pods restarted, wait 60 s. |
 | Everything is down (Mac slept) | Rerun the pre-flight step 2 (the system recovered in 52 s in testing), or switch to the recording. |
+| My requests or Service desk shows an error after upgrading an existing cluster | `scripts/migrate.sh k3s` (schemas 009 and 010 are applied in place; `scripts/local-deploy.sh` runs it). |
 | The flood slows everything | Expected. Do the flood last; it drains in about 6 minutes. |
 
 ## Questions to expect

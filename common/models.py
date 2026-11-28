@@ -162,6 +162,7 @@ class ApprovalDecision:
     approved: bool
     approver_id: str
     comment: str = ""
+    lease_seconds: int | None = None
 
 
 @dataclass

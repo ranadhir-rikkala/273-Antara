@@ -1,6 +1,7 @@
 import pytest
 
 from api.postgres import PostgresApprovalInbox, PostgresDocumentCatalog
+from common.db import vector_literal
 from ingest.postgres import (
     PostgresChunkStore,
     PostgresDocumentLifecycle,
@@ -116,5 +117,41 @@ async def test_approval_inbox_lists_and_records_decisions(db) -> None:
     async with inbox.begin() as workspace:
         assert await workspace.lock(approval_id) == ("run-9", "PENDING", True, "alice")
         assert await workspace.lock("missing") is None
-        await workspace.record(approval_id, "dave", True)
+        await workspace.record(approval_id, "dave", True, "Read only, please")
     assert await inbox.pending(escalated_only=False) == []
+    async with db.connection() as conn:
+        note = await (
+            await conn.execute("SELECT decision_note FROM approvals WHERE approval_id::text = %s", (approval_id,))
+        ).fetchone()
+    assert note == ("Read only, please",)
+
+
+async def test_a_new_version_is_numbered_after_the_last_and_an_audience_change_clears_cached_answers(db) -> None:
+    from api.postgres import PostgresDocumentCatalog
+
+    catalog = PostgresDocumentCatalog(db)
+    await catalog.create_upload(
+        "11111111-1111-1111-1111-111111111111",
+        "22222222-2222-2222-2222-222222222222",
+        "alice",
+        "vpn.md",
+        "originals/x",
+        "text/plain",
+        ["employees"],
+    )
+    number = await catalog.add_version(
+        "11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333", "originals/y", "text/plain"
+    )
+    assert number == 2
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO answer_cache (question, embedding, groups_key, answer, citations, version_ids) "
+            "VALUES ('q', %s::vector, 'employees', 'a', '[]', ARRAY['22222222-2222-2222-2222-222222222222']::uuid[])",
+            (vector_literal(vector(1)),),
+        )
+    await catalog.set_groups("11111111-1111-1111-1111-111111111111", ["employees", "contractors"])
+    found = await catalog.get("11111111-1111-1111-1111-111111111111")
+    assert sorted(found["groups"]) == ["contractors", "employees"]
+    assert sorted(v["version_number"] for v in found["versions"]) == [1, 2]
+    async with db.connection() as conn:
+        assert (await (await conn.execute("SELECT count(*) FROM answer_cache")).fetchone()) == (0,)

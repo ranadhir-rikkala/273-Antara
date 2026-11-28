@@ -49,6 +49,12 @@ APPROVED, DENIED, EXPIRED = "approved", "denied", "expired"
 UNAVAILABLE_ANSWER = "The assistant is temporarily unavailable. Please try again in a minute."
 
 
+def with_lease(call: ToolCall, lease_seconds: int | None) -> ToolCall:
+    if not lease_seconds:
+        return call
+    return ToolCall(call.name, {**call.arguments, "lease_seconds": lease_seconds}, call.requires_approval)
+
+
 def failure_reason(error: Exception) -> str:
     cause = error.cause if isinstance(error, (ActivityError, ChildWorkflowError)) and error.cause else error
     return getattr(cause, "message", None) or str(cause)
@@ -59,6 +65,7 @@ class AgentRunWorkflow:
     def __init__(self) -> None:
         self._state = AgentRunState(status=RunStatus.RUNNING)
         self._decision: ApprovalDecision | None = None
+        self._approved_lease: int | None = None
         self._approved_by: str | None = None
         self._running_tool: str | None = None
 
@@ -170,7 +177,7 @@ class AgentRunWorkflow:
                 Activities.EXECUTE_TOOL,
                 ToolRequest(
                     idempotency_key=f"{workflow.info().workflow_id}:{step}",
-                    call=turn.tool_call,
+                    call=with_lease(turn.tool_call, self._approved_lease),
                     user=request.user,
                     run_id=workflow.info().workflow_id,
                 ),
@@ -298,6 +305,7 @@ class AgentRunWorkflow:
                 return EXPIRED
         approved = self._decision.approved
         self._approved_by = self._decision.approver_id
+        self._approved_lease = self._decision.lease_seconds
         self._decision = None
         return APPROVED if approved else DENIED
 

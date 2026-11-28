@@ -57,14 +57,22 @@ def temporal() -> Temporal:
     return Temporal()
 
 
+accounts_store = None
+
+
 @pytest.fixture
 async def client(temporal: Temporal):
+    global accounts_store
+    from tests.test_accounts import Store
+
+    accounts_store = Store()
     api_app.app.dependency_overrides = {
         api_app.catalog: lambda: FakeCatalog(dict(DOCUMENTS)),
         api_app.temporal: lambda: temporal,
         api_app.objects: lambda: FakeObjectStore(),
         api_app.admission: lambda: None,
         api_app.admit_ingest: lambda: None,
+        api_app.account_store: lambda: accounts_store,
     }
     transport = httpx.ASGITransport(app=api_app.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
@@ -187,7 +195,7 @@ async def test_the_shared_layout_stylesheet_is_served(client: httpx.AsyncClient)
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/css")
 
 
-async def test_auth_config_names_the_environment_and_lists_users_only_in_password_mode(
+async def test_auth_config_names_the_environment_and_never_lists_who_can_sign_in(
     client: httpx.AsyncClient, monkeypatch
 ) -> None:
     from common.config import settings
@@ -197,8 +205,12 @@ async def test_auth_config_names_the_environment_and_lists_users_only_in_passwor
     monkeypatch.setattr(settings, "environment_label", "aws · k3s")
     monkeypatch.setattr(settings, "auth_mode", "password")
     monkeypatch.setattr(settings, "login_users", {"erin": {}, "alice": {}})
+    monkeypatch.setattr(settings, "temporal_ui_url", "http://localhost:8243")
+    monkeypatch.setattr(settings, "signoz_ui_url", "")
     config = (await client.get("/auth/config")).json()
-    assert config["environment"] == "aws · k3s" and config["users"] == ["alice", "erin"]
+    assert config["environment"] == "aws · k3s" and config["users"] == []
+    assert config["links"] == {"signoz": "", "temporal": "http://localhost:8243"}
+    assert config["roles"]["admins"] == "Admin" and config["roles"]["service-desk"] == "Service desk"
 
 
 async def test_the_document_list_marks_what_each_user_may_delete(client: httpx.AsyncClient) -> None:
@@ -225,3 +237,169 @@ async def test_the_self_hosted_fonts_are_served_and_nothing_else_from_that_folde
 async def test_pages_are_revalidated_so_a_deploy_never_leaves_stale_ones(client: httpx.AsyncClient, path: str) -> None:
     response = await client.get(path)
     assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+
+
+class Boundary:
+    async def latest_boundary_check(self) -> dict[str, object] | None:
+        from datetime import UTC, datetime
+
+        return {"blocked": 4, "total": 4, "at": datetime.now(UTC), "reachable": ["leak.example"]}
+
+
+async def test_anyone_signed_in_can_see_whether_the_boundary_is_sealed(client: httpx.AsyncClient) -> None:
+    api_app.app.dependency_overrides[api_app.boundary_log] = lambda: Boundary()
+    assert (await client.get("/boundary")).status_code == 401
+    body = (await client.get("/boundary", headers=BOB)).json()
+    assert body["state"] == "sealed" and body["total"] == 4 and "reachable" not in body
+
+
+class Requests:
+    async def tickets_of(self, requester_id: str, limit: int) -> list[dict[str, object]]:
+        from datetime import UTC, datetime
+
+        now = datetime.now(UTC)
+        return [
+            {
+                "ticket_id": f"{requester_id}-ticket",
+                "title": "Dock",
+                "status": "OPEN",
+                "created_at": now,
+                "updated_at": now,
+            }
+        ]
+
+    async def access_of(self, requester_id: str, limit: int) -> list[dict[str, object]]:
+        return []
+
+    async def reported_by(self, reporter_id: str, limit: int) -> list[dict[str, object]]:
+        return []
+
+
+async def test_people_see_only_their_own_requests(client: httpx.AsyncClient) -> None:
+    api_app.app.dependency_overrides[api_app.request_log] = lambda: Requests()
+    api_app.app.dependency_overrides[api_app.incident_feed] = lambda: Requests()
+    assert (await client.get("/me/requests")).status_code == 401
+    mine = (await client.get("/me/requests", headers=BOB)).json()
+    assert [item["id"] for item in mine] == ["TKT-bob-tick"] and mine[0]["kind"] == "ticket"
+
+
+class DeskFake:
+    def __init__(self) -> None:
+        from datetime import UTC, datetime
+
+        now = datetime.now(UTC)
+        self.row = {
+            "ticket_id": "t1",
+            "title": "Dock",
+            "priority": "medium",
+            "status": "OPEN",
+            "requester_id": "alice",
+            "assignee_id": None,
+            "created_at": now,
+            "updated_at": now,
+            "description": "d",
+            "comments": [],
+        }
+        self.events: list[str] = []
+
+    async def tickets(self, open_only: bool, assignee_id: str | None, limit: int) -> list[dict[str, object]]:
+        return [self.row]
+
+    async def ticket(self, ticket_id: str) -> dict[str, object] | None:
+        return self.row if ticket_id == "t1" else None
+
+    async def assign(self, ticket_id: str, assignee_id: str) -> None:
+        self.events.append(f"assign {assignee_id}")
+
+    async def comment(self, ticket_id: str, author_id: str, text: str, status: str | None) -> None:
+        self.events.append(f"comment {text} {status}")
+
+    async def handoff(self, run_id: str, requester_id: str, title: str, description: str, priority: str) -> str:
+        self.events.append(f"handoff {run_id} {requester_id}")
+        return "abcdef12-0000"
+
+
+SAM = {"X-User-Id": "sam", "X-User-Groups": "service-desk,employees"}
+
+
+async def test_the_desk_routes_are_for_the_service_desk_only(client: httpx.AsyncClient) -> None:
+    desk = DeskFake()
+    api_app.app.dependency_overrides[api_app.ticket_desk] = lambda: desk
+    assert (await client.get("/desk/tickets")).status_code == 401
+    assert (await client.get("/desk/tickets", headers=ALICE)).status_code == 403
+    assert (await client.get("/desk/tickets?show=everything", headers=SAM)).status_code == 422
+    assert (await client.get("/desk/tickets", headers=SAM)).json()[0]["reference"] == "TKT-t1"
+    assert (await client.get("/desk/tickets/t9", headers=SAM)).status_code == 404
+    assert (await client.post("/desk/tickets/t1/assign", headers=SAM)).json()["reference"] == "TKT-t1"
+    reply = await client.post("/desk/tickets/t1/replies", headers=SAM, json={"text": "Done", "resolve": True})
+    assert reply.status_code == 200 and desk.events == ["assign sam", "comment Done RESOLVED"]
+    desk.row["status"] = "RESOLVED"
+    assert (await client.post("/desk/tickets/t1/assign", headers=SAM)).status_code == 409
+
+
+async def test_only_the_asker_can_hand_an_answer_to_a_person(client: httpx.AsyncClient) -> None:
+    desk = DeskFake()
+    api_app.app.dependency_overrides[api_app.ticket_desk] = lambda: desk
+    body = {"question": "How do I fix my dock?"}
+    assert (await client.post("/agent/runs/agent-dave/handoff", json=body)).status_code == 401
+    assert (await client.post("/agent/runs/agent-dave/handoff", json=body, headers=ALICE)).status_code == 404
+    assert (await client.post("/agent/runs/agent-missing/handoff", json=body, headers=DAVE)).status_code == 404
+    blank = await client.post("/agent/runs/agent-dave/handoff", json={"question": " "}, headers=DAVE)
+    assert blank.status_code == 422
+    made = await client.post("/agent/runs/agent-dave/handoff", json=body, headers=DAVE)
+    assert made.status_code == 201 and made.json()["reference"] == "TKT-abcdef12"
+    assert desk.events == ["handoff agent-dave dave"]
+
+
+async def test_a_request_card_is_served_only_to_the_asker_and_only_for_requests(
+    client: httpx.AsyncClient, temporal: Temporal
+) -> None:
+    from datetime import UTC, datetime
+
+    class Approvals(Requests):
+        async def access_of(self, requester_id: str, limit: int) -> list[dict[str, object]]:
+            now = datetime.now(UTC)
+            row = {"approval_id": "a1", "system": "prod db", "role": "read", "reason": "Q4", "status": "PENDING"}
+            return [{**row, "escalated": False, "created_at": now, "decided_at": None, "expires_at": None}]
+
+    api_app.app.dependency_overrides[api_app.request_log] = lambda: Approvals()
+    api_app.app.dependency_overrides[api_app.incident_feed] = lambda: Approvals()
+    temporal.runs["agent-ask"] = AgentRunState(status="WAITING_APPROVAL", approval_id="a1", requester_id="dave")
+    assert (await client.get("/agent/runs/agent-ask/surface", headers=ALICE)).status_code == 404
+    assert (await client.get("/agent/runs/agent-dave/surface", headers=DAVE)).status_code == 404
+    [message] = (await client.get("/agent/runs/agent-ask/surface", headers=DAVE)).json()
+    texts = [c.get("text") for c in message["createSurface"]["components"]]
+    assert "Read access to prod db" in texts and "Waiting on a manager" in texts
+
+
+async def test_an_admin_creates_an_account_that_can_then_sign_in(client: httpx.AsyncClient, password_mode) -> None:
+    from common.config import settings
+    from common.passwords import hash_password
+
+    settings.login_users["root"] = {"groups": ["admins"], "password": hash_password("root-pw", iterations=1000)}
+    body = {"username": "sam", "password": "service desk pw", "groups": ["service-desk", "employees"]}
+    assert (await client.post("/admin/accounts", json=body)).status_code == 401
+    await client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})
+    assert (await client.post("/admin/accounts", json=body)).status_code == 403
+    assert (await client.get("/admin/accounts")).status_code == 403
+    await client.post("/auth/login", json={"username": "root", "password": "root-pw"})
+    made = await client.post("/admin/accounts", json=body)
+    assert made.status_code == 201 and made.json()["groups"] == ["employees", "service-desk"]
+    assert (await client.post("/admin/accounts", json=body)).status_code == 409
+    weak = {**body, "username": "weak", "password": "short"}
+    assert (await client.post("/admin/accounts", json=weak)).status_code == 422
+    names = [row["username"] for row in (await client.get("/admin/accounts")).json()]
+    assert "sam" in names and "root" in names
+    changed = await client.patch("/admin/accounts/sam", json={"groups": ["managers"]})
+    assert changed.status_code == 200 and changed.json()["groups"] == ["managers"]
+    assert (await client.patch("/admin/accounts/nobody", json={"disabled": True})).status_code == 404
+    signed_in = await client.post("/auth/login", json={"username": "sam", "password": "service desk pw"})
+    assert signed_in.status_code == 200 and signed_in.json()["groups"] == ["managers"]
+    await client.post("/auth/login", json={"username": "root", "password": "root-pw"})
+    await client.patch("/admin/accounts/sam", json={"disabled": True})
+    refused = await client.post("/auth/login", json={"username": "sam", "password": "service desk pw"})
+    assert refused.status_code == 401
+
+
+async def test_sign_in_is_off_outside_password_mode(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/auth/login", json={"username": "alice", "password": "alice-pw"})).status_code == 401

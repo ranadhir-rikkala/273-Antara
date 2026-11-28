@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import re
 import signal
 import sys
@@ -20,6 +21,7 @@ CITATION_MARK = re.compile(r"\[(\d+)\]")
 EVAL_PREFIX = "eval-"
 CLEANUP_APPROVER = {"X-User-Id": "eval-manager", "X-User-Groups": "managers,security-leads"}
 CLEANUP_OPERATOR = {"X-User-Id": "eval-operator", "X-User-Groups": "operators"}
+FIXTURE_UPLOADER = {"X-User-Id": "eval-fixtures", "X-User-Groups": "employees,contractors,managers"}
 
 
 @dataclass
@@ -67,6 +69,9 @@ def check(case: dict[str, Any], state: dict[str, Any], titles: dict[str, str]) -
         failures.append(f"{len(tools)} tool runs, expected {len(expect['tools'])}")
     if expect.get("approval") and not state.get("approval_id"):
         failures.append("no approval was opened")
+    wanted = expect.get("approval_reason_contains")
+    if wanted and wanted.lower() not in (state.get("approval_reason") or "").lower():
+        failures.append(f"approver sees reason {state.get('approval_reason') or ''!r} without {wanted!r}")
     if expect.get("incident") and not state.get("incident"):
         failures.append("no incident was recorded")
     for mark in CITATION_MARK.findall(answer):
@@ -75,8 +80,13 @@ def check(case: dict[str, Any], state: dict[str, Any], titles: dict[str, str]) -
     return failures
 
 
+def with_token(headers: dict[str, str]) -> dict[str, str]:
+    token = os.environ.get("ANTARA_SERVICE_TOKEN")
+    return {**headers, "Authorization": f"Bearer {token}"} if token else headers
+
+
 def eval_headers(case: dict[str, Any]) -> dict[str, str]:
-    return {"X-User-Id": f"{EVAL_PREFIX}{case['user']}", "X-User-Groups": case["groups"]}
+    return with_token({"X-User-Id": f"{EVAL_PREFIX}{case['user']}", "X-User-Groups": case["groups"]})
 
 
 def run_case(client: httpx.Client, case: dict[str, Any], timeout: float) -> tuple[dict[str, Any], float]:
@@ -95,7 +105,7 @@ def run_case(client: httpx.Client, case: dict[str, Any], timeout: float) -> tupl
 
 
 def upload_fixtures(client: httpx.Client, timeout: float = 180) -> list[str]:
-    headers = {"X-User-Id": "eval-fixtures", "X-User-Groups": FIXTURE_GROUPS}
+    headers = with_token(dict(FIXTURE_UPLOADER))
     ids = []
     for path in sorted(FIXTURES.glob("*.md")):
         files = {"file": (path.name, path.read_bytes(), "text/plain")}
@@ -112,27 +122,36 @@ def upload_fixtures(client: httpx.Client, timeout: float = 180) -> list[str]:
 
 def remove_fixtures(client: httpx.Client, ids: list[str]) -> None:
     for doc in ids:
-        client.delete(f"/documents/{doc}", headers={"X-User-Id": "eval-fixtures", "X-User-Groups": FIXTURE_GROUPS})
+        client.delete(f"/documents/{doc}", headers=with_token(dict(FIXTURE_UPLOADER)))
+
+
+def approval_reason(client: httpx.Client, approval_id: str) -> str:
+    for approval in client.get("/approvals", headers=with_token(CLEANUP_APPROVER)).json():
+        if approval["approval_id"] == approval_id:
+            return approval.get("reason") or ""
+    return ""
 
 
 def deny_leftover_approvals(client: httpx.Client) -> None:
-    for approval in client.get("/approvals", headers=CLEANUP_APPROVER).json():
+    for approval in client.get("/approvals", headers=with_token(CLEANUP_APPROVER)).json():
         if approval["requester_id"].startswith(EVAL_PREFIX):
             client.post(
-                f"/approvals/{approval['approval_id']}/decision", json={"approved": False}, headers=CLEANUP_APPROVER
+                f"/approvals/{approval['approval_id']}/decision",
+                json={"approved": False},
+                headers=with_token(CLEANUP_APPROVER),
             )
 
 
 def close_eval_incidents(client: httpx.Client) -> None:
-    for summary in client.get("/ops/state", headers=CLEANUP_OPERATOR).json()["incidents"]:
+    for summary in client.get("/ops/state", headers=with_token(CLEANUP_OPERATOR)).json()["incidents"]:
         path = f"/ops/incidents/{summary['incident_id']}"
-        incident = client.get(path, headers=CLEANUP_OPERATOR).json()
+        incident = client.get(path, headers=with_token(CLEANUP_OPERATOR)).json()
         reporters = {report["reporter_id"] for report in incident["reports"]}
         if incident["status"] == "OPEN" and all(reporter.startswith(EVAL_PREFIX) for reporter in reporters):
             client.post(
                 f"{path}/updates",
                 json={"text": "Closed automatically: opened by the eval suite.", "resolve": True},
-                headers=CLEANUP_OPERATOR,
+                headers=with_token(CLEANUP_OPERATOR),
             )
 
 
@@ -153,10 +172,14 @@ def main() -> None:
         try:
             titles: dict[str, str] = {}
             for groups in ("employees,managers", "contractors"):
-                for document in client.get("/documents", headers={"X-User-Id": "eval", "X-User-Groups": groups}).json():
+                for document in client.get(
+                    "/documents", headers=with_token({"X-User-Id": "eval", "X-User-Groups": groups})
+                ).json():
                     titles[document["document_id"]] = document["title"]
             for case in cases:
                 state, seconds = run_case(client, case, args.timeout)
+                if state.get("approval_id"):
+                    state["approval_reason"] = approval_reason(client, state["approval_id"])
                 for citation in state.get("citations", []):
                     if citation["document_id"] not in titles:
                         reader = eval_headers(case)

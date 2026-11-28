@@ -56,6 +56,21 @@
   #denied { padding: 10px 12px; background: var(--bad-tint); color: var(--bad); border-radius: 6px; margin-bottom: 16px; }
 
   .page > .panel, .page > .health, .page > .grid { margin-bottom: 16px; }
+  .incident .late { color: var(--warn); }
+  .new-incident { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+  .new-incident input { flex: 1 1 240px; min-width: 0; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .new-incident select, .incident-edit select { padding: 6px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .incident-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .incident-edit input { flex: 1 1 220px; min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .tools a.unavailable { cursor: default; opacity: .6; }
+  .tools a.unavailable:hover { background: transparent; }
+  .lookup { display: flex; gap: 8px; padding: 12px 16px; }
+  .lookup input { flex: 1; min-width: 0; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .lookup-result { padding: 0 16px 14px; font-size: 13px; display: grid; gap: 6px; }
+  .lookup-result:empty { display: none; }
+  .lookup-result dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+  .lookup-result dt { color: var(--muted); }
+  .lookup-result dd { margin: 0; overflow-wrap: anywhere; }
   .health { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; }
   @media (max-width: 1100px) { .health { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 640px) { .health { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -349,6 +364,7 @@
   <div id="outage" class="outage" role="alert" hidden></div>
   <div class="page" data-page="overview">
     <div class="page-head"><div><h1>Overview</h1><p>Health of the cluster, what the harness did to keep answers safe, and the ten distributed-systems mechanisms, all live.</p></div></div>
+    <div class="health" id="service-health" aria-label="Service health"></div>
     <div class="health" id="health"></div>
     <section class="panel">
       <div class="panel-head"><h2>Harness</h2><small>What stood between the model and the user</small></div>
@@ -436,7 +452,13 @@
   <div class="page" data-page="incidents" hidden>
     <div class="page-head"><div><h1>Incidents</h1><p>Outages reported through the helpdesk. Reports about the same system are merged; post an update and every new reporter sees it.</p></div></div>
     <section class="panel">
-        <div class="panel-head"><h2>Open incidents</h2><small>Click one to update or resolve it</small></div>
+        <div class="panel-head"><h2>Open incidents</h2><small>Click one to update, rename or resolve it</small></div>
+        <form id="new-incident" class="new-incident">
+          <input id="incident-new-title" required minlength="5" maxlength="200" placeholder="Open an incident, e.g. VPN gateway down in Austin" aria-label="Incident title">
+          <select id="incident-new-system" aria-label="Affected system"><option value="">other</option></select>
+          <button class="btn" type="submit">Open incident</button>
+          <span id="incident-new-error" class="error" role="alert"></span>
+        </form>
         <div id="incidents"></div>
       </section>
     <dialog id="incident-dialog" aria-labelledby="incident-title"></dialog>
@@ -444,12 +466,20 @@
   <div class="page" data-page="observability" hidden>
     <div class="page-head"><div><h1>Observability</h1><p>Traces, metrics and workflow history, all kept inside the cluster.</p></div></div>
     <section class="panel">
+        <div class="panel-head"><h2>Look up a request</h2><small>Paste a request ID (agent-…) from a trace, a log line or a user</small></div>
+        <form id="lookup" class="lookup">
+          <input id="lookup-id" type="text" placeholder="agent-1a2b3c4d-…" aria-label="Request ID" autocomplete="off">
+          <button class="btn" type="submit">Look up</button>
+        </form>
+        <div id="lookup-result" class="lookup-result" role="status"></div>
+      </section>
+      <section class="panel">
         <div class="panel-head"><h2>Observability</h2></div>
         <div class="tools">
-          <a href="/signoz/services" target="_blank" rel="noopener"><b>SigNoz</b><p>Services: latency, error rate, throughput</p><span class="arrow">↗</span></a>
-          <a href="/signoz/traces-explorer" target="_blank" rel="noopener"><b>Traces</b><p>Distributed traces in SigNoz</p><span class="arrow">↗</span></a>
-          <a href="/temporal/namespaces/default/workflows?query=WorkflowType%20!%3D%20%22ReconcilerWorkflow%22" target="_blank" rel="noopener"><b>Temporal</b><p>Workflow history (read-only)</p><span class="arrow">↗</span></a>
-          <a href="/signoz/metrics-explorer/summary" target="_blank" rel="noopener"><b>Metrics</b><p>Queue backlog, 429s, model latency in SigNoz</p><span class="arrow">↗</span></a>
+          <a href="/signoz/services" data-tool="signoz" data-path="/services" target="_blank" rel="noopener"><b>SigNoz</b><p>Services: latency, error rate, throughput</p><span class="arrow">↗</span></a>
+          <a href="/signoz/traces-explorer" data-tool="signoz" data-path="/traces-explorer" target="_blank" rel="noopener"><b>Traces</b><p>Distributed traces in SigNoz</p><span class="arrow">↗</span></a>
+          <a href="/temporal/namespaces/default/workflows?query=WorkflowType%20!%3D%20%22ReconcilerWorkflow%22" data-tool="temporal" data-path="/namespaces/default/workflows?query=WorkflowType%20!%3D%20%22ReconcilerWorkflow%22" target="_blank" rel="noopener"><b>Temporal</b><p>Workflow history (read-only)</p><span class="arrow">↗</span></a>
+          <a href="/signoz/metrics-explorer/summary" data-tool="signoz" data-path="/metrics-explorer/summary" target="_blank" rel="noopener"><b>Metrics</b><p>Queue backlog, 429s, model latency in SigNoz</p><span class="arrow">↗</span></a>
         </div>
       </section>
   </div>
@@ -499,9 +529,9 @@ function headers(extra = {}) {
   return { "X-User-Id": user, "X-User-Groups": groups, ...extra };
 }
 
-async function call(path, body) {
+async function call(path, body, method) {
   const response = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
+    method: method || (body === undefined ? "GET" : "POST"),
     headers: headers(body === undefined ? {} : { "content-type": "application/json" }),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -512,6 +542,22 @@ async function call(path, body) {
 
 function clock(date = new Date()) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+const QUIET_INCIDENT_MS = 30 * 60 * 1000;
+let toolLinks = { signoz: "/signoz", temporal: "/temporal" };
+
+function applyToolLinks(links) {
+  toolLinks = { ...toolLinks, ...links };
+  for (const link of document.querySelectorAll("a[data-tool]")) {
+    const base = toolLinks[link.dataset.tool];
+    if (base) { link.href = `${base}${link.dataset.path}`; continue; }
+    link.removeAttribute("href");
+    link.classList.add("unavailable");
+    link.setAttribute("aria-disabled", "true");
+    link.querySelector("p").textContent = "Not deployed in this environment";
+    link.querySelector(".arrow")?.remove();
+  }
 }
 
 function ago(date) {
@@ -975,6 +1021,12 @@ function render(state) {
   const rates = state.metrics.activities_per_second || {};
   const restarts = state.pods.reduce((sum, pod) => sum + (pod.restarts || 0), 0);
 
+  const c = state.counts;
+  $("service-health").replaceChildren(
+    stat("Approvals waiting", String(c.approvals_pending ?? 0), c.approvals_escalated ? `${c.approvals_escalated} escalated to security leads` : "None escalated", c.approvals_escalated ? "warn" : ""),
+    stat("Tickets open", String(c.tickets_open ?? 0), c.tickets_unassigned ? `${c.tickets_unassigned} nobody has taken yet` : "All taken by the service desk", c.tickets_unassigned ? "warn" : ""),
+    stat("Open incidents", String(c.incidents_open ?? 0), `${c.leases_active ?? 0} access grants expire on their own`, c.incidents_open ? "warn" : ""),
+  );
   $("health").replaceChildren(
     stat("Pods ready", `${s.pods_ready} / ${s.pods_total}`, "All services", s.pods_ready < s.pods_total ? "warn" : ""),
     egressStat(state),
@@ -1034,7 +1086,9 @@ function render(state) {
   $("incidents").replaceChildren(...(state.incidents.length ? shownIncidents.map((incident) => {
     const row = el("button", { class: "incident", type: "button" },
       el("span", {}, el("b", {}, incident.system || "other"), incident.title),
-      el("span", { class: "muted" }, `${incident.reporters} report${incident.reporters === 1 ? "" : "s"}`, el("span", { class: "open-arrow", "aria-hidden": "true" }, "›")));
+      el("span", { class: `muted${Date.now() - new Date(incident.updated).getTime() > QUIET_INCIDENT_MS ? " late" : ""}` },
+        `${incident.reporters} report${incident.reporters === 1 ? "" : "s"} · updated ${ago(new Date(incident.updated))}`,
+        el("span", { class: "open-arrow", "aria-hidden": "true" }, "›")));
     row.addEventListener("click", () => openIncident(incident.incident_id));
     return row;
   })
@@ -1156,6 +1210,19 @@ function incidentView(incident) {
     : el("p", { class: "muted" }, "No updates yet. Everyone who reports this from now on gets your latest update in their answer.");
   const body = el("div", { class: "dialog-body" }, el("h4", {}, "Reports"), reports, el("h4", {}, "Updates to reporters"), updates);
   if (resolved) return [head, body, el("div", { class: "dialog-done" }, "This incident is resolved. A new report about this system opens a new incident.")];
+  const rename = el("input", { id: "incident-edit-title", value: incident.title, maxlength: "200", "aria-label": "Incident title" });
+  const system = systemSelect("incident-edit-system", incident.system || "");
+  const saveEdit = el("button", { class: "btn quiet", type: "button" }, "Save title and system");
+  const editProblem = el("span", { class: "error", role: "alert" });
+  saveEdit.addEventListener("click", async () => {
+    editProblem.textContent = "";
+    try {
+      const updated = await call(`/ops/incidents/${incident.incident_id}`, { title: rename.value, system: system.value || null }, "PATCH");
+      $("incident-dialog").replaceChildren(...incidentView(updated));
+      refresh();
+    } catch (error) { editProblem.textContent = error.message; }
+  });
+  head.querySelector("div").append(el("div", { class: "incident-edit" }, rename, system, saveEdit, editProblem));
   const text = el("textarea", { id: "incident-text", maxlength: "1000", placeholder: "For example: Engineers are restarting the VPN gateway. Next update in 15 minutes." });
   const problem = el("span", { class: "error", role: "alert" });
   const post = el("button", { class: "btn", type: "button" }, "Post update");
@@ -1179,6 +1246,33 @@ function incidentView(incident) {
     text, el("div", { class: "row" }, problem, post, resolve));
   return [head, body, form];
 }
+
+let incidentSystems = [];
+
+function systemSelect(id, chosen) {
+  const select = el("select", { id, "aria-label": "Affected system" }, el("option", { value: "" }, "other"),
+    ...incidentSystems.map((name) => el("option", { value: name }, name)));
+  select.value = chosen;
+  return select;
+}
+
+async function loadIncidentSystems() {
+  try {
+    incidentSystems = await call("/ops/incident-systems");
+    $("incident-new-system").replaceWith(systemSelect("incident-new-system", ""));
+  } catch (_) {}
+}
+
+$("new-incident").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("incident-new-error").textContent = "";
+  try {
+    const made = await call("/ops/incidents", { title: $("incident-new-title").value, system: $("incident-new-system").value || null });
+    $("new-incident").reset();
+    refresh();
+    openIncident(made.incident_id);
+  } catch (error) { $("incident-new-error").textContent = error.message; }
+});
 
 async function openIncident(incidentId) {
   const dialog = $("incident-dialog");
@@ -1259,6 +1353,8 @@ const whoMenu = antaraSession.menu($("who"));
 $("who").addEventListener("change", () => { forbidden = false; refresh(); });
 async function startAuth() {
   const config = await (await fetch("/auth/config")).json();
+  applyToolLinks(config.links || {});
+  loadIncidentSystems();
   document.querySelector(".env").textContent = config.environment;
   const me = await antaraLogin.start(config);
   if (!me) return;
@@ -1273,6 +1369,31 @@ setInterval(() => {
 startAuth().then(() => {
   refresh();
   setInterval(() => { if (!forbidden) refresh(); }, 2000);
+});
+
+$("lookup").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = $("lookup-id").value.trim();
+  const box = $("lookup-result");
+  if (!id) return;
+  box.replaceChildren("Looking up…");
+  try {
+    const run = await call(`/ops/runs/${encodeURIComponent(id)}`);
+    const rows = [
+      ["Requester", run.requester_id || "unknown"],
+      ["Status", run.status.replace("_", " ").toLowerCase()],
+      ["Kind", run.intent || "question"],
+      ["Answer", run.answer || "none yet"],
+      ["Sources", String((run.citations || []).length)],
+      ["Tools run", (run.tool_results || []).map((tool) => `${tool.status.toLowerCase()} · key ${tool.idempotency_key.slice(-12)}`).join(", ") || "none"],
+      ["Guardrails", (run.flags || []).join(", ") || "none stepped in"],
+    ];
+    box.replaceChildren(
+      el("dl", {}, ...rows.flatMap(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])),
+      toolLinks.temporal ? el("a", { href: `${toolLinks.temporal}/namespaces/default/workflows/${encodeURIComponent(run.run_id)}`, target: "_blank", rel: "noopener" }, "Workflow history in Temporal ↗") : "");
+  } catch (error) {
+    box.replaceChildren(el("span", { class: "error" }, error.message));
+  }
 });
 </script>
 </body>

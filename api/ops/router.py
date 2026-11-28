@@ -1,5 +1,6 @@
 import asyncio
 import socket
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,10 +21,12 @@ from api.ops.adapters import (
 )
 from api.ops.flood import run_flood
 from api.postgres import PostgresIncidentDesk
+from api.runs import RunNotFoundError, RunUnavailableError, read_run_state
 from api.signoz import SignozClient, SignozMetrics
 from common.config import settings
 from common.db import pool
-from common.models import UserContext
+from common.llm import LLMProvider
+from common.models import AgentRunState, UserContext
 from common.queue_stats import TemporalQueueInspector
 
 router = APIRouter(prefix="/ops")
@@ -231,11 +234,67 @@ def _incident_errors(error: Exception) -> HTTPException:
     return HTTPException(status_code=status, detail=str(error))
 
 
+@router.get("/runs/{run_id}", dependencies=[Depends(operator)])
+async def run_lookup(run_id: str, client: Client = Depends(temporal)) -> dict[str, Any]:
+    try:
+        state = await read_run_state(client.get_workflow_handle(run_id.strip(), result_type=AgentRunState))
+    except RunNotFoundError as error:
+        raise HTTPException(status_code=404, detail="No request with that ID") from error
+    except RunUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {"run_id": run_id.strip(), **asdict(state)}
+
+
 @router.get("/incidents/{incident_id}", dependencies=[Depends(operator)])
 async def incident(incident_id: str) -> dict[str, Any]:
     try:
         return await services.incident_detail(incident_id, PostgresIncidentDesk(await pool()))
     except services.IncidentNotFoundError as error:
+        raise _incident_errors(error) from error
+
+
+class IncidentFields(BaseModel):
+    title: str = Field(max_length=400)
+    system: str | None = Field(default=None, max_length=40)
+
+
+def embedder() -> LLMProvider:
+    return LLMProvider()
+
+
+@router.get("/incident-systems", dependencies=[Depends(operator)])
+async def incident_systems() -> list[str]:
+    return list(services.INCIDENT_SYSTEMS)
+
+
+@router.post("/incidents", status_code=201)
+async def open_incident(
+    body: IncidentFields,
+    user: UserContext = Depends(operator),
+    ops: PostgresOpsStore = Depends(store),
+    text_embedder: LLMProvider = Depends(embedder),
+) -> dict[str, Any]:
+    desk = PostgresIncidentDesk(await pool())
+    try:
+        return await services.open_incident(body.title, body.system, desk, text_embedder, ops, user.user_id)
+    except services.IncidentUpdateError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.patch("/incidents/{incident_id}")
+async def edit_incident(
+    incident_id: str,
+    body: IncidentFields,
+    user: UserContext = Depends(operator),
+    ops: PostgresOpsStore = Depends(store),
+    text_embedder: LLMProvider = Depends(embedder),
+) -> dict[str, Any]:
+    desk = PostgresIncidentDesk(await pool())
+    try:
+        return await services.edit_incident(
+            incident_id, body.title, body.system, desk, text_embedder, ops, user.user_id
+        )
+    except (services.IncidentNotFoundError, services.IncidentUpdateError) as error:
         raise _incident_errors(error) from error
 
 

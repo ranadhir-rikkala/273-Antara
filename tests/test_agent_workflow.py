@@ -91,11 +91,15 @@ async def fake_generate(request: GenerateRequest) -> ModelTurn:
     return ModelTurn(answer="Done [1]")
 
 
+tool_arguments: list[dict[str, object]] = []
+
+
 @activity.defn(name=Activities.EXECUTE_TOOL)
 async def fake_execute_tool(request: ToolRequest) -> ToolResult:
     if failing_tools:
         raise ApplicationError("ticket system rejected the request", type="ToolError", non_retryable=True)
     executed.append(request.idempotency_key)
+    tool_arguments.append(dict(request.call.arguments))
     granted = {"grant_id": "grant-1", "system": "prod-db", "role": "read", "status": "GRANTED", "lease_seconds": 3600}
     return ToolResult(request.idempotency_key, "COMPLETED", granted)
 
@@ -188,6 +192,18 @@ async def test_access_request_escalates_then_runs_tool_once_after_approval() -> 
         "Your read access to prod-db was granted after manager-1 approved it. It ends automatically in 1 hour."
     )
     assert executed == ["agent-approve:0"]
+
+
+async def test_the_approver_s_shorter_lease_reaches_the_tool() -> None:
+    tool_arguments.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            handle = await _run(env, "agent-short", "I need access to prod-db")
+            week = ApprovalDecision(approved=True, approver_id="manager-1", lease_seconds=7 * 86400)
+            await handle.signal(Signals.APPROVAL, week)
+            assert (await handle.result()).status == RunStatus.COMPLETED
+    assert tool_arguments[-1]["lease_seconds"] == 7 * 86400
 
 
 async def test_granted_access_starts_a_lease_that_outlives_the_run() -> None:

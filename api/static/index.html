@@ -83,9 +83,9 @@
   .sources summary::-webkit-details-marker { display: none; }
   .sources summary::before { content: "›"; display: inline-block; transition: transform .15s; color: var(--muted); }
   .sources[open] summary::before { transform: rotate(90deg); }
-  .cite { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--hair); font-size: 13px; }
+  .cite { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--hair); font-size: 13px; }
   .cite:last-child { border-bottom: 0; }
-  .cite b { font: 500 11px/1.6 var(--mono); color: var(--muted); }
+  .cite b { font: 500 11px/1.6 var(--mono); color: var(--muted); white-space: nowrap; }
   .cite .doc { font-weight: 600; }
   .cite .why { font-size: 11px; font-weight: 500; margin-left: 8px; color: var(--muted); }
   .cite.strong .why { color: var(--ok); }
@@ -173,12 +173,84 @@
   .inbox-item:last-child { border-bottom: 0; }
   .inbox-item .who { font-weight: 600; }
   .inbox-item .why { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .inbox-item .what { font-size: 13px; margin-top: 2px; }
+  .inbox-item .reason { margin: 8px 0 4px; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
+  .inbox-item .note { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .inbox-item .lease { font: inherit; font-size: 12.5px; padding: 4px 6px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .inbox-item .reason.missing { color: var(--muted); font-style: italic; }
   .actions { display: flex; gap: 8px; margin-top: 10px; }
   .btn { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 6px; padding: 5px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; }
   .btn.quiet { background: var(--panel); color: var(--ink); border-color: var(--line); }
   .btn.deny { background: var(--panel); color: var(--bad); border-color: var(--line); }
   .btn:disabled { opacity: .45; cursor: default; }
-  #inbox > .empty, #docs > .empty { padding: 12px 16px; }
+  #inbox > .empty, #docs > .empty, #requests > .empty { padding: 12px 16px; }
+  .requests { list-style: none; margin: 0; padding: 0; }
+  .request { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+  .request:last-child { border-bottom: 0; }
+  .request .kind { font: 500 11px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .request .title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .request .state { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .request .detail { grid-column: 1 / -1; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+  .request .detail span { color: var(--muted); }
+  .request .when { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .request.closed .title { font-weight: 500; color: var(--muted); }
+  .msg.bot > .request-card { grid-column: 2; max-width: 520px;
+    --a2ui-card-background: var(--panel); --a2ui-card-border: 1px solid var(--line); --a2ui-card-border-radius: 8px;
+    --a2ui-card-box-shadow: none; --a2ui-card-margin: 0; --a2ui-card-padding: 10px 14px;
+    --a2ui-color-background: var(--panel); --a2ui-color-surface: var(--panel); --a2ui-color-border: var(--line);
+    --a2ui-color-primary: var(--accent); --a2ui-text-color-text: var(--ink); --a2ui-color-on-background: var(--ink);
+    --a2ui-text-caption-color: var(--muted); --a2ui-spacing-m: 4px; --a2ui-spacing-s: 2px; }
+  .account-form { display: grid; gap: 8px; }
+  .account-form textarea, .thread textarea { width: 100%; box-sizing: border-box; min-height: 64px; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  .account-form select, .desk-fields select { width: max-content; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .new-ticket { border-bottom: 1px solid var(--hair); }
+  .request .open-thread { grid-column: 1 / -1; justify-self: start; }
+  .thread { grid-column: 1 / -1; display: grid; gap: 8px; padding: 8px 0 0; }
+  .thread .comment { font-size: 13px; padding: 6px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+  .thread .comment span { color: var(--muted); font-size: 12px; }
+  .desk-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .doc-edit { grid-column: 1 / -1; display: grid; gap: 8px; padding: 6px 0 2px; }
+  .doc-edit fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; }
+  .doc-edit fieldset label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .doc-edit .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .doc-edit input[type=file] { font-size: 12.5px; max-width: 100%; }
+  .doclist .edit-doc { font-size: 12px; padding: 2px 8px; }
+  .account-form .form-title { margin: 0 0 4px; font-size: 14px; }
+  .account-form label[for] { font-size: 12.5px; color: var(--muted); }
+  .account-form input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .account-form fieldset, .account-row fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; }
+  .account-form fieldset label, .account-row fieldset label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .account-row { padding: 12px 16px; border-bottom: 1px solid var(--hair); display: grid; gap: 8px; }
+  .account-row:last-child { border-bottom: 0; }
+  .account-row .who { font-weight: 600; }
+  .account-row .why { font-size: 12px; color: var(--muted); }
+  .account-row .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .account-row input[type=password] { padding: 5px 8px; font: inherit; font-size: 12.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .account-row.disabled .who { color: var(--muted); text-decoration: line-through; }
+  .handoff { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  .desk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 1.1fr); gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .desk-grid { grid-template-columns: minmax(0, 1fr); } }
+  .desk-list { list-style: none; margin: 0; padding: 0; }
+  .desk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; width: 100%; text-align: left; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+  .desk-row:hover, .desk-row[aria-current="true"] { background: var(--bg); }
+  .desk-row .ref { font: 500 11px/1.4 var(--mono); color: var(--muted); }
+  .desk-row .title { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+  .desk-row .sub { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .desk-row .sub .late { color: var(--bad); font-weight: 600; }
+  .desk-row .chip { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  #desk-detail { padding: 14px 16px; display: grid; gap: 10px; }
+  #desk-detail h3 { margin: 2px 0 0; font-size: 16px; overflow-wrap: anywhere; }
+  #desk-detail .ref { font: 500 11px/1.4 var(--mono); color: var(--muted); }
+  #desk-detail .facts { font-size: 12.5px; color: var(--muted); }
+  #desk-detail .description { white-space: pre-wrap; font-size: 13px; padding: 10px 12px; background: var(--bg); border-radius: 6px; overflow-wrap: anywhere; }
+  #desk-detail .comment { font-size: 13px; padding: 8px 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+  #desk-detail .comment b { font-weight: 600; }
+  #desk-detail .comment span { color: var(--muted); font-size: 12px; }
+  #desk-detail textarea { width: 100%; min-height: 72px; box-sizing: border-box; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  #desk-detail .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .show-filter { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hair); }
+  .show-filter button { font: inherit; font-size: 12px; padding: 3px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+  .show-filter button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 600; }
   .doclist { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; }
   .doclist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 16px; border-bottom: 1px solid var(--hair); align-items: center; }
   .doclist li:last-child { border-bottom: 0; }
@@ -186,7 +258,9 @@
   .doclist .title { font-size: 13px; overflow-wrap: anywhere; }
   .doclist .title::first-letter { text-transform: uppercase; }
   .doclist .groups { grid-column: 1; font-size: 11.5px; color: var(--muted); }
-  .doclist .side { grid-row: 1 / span 2; grid-column: 2; display: flex; align-items: center; gap: 8px; }
+  .doc-search { padding: 10px 16px 0; }
+  .doc-search input { width: 100%; box-sizing: border-box; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .doclist .row-actions { grid-row: 1 / span 2; grid-column: 2; display: flex; align-items: center; gap: 8px; }
   .remove { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 4px; line-height: 0; }
   .remove:hover { color: var(--bad); background: var(--bad-tint); }
   #docs-error { padding: 0 16px 10px; }
@@ -206,18 +280,21 @@
 <div class="shell">
 <aside class="side" aria-label="Navigation">
   <a class="brand" href="/"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="9" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg>Antara</a>
-  <div class="seal-state" title="Models, documents and answers stay inside the company network"><i></i>Stays in the network</div>
+  <div class="seal-state unknown" id="seal-state" data-state="" title="Whether anything can leave the company network, from the cluster's own egress check"><i></i>Checking the boundary</div>
   <nav class="side-nav">
     <span class="group">Helpdesk</span>
     <a href="/#assistant" data-page="assistant">Assistant</a>
+    <a href="/#requests" data-page="requests">My requests<span class="count" id="nav-requests"></span></a>
+    <a href="/#desk" data-page="desk" data-needs="service-desk" hidden>Service desk<span class="count alert" id="nav-desk"></span></a>
+    <a href="/#accounts" data-page="accounts" data-needs="admins" hidden>Accounts</a>
     <a href="/#documents" data-page="documents">Documents<span class="count" id="nav-docs"></span></a>
     <a href="/#approvals" data-page="approvals" id="nav-approvals" hidden>Approvals<span class="count alert" id="nav-inbox"></span></a>
-    <span class="group">Operations</span>
-    <a href="/ops#overview">Overview</a>
-    <a href="/ops#cluster">Cluster</a>
-    <a href="/ops#egress">Egress</a>
-    <a href="/ops#incidents">Incidents</a>
-    <a href="/ops#observability">Observability</a>
+    <span class="group" data-needs="operators" hidden>Operations</span>
+    <a href="/ops#overview" data-needs="operators" hidden>Overview</a>
+    <a href="/ops#cluster" data-needs="operators" hidden>Cluster</a>
+    <a href="/ops#egress" data-needs="operators" hidden>Egress</a>
+    <a href="/ops#incidents" data-needs="operators" hidden>Incidents</a>
+    <a href="/ops#observability" data-needs="operators" hidden>Observability</a>
   </nav>
   <div class="side-foot">
     <div class="identity" id="account" hidden>
@@ -228,7 +305,9 @@
       <span>Signed in as</span>
       <select id="who" aria-label="Signed in as">
         <option value="alice|employees" data-role="User" data-can="asks questions, files tickets">alice · User</option>
-        <option value="dave|security-leads,employees" data-role="Service desk" data-can="security runbooks, publishes documents">dave · Service desk</option>
+        <option value="bob|contractors" data-role="Contractor" data-can="asks questions, sees contractor documents only">bob · Contractor</option>
+        <option value="sam|service-desk,employees" data-role="Service desk" data-can="works the tickets the assistant could not solve">sam · Service desk</option>
+        <option value="dave|security-leads,employees" data-role="Security lead" data-can="decides escalated requests, security runbooks, publishes documents">dave · Security lead</option>
         <option value="carol|managers,employees" data-role="Manager" data-can="approves access requests">carol · Manager</option>
         <option value="erin|operators,employees" data-role="SRE" data-can="security runbooks, runs the ops console">erin · SRE</option>
       </select>
@@ -345,6 +424,7 @@
     <div class="docs-grid">
       <section class="panel">
       <div class="panel-head"><h2>Documents</h2><span class="count" id="doc-count"></span></div>
+      <div class="doc-search"><input id="doc-filter" type="search" placeholder="Filter by title" aria-label="Filter documents" autocomplete="off"></div>
       <div id="docs"></div>
       <div id="docs-error" class="error"></div>
     </section>
@@ -363,8 +443,74 @@
     </section>
     </div>
   </div>
+  <div class="page" data-page="requests" hidden>
+    <div class="page-head"><div><h1>My requests</h1><p>Tickets, access requests and incidents you raised through the assistant, and where each one stands.</p></div></div>
+    <section class="panel">
+      <div class="panel-head"><h2>Requests</h2>
+        <div class="show-filter" role="group" aria-label="Show">
+          <button type="button" data-show="all" aria-pressed="true">All</button>
+          <button type="button" data-show="open" aria-pressed="false">Open</button>
+        </div>
+      </div>
+      <details class="upload new-ticket" id="new-ticket-box">
+        <summary>New ticket</summary>
+        <form id="new-ticket" class="account-form">
+          <label for="ticket-title">What is wrong?</label>
+          <input id="ticket-title" required maxlength="120" placeholder="e.g. Docking station on desk 7C shows no monitors">
+          <label for="ticket-description">Details</label>
+          <textarea id="ticket-description" required maxlength="4000" placeholder="Since when, what you tried, where you are"></textarea>
+          <label for="ticket-priority">Priority</label>
+          <select id="ticket-priority"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option></select>
+          <div><button class="btn" type="submit">Open ticket</button></div>
+          <div id="ticket-error" class="error" role="alert"></div>
+        </form>
+      </details>
+      <div id="requests"></div>
+      <div id="requests-error" class="error"></div>
+    </section>
+  </div>
+  <div class="page" data-page="desk" data-off="yes" hidden>
+    <div class="page-head"><div><h1>Service desk</h1><p>Tickets the assistant opened or could not solve. Take one, reply to the requester, and resolve it; the requester sees every reply under My requests.</p></div></div>
+    <div class="desk-grid">
+      <section class="panel">
+        <div class="panel-head"><h2>Queue</h2>
+          <div class="show-filter" id="desk-filter" role="group" aria-label="Show">
+            <button type="button" data-show="open" aria-pressed="true">Open</button>
+            <button type="button" data-show="mine" aria-pressed="false">Mine</button>
+            <button type="button" data-show="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div id="desk-queue"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Ticket</h2></div>
+        <div id="desk-detail"><div class="empty">Pick a ticket from the queue.</div></div>
+      </section>
+    </div>
+  </div>
+  <div class="page" data-page="accounts" data-off="yes" hidden>
+    <div class="page-head"><div><h1>Accounts</h1><p>Who can sign in and which roles they carry. Roles decide which documents a person can read and which pages they see; a change applies at their next sign-in.</p></div></div>
+    <div class="docs-grid">
+      <section class="panel">
+        <div class="panel-head"><h2>Accounts</h2><span class="count" id="account-count"></span></div>
+        <div id="accounts"></div>
+      </section>
+      <section class="panel">
+        <form id="new-account" class="upload account-form" autocomplete="off">
+          <h2 class="form-title">New account</h2>
+          <label for="new-username">Username</label>
+          <input id="new-username" required maxlength="32" pattern="[a-z][a-z0-9._\-]{1,31}" placeholder="lowercase, e.g. priya">
+          <label for="new-password">Temporary password</label>
+          <input id="new-password" type="password" required minlength="10" autocomplete="new-password" placeholder="at least 10 characters">
+          <fieldset id="new-roles"><legend class="label">Roles</legend></fieldset>
+          <div><button class="btn" type="submit">Create account</button></div>
+          <div id="account-error" class="error" role="alert"></div>
+        </form>
+      </section>
+    </div>
+  </div>
   <div class="page" data-page="approvals" hidden>
-    <div class="page-head"><div><h1>Approvals</h1><p>Access requests waiting for a decision. A request nobody decides within 2 minutes escalates to the service desk.</p></div></div>
+    <div class="page-head"><div><h1>Approvals</h1><p>Access requests waiting for a decision. A request nobody decides within 2 minutes escalates to a security lead.</p></div></div>
     <section class="panel" id="inbox-section">
       <div class="panel-head"><h2>Pending approvals</h2></div>
       <div id="inbox"></div>
@@ -372,15 +518,16 @@
   </div>
 </main>
 </div>
+<script src="/a2ui/a2ui.js"></script>
 <script src="/login.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const terminal = new Set(["COMPLETED", "DENIED", "FAILED", "EXPIRED"]);
 const conversation = [];
 const STRONG_MATCH = 0.6;
-const GROUPS = ["employees", "security-leads", "managers", "operators", "contractors"];
-const UPLOAD_GROUPS = ["employees", "security-leads", "managers", "operators"];
-const ROLE_NAMES = { employees: "User", "security-leads": "Service desk", managers: "Manager", operators: "SRE", contractors: "Contractor" };
+const GROUPS = ["employees", "security-leads", "managers", "operators", "service-desk", "contractors"];
+const UPLOAD_GROUPS = ["employees", "contractors", "service-desk", "security-leads", "managers", "operators"];
+const ROLE_NAMES = { employees: "User", "security-leads": "Security lead", managers: "Manager", operators: "SRE", contractors: "Contractor", "service-desk": "Service desk", admins: "Admin" };
 const PUBLISHERS = ["security-leads", "operators"];
 const docTitles = new Map();
 const SVG = "http://www.w3.org/2000/svg";
@@ -441,10 +588,10 @@ async function startAuth() {
   auth.issuer = config.issuer;
   auth.clientId = config.client_id;
   if (auth.mode === "password") {
-    const me = await antaraLogin.start(config);
     $("picker").hidden = true;
+    const me = await antaraLogin.start(config);
     $("account").hidden = false;
-    $("signed-in").textContent = `${me.user_id} · ${me.groups.join(", ")}`;
+    $("signed-in").textContent = `${me.user_id} · ${me.groups.map((group) => ROLE_NAMES[group] || group).join(", ")}`;
     $("logout").addEventListener("click", () => antaraLogin.signOut());
     return;
   }
@@ -575,27 +722,59 @@ function renderBot(node, state) {
   if (state.escalated) meta.append(el("span", { class: "chip warn" }, "escalated"));
   if (node.waited) meta.append(el("span", { class: "chip warn" }, `waited ${duration(node.askedAt)} during an outage`));
   if (state.needs_input) meta.append(el("span", { class: "chip warn" }, "needs details"));
-  for (const flag of state.flags || []) meta.append(el("span", { class: "chip warn" }, `guard: ${flag.replaceAll("-", " ")}`));
   if (state.incident) meta.append(el("span", { class: "chip warn" }, `incident · ${state.incident.reporter_count} reporter${state.incident.reporter_count === 1 ? "" : "s"}`));
   for (const result of state.tool_results || []) meta.append(el("span", { class: "chip" }, `tool ${result.status.toLowerCase()}`));
   if (meta.childElementCount) body.append(meta);
-  const citations = state.citations || [];
-  const strong = citations.filter((cite) => cite.score >= STRONG_MATCH).length;
-  if (!strong || !state.answer) { if (node.receipt) body.append(node.receipt); return; }
+  const documents = citedDocuments(state.citations || []);
+  const strong = documents.filter((doc) => doc.strong).length;
+  const acted = (state.tool_results || []).length > 0 || Boolean(state.approval_id);
+  if (!strong || !state.answer || acted) { if (node.receipt) body.append(node.receipt); return; }
   const sources = el("details", { class: "sources" },
-    el("summary", {}, `${strong} strong source${strong > 1 ? "s" : ""}, ${citations.length - strong} related`));
-  citations.forEach((cite, index) => {
-    const isStrong = cite.score >= STRONG_MATCH;
-    const title = readable(docTitles.get(cite.document_id) || "Document");
-    sources.append(el("div", { class: `cite${isStrong ? " strong" : ""}` },
-      el("b", {}, `[${index + 1}]`),
+    el("summary", {}, `${strong} strong source${strong > 1 ? "s" : ""}, ${documents.length - strong} related`));
+  for (const doc of documents) {
+    sources.append(el("div", { class: `cite${doc.strong ? " strong" : ""}` },
+      el("b", {}, doc.marks.map((mark) => `[${mark}]`).join("")),
       el("div", {},
-        el("span", { class: "doc" }, title),
-        el("span", { class: "why" }, isStrong ? "strong match" : "related"),
-        el("p", {}, `${cite.text.slice(0, 200)}${cite.text.length > 200 ? "…" : ""}`))));
-  });
+        el("span", { class: "doc" }, readable(docTitles.get(doc.document_id) || "Document")),
+        el("span", { class: "why" }, doc.strong ? "strong match" : "related"),
+        el("p", {}, snippet(doc.text)))));
+  }
   body.append(sources);
   if (node.receipt) body.append(node.receipt);
+}
+
+function citedDocuments(citations) {
+  const byDocument = new Map();
+  citations.forEach((cite, index) => {
+    const doc = byDocument.get(cite.document_id);
+    if (!doc) {
+      byDocument.set(cite.document_id, { document_id: cite.document_id, marks: [index + 1], text: cite.text, score: cite.score, strong: cite.score >= STRONG_MATCH });
+      return;
+    }
+    doc.marks.push(index + 1);
+    if (cite.score > doc.score) Object.assign(doc, { text: cite.text, score: cite.score });
+    doc.strong ||= cite.score >= STRONG_MATCH;
+  });
+  return [...byDocument.values()];
+}
+
+const SNIPPET_CHARS = 220;
+
+function snippet(text) {
+  let clean = text
+    .replace(/^\s*#+\s*/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/^[a-z]/.test(clean)) {
+    const start = clean.search(/[.!?] [A-Z]/);
+    clean = start >= 0 && start < 120 ? clean.slice(start + 2) : `…${clean.slice(clean.indexOf(" ") + 1)}`;
+  }
+  if (clean.length <= SNIPPET_CHARS) return clean;
+  const cut = clean.slice(0, SNIPPET_CHARS);
+  const sentence = cut.lastIndexOf(". ");
+  return sentence > 80 ? cut.slice(0, sentence + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 }
 
 const REFUSED = "I couldn't find that in company documents";
@@ -720,6 +899,17 @@ function stopTicker(node) {
   node.ticker = null;
 }
 
+async function loadCard(node, runId) {
+  if (!window.antaraA2ui) return;
+  try {
+    const messages = await api(`/agent/runs/${runId}/surface`);
+    if (!node.card) { node.card = el("div", { class: "request-card" }); node.append(node.card); }
+    window.antaraA2ui.render(node.card, messages);
+  } catch (error) {
+    if (error.status !== 404) console.warn("request card not rendered:", error.message);
+  }
+}
+
 async function poll(runId, node, traceId) {
   let unavailableSince = null;
   for (let attempt = 0; attempt < 2400; attempt++) {
@@ -728,6 +918,7 @@ async function poll(runId, node, traceId) {
       unavailableSince = null;
       stopTicker(node);
       renderBot(node, state);
+      if (state.approval_id && node.cardStatus !== state.status) { node.cardStatus = state.status; loadCard(node, runId); }
       if (["WAITING_APPROVAL", "ESCALATED"].includes(state.status) && !node.receipt) showReceipt(node, state, traceId);
       $("chat").scrollTop = $("chat").scrollHeight;
       if (terminal.has(state.status)) return state;
@@ -784,6 +975,28 @@ async function follow(run, bot) {
   if (final === null) { bot.body.replaceChildren(el("div", { class: "answer" }, "This question is no longer available.")); return; }
   if (final && final.answer) conversation.push({ question: run.question, answer: final.answer });
   if (final) showReceipt(bot, final, run.trace_id);
+  if (final && run.question && !(final.tool_results || []).length && !final.approval_id && !final.incident) offerPerson(bot, run);
+}
+
+function offerPerson(bot, run) {
+  bot.person?.remove();
+  const button = el("button", { class: "btn quiet", type: "button" }, "Get a person");
+  const note = el("div", { class: "handoff", role: "status" }, el("span", {}, "Not what you needed? "), button);
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const made = await api(`/agent/runs/${run.run_id}/handoff`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: run.question }),
+      });
+      note.replaceChildren(`Ticket ${made.reference} is open with the service desk, with your question and this answer attached. Replies appear under My requests.`);
+      loadRequests();
+    } catch (error) {
+      note.replaceChildren(el("span", { class: "error" }, error.message), " ", button);
+      button.disabled = false;
+    }
+  });
+  bot.person = note;
+  bot.body.append(note);
 }
 
 function resumePending() {
@@ -845,8 +1058,9 @@ $("upload").addEventListener("submit", async (event) => {
   }
 });
 
-async function loadDocs() {
+async function loadDocs(auto = false) {
   const box = $("docs");
+  if (auto && openDocs.size) return;
   try {
     const docs = await api("/documents");
     for (const doc of docs) docTitles.set(doc.document_id, doc.title);
@@ -854,7 +1068,8 @@ async function loadDocs() {
     $("nav-docs").textContent = docs.length ? String(docs.length) : "";
     if (!docs.length) { box.replaceChildren(el("div", { class: "empty" }, "No documents available.")); return; }
     const list = el("ul", { class: "doclist" });
-    for (const doc of docs) {
+    const wanted = $("doc-filter").value.trim().toLowerCase();
+    for (const doc of docs.filter((item) => !wanted || readable(item.title).toLowerCase().includes(wanted))) {
       const remove = el("button", { class: "remove", title: `Delete ${doc.title}`, "aria-label": `Delete ${doc.title}` }, icon(ICONS.trash, 14));
       remove.hidden = !doc.can_delete;
       remove.addEventListener("click", async () => {
@@ -864,18 +1079,63 @@ async function loadDocs() {
         loadDocs();
       });
       const kind = { READY: "good", FAILED: "bad" }[doc.status] || "warn";
-      const side = el("span", { class: "side" });
-      if (doc.status !== "READY") side.append(el("span", { class: `chip ${kind}` }, doc.status.toLowerCase()));
+      const stage = { UPLOADED: "uploaded · extracting next", PROCESSING: "indexing", FAILED: "failed", DELETING: "deleting" }[doc.status] || doc.status.toLowerCase();
+      const side = el("span", { class: "row-actions" });
+      if (doc.status !== "READY") side.append(el("span", { class: `chip ${kind}` }, stage));
+      if (doc.can_delete) {
+        const edit = el("button", { class: "btn quiet edit-doc", type: "button" }, openDocs.has(doc.document_id) ? "Close" : "Edit");
+        edit.addEventListener("click", () => { if (openDocs.has(doc.document_id)) openDocs.delete(doc.document_id); else openDocs.add(doc.document_id); loadDocs(); });
+        side.append(edit);
+      }
       side.append(remove);
       list.append(el("li", {},
         el("span", { class: "title" }, readable(doc.title)),
         side,
-        el("span", { class: "groups" }, audience(doc.groups || []))));
+        openDocs.has(doc.document_id) ? docEditor(doc) : "",
+        el("span", { class: "groups" }, [audience(doc.groups || []), `v${doc.version_number}`, `added ${DATE_TIME.format(new Date(doc.created_at))}`, doc.owner_id ? `by ${doc.owner_id}` : ""].filter(Boolean).join(" · "))));
     }
     box.replaceChildren(list);
   } catch (error) {
     box.replaceChildren(el("div", { class: "error" }, error.message));
   }
+}
+
+const openDocs = new Set();
+
+function docEditor(doc) {
+  const mine = identity().groups.split(",");
+  const publisher = mine.some((group) => PUBLISHERS.includes(group));
+  const roles = el("fieldset", {}, el("legend", { class: "label" }, "Visible to"), ...UPLOAD_GROUPS.map((group) => {
+    const box = el("input", { type: "checkbox", value: group });
+    box.checked = (doc.groups || []).includes(group);
+    box.disabled = !publisher && !mine.includes(group);
+    return el("label", {}, box, ROLE_NAMES[group]);
+  }));
+  const problem = el("div", { class: "error", role: "alert" });
+  const save = el("button", { class: "btn", type: "button" }, "Save audience");
+  save.addEventListener("click", async () => {
+    problem.textContent = "";
+    try {
+      const groups = [...roles.querySelectorAll("input:checked")].map((box) => box.value);
+      await api(`/documents/${doc.document_id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ groups }) });
+      openDocs.delete(doc.document_id);
+      loadDocs();
+    } catch (error) { problem.textContent = error.message; }
+  });
+  const file = el("input", { type: "file", accept: ".pdf,.txt,.md", "aria-label": `New version of ${readable(doc.title)}` });
+  const upload = el("button", { class: "btn quiet", type: "button" }, "Upload new version");
+  upload.addEventListener("click", async () => {
+    problem.textContent = "";
+    if (!file.files.length) { problem.textContent = "Choose a file first"; return; }
+    const form = new FormData();
+    form.append("file", file.files[0]);
+    try {
+      await api(`/documents/${doc.document_id}/versions`, { method: "POST", body: form });
+      openDocs.delete(doc.document_id);
+      loadDocs();
+    } catch (error) { problem.textContent = error.message; }
+  });
+  return el("div", { class: "doc-edit" }, roles, el("div", { class: "actions" }, save), el("div", { class: "actions" }, file, upload), problem);
 }
 
 const ACRONYMS = { vpn: "VPN", api: "API", ai: "AI", hr: "HR", mfa: "MFA", sso: "SSO", wifi: "Wi-Fi", sev: "SEV", ux: "UX", faq: "FAQ" };
@@ -889,6 +1149,291 @@ function audience(groups) {
   if (groups.includes("contractors") && groups.includes("employees")) return "everyone";
   return GROUPS.filter((group) => groups.includes(group)).map((group) => ROLE_NAMES[group]).join(", ");
 }
+
+const KIND_NAMES = { access: "Access request", ticket: "Ticket", incident: "Incident" };
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+let requestFilter = "all";
+
+function requestTone(item) {
+  if (/^(Denied|Expired|Revoked)/.test(item.status)) return "bad";
+  if (item.status === "Active" || item.status.startsWith("Approved")) return "good";
+  if (item.status.startsWith("Waiting")) return "warn";
+  return "";
+}
+
+function requestRow(item) {
+  const label = { incident: "Latest update: ", access: "Your reason: ", ticket: "Latest reply: " }[item.kind] || "";
+  const when = [item.kind === "ticket" ? item.id : null, item.updated_at ? `updated ${minutesAgo(item.updated_at)}` : null,
+    item.expires_at ? `until ${DATE_TIME.format(new Date(item.expires_at))}` : null].filter(Boolean).join(" · ");
+  const row = el("li", { class: `request${item.open ? "" : " closed"}`, "data-id": item.id },
+    el("div", {}, el("div", { class: "kind" }, KIND_NAMES[item.kind] || item.kind), el("div", { class: "title" }, item.title)),
+    el("span", { class: `chip state ${requestTone(item)}` }, item.status),
+    item.detail ? el("div", { class: "detail" }, el("span", {}, label), item.detail) : "",
+    item.note ? el("div", { class: "detail" }, el("span", {}, "Approver's note: "), item.note) : "",
+    when ? el("div", { class: "when" }, when) : "");
+  if (item.kind === "ticket" && item.ticket_id) {
+    const toggle = el("button", { class: "btn quiet open-thread", type: "button" }, openThreads.has(item.ticket_id) ? "Hide conversation" : "Conversation");
+    toggle.addEventListener("click", () => {
+      if (openThreads.has(item.ticket_id)) openThreads.delete(item.ticket_id); else openThreads.add(item.ticket_id);
+      loadRequests();
+    });
+    row.append(toggle);
+    if (openThreads.has(item.ticket_id)) row.append(threadBox(item.ticket_id));
+  }
+  return row;
+}
+
+const openThreads = new Set();
+const threadDrafts = new Map();
+
+function threadBox(ticketId) {
+  const box = el("div", { class: "thread" }, el("div", { class: "empty" }, "Loading…"));
+  api(`/me/tickets/${ticketId}`).then((ticket) => {
+    const reply = el("textarea", { placeholder: "Write to the service desk", "aria-label": "Reply to the service desk" });
+    reply.value = threadDrafts.get(ticketId) || "";
+    reply.addEventListener("input", () => threadDrafts.set(ticketId, reply.value));
+    const send = el("button", { class: "btn", type: "button" }, ticket.status === "RESOLVED" ? "Reply and reopen" : "Send reply");
+    const problem = el("div", { class: "error", role: "alert" });
+    send.addEventListener("click", async () => {
+      problem.textContent = "";
+      try {
+        await api(`/me/tickets/${ticketId}/replies`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: reply.value }) });
+        threadDrafts.delete(ticketId);
+        loadRequests();
+      } catch (error) { problem.textContent = error.message; }
+    });
+    box.replaceChildren(
+      el("div", { class: "comment" }, el("span", {}, "You wrote"), el("div", {}, ticket.description || "")),
+      ...ticket.comments.map((comment) => el("div", { class: "comment" }, el("span", {}, `${comment.author_id} · ${minutesAgo(comment.created_at)}`), el("div", {}, comment.text))),
+      reply, el("div", {}, send), problem);
+  }).catch((error) => box.replaceChildren(el("div", { class: "error" }, error.message)));
+  return box;
+}
+
+async function loadRequests() {
+  const box = $("requests");
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+  try {
+    const items = await api("/me/requests");
+    const open = items.filter((item) => item.open).length;
+    $("nav-requests").textContent = open ? String(open) : "";
+    const shown = requestFilter === "open" ? items.filter((item) => item.open) : items;
+    $("requests-error").textContent = "";
+    if (!shown.length) {
+      box.replaceChildren(el("div", { class: "empty" }, items.length ? "Nothing open right now." : "Nothing yet. Tickets, access requests and incidents you raise in the assistant appear here."));
+      return;
+    }
+    box.replaceChildren(el("ul", { class: "requests" }, ...shown.map(requestRow)));
+  } catch (error) {
+    $("requests-error").textContent = error.message;
+  }
+}
+
+$("new-ticket").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("ticket-error").textContent = "";
+  try {
+    const made = await api("/me/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      title: $("ticket-title").value, description: $("ticket-description").value, priority: $("ticket-priority").value,
+    }) });
+    $("new-ticket").reset();
+    $("new-ticket-box").open = false;
+    $("ticket-error").textContent = "";
+    openThreads.add(made.ticket_id);
+    loadRequests();
+  } catch (error) { $("ticket-error").textContent = error.message; }
+});
+
+for (const button of document.querySelectorAll(".show-filter button")) {
+  button.addEventListener("click", () => {
+    requestFilter = button.dataset.show;
+    for (const other of document.querySelectorAll(".show-filter button")) other.setAttribute("aria-pressed", String(other === button));
+    loadRequests();
+  });
+}
+
+function leaseText(seconds) {
+  const [size, unit] = seconds >= 86400 ? [86400, "day"] : seconds >= 3600 ? [3600, "hour"] : [60, "minute"];
+  const count = Math.max(1, Math.round(seconds / size));
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+function waitedFor(iso) {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+}
+
+const DESK_STATUS = { OPEN: "Open", IN_PROGRESS: "In progress", RESOLVED: "Resolved" };
+const DESK_TONE = { OPEN: "warn", IN_PROGRESS: "", RESOLVED: "good" };
+let deskShow = "open";
+let deskTicket = null;
+
+function onDesk() { return identity().groups.split(",").includes("service-desk"); }
+
+function dueText(ticket) {
+  if (ticket.status === "RESOLVED") return el("span", {}, "resolved");
+  const due = new Date(ticket.due_at);
+  return ticket.overdue ? el("span", { class: "late" }, `overdue since ${DATE_TIME.format(due)}`) : el("span", {}, `due ${DATE_TIME.format(due)}`);
+}
+
+async function loadDesk() {
+  const page = document.querySelector('.page[data-page="desk"]');
+  if (!onDesk()) { page.dataset.off = "yes"; $("nav-desk").textContent = ""; deskTicket = null; pages.show(); return; }
+  delete page.dataset.off;
+  pages.show();
+  try {
+    const tickets = await api(`/desk/tickets?show=${deskShow}`);
+    const waiting = tickets.filter((ticket) => ticket.status === "OPEN").length;
+    if (deskShow === "open") $("nav-desk").textContent = waiting ? String(waiting) : "";
+    if (!tickets.length) { $("desk-queue").replaceChildren(el("div", { class: "empty" }, "No tickets here.")); return; }
+    $("desk-queue").replaceChildren(el("ul", { class: "desk-list" }, ...tickets.map((ticket) => {
+      const row = el("button", { type: "button", class: "desk-row", "aria-current": String(ticket.ticket_id === deskTicket) },
+        el("div", {}, el("div", { class: "ref" }, `${ticket.reference} · ${ticket.priority}`), el("div", { class: "title" }, ticket.title)),
+        el("span", { class: `chip ${DESK_TONE[ticket.status] || ""}` }, DESK_STATUS[ticket.status] || ticket.status),
+        el("div", { class: "sub" }, `${ticket.requester_id}${ticket.assignee_id ? ` · with ${ticket.assignee_id}` : ""} · `, dueText(ticket)));
+      row.addEventListener("click", () => openTicket(ticket.ticket_id));
+      return el("li", {}, row);
+    })));
+  } catch (error) {
+    $("desk-queue").replaceChildren(el("div", { class: "error" }, error.message));
+  }
+}
+
+function renderTicket(ticket) {
+  const box = $("desk-detail");
+  const problem = el("div", { class: "error", role: "alert" });
+  const reply = el("textarea", { id: "desk-reply", placeholder: "Write to the requester", "aria-label": "Reply to the requester" });
+  const act = (path, body, method = "POST") => async (event) => {
+    event.target.disabled = true;
+    problem.textContent = "";
+    try {
+      const updated = await api(path, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body()) : undefined });
+      renderTicket(updated);
+      loadDesk();
+    } catch (error) {
+      problem.textContent = error.message;
+      event.target.disabled = false;
+    }
+  };
+  const resolved = ticket.status === "RESOLVED";
+  const actions = el("div", { class: "actions" });
+  if (!resolved && ticket.assignee_id !== identity().user) {
+    const take = el("button", { class: "btn", type: "button" }, "Take it");
+    take.addEventListener("click", act(`/desk/tickets/${ticket.ticket_id}/assign`));
+    actions.append(take);
+  }
+  const priority = el("select", { id: "desk-priority", "aria-label": "Priority" }, ...["low", "medium", "high"].map((level) => el("option", { value: level }, level)));
+  priority.value = ticket.priority;
+  const setPriority = el("button", { class: "btn quiet", type: "button" }, "Change priority");
+  setPriority.addEventListener("click", act(`/desk/tickets/${ticket.ticket_id}`, () => ({ priority: priority.value }), "PATCH"));
+  const fields = el("div", { class: "desk-fields" }, priority, setPriority);
+  if (resolved) {
+    const reopen = el("button", { class: "btn quiet", type: "button" }, "Reopen");
+    reopen.addEventListener("click", act(`/desk/tickets/${ticket.ticket_id}`, () => ({ reopen: true }), "PATCH"));
+    fields.append(reopen);
+  }
+  if (!resolved) {
+    const send = el("button", { class: "btn quiet", type: "button" }, "Reply");
+    send.addEventListener("click", act(`/desk/tickets/${ticket.ticket_id}/replies`, () => ({ text: reply.value, resolve: false })));
+    const close = el("button", { class: "btn", type: "button" }, "Reply and resolve");
+    close.addEventListener("click", act(`/desk/tickets/${ticket.ticket_id}/replies`, () => ({ text: reply.value, resolve: true })));
+    actions.append(send, close);
+  }
+  box.replaceChildren(
+    el("div", {}, el("div", { class: "ref" }, ticket.reference), el("h3", {}, ticket.title)),
+    el("div", {}, el("span", { class: `chip ${DESK_TONE[ticket.status] || ""}` }, DESK_STATUS[ticket.status] || ticket.status)),
+    el("div", { class: "facts" }, `From ${ticket.requester_id} · ${ticket.priority} priority · `, dueText(ticket), ticket.assignee_id ? ` · with ${ticket.assignee_id}` : ""),
+    el("div", { class: "description" }, ticket.description || ""),
+    ...ticket.comments.map((comment) => el("div", { class: "comment" }, el("b", {}, comment.author_id), " ", el("span", {}, minutesAgo(comment.created_at)), el("div", {}, comment.text))),
+    fields,
+    resolved ? "" : reply,
+    actions,
+    problem);
+}
+
+async function openTicket(ticketId) {
+  deskTicket = ticketId;
+  try { renderTicket(await api(`/desk/tickets/${ticketId}`)); } catch (error) { $("desk-detail").replaceChildren(el("div", { class: "error" }, error.message)); }
+  loadDesk();
+}
+
+for (const button of document.querySelectorAll("#desk-filter button")) {
+  button.addEventListener("click", () => {
+    deskShow = button.dataset.show;
+    for (const other of document.querySelectorAll("#desk-filter button")) other.setAttribute("aria-pressed", String(other === button));
+    loadDesk();
+  });
+}
+
+function roleBoxes(fieldset, chosen) {
+  fieldset.querySelectorAll("label").forEach((label) => label.remove());
+  for (const [group, name] of Object.entries(ROLE_NAMES)) {
+    const box = el("input", { type: "checkbox", value: group });
+    box.checked = chosen.includes(group);
+    fieldset.append(el("label", {}, box, name));
+  }
+}
+
+function pickedRoles(fieldset) {
+  return [...fieldset.querySelectorAll("input:checked")].map((box) => box.value);
+}
+
+async function loadAccounts() {
+  const page = document.querySelector('.page[data-page="accounts"]');
+  const admin = identity().groups.split(",").includes("admins");
+  if (admin) delete page.dataset.off; else page.dataset.off = "yes";
+  pages.show();
+  if (!admin) return;
+  if (!$("new-roles").querySelector("label")) roleBoxes($("new-roles"), ["employees"]);
+  try {
+    const rows = await api("/admin/accounts");
+    $("account-count").textContent = String(rows.length);
+    $("accounts").replaceChildren(...rows.map((row) => {
+      const roles = el("fieldset", {}, el("legend", { class: "label" }, "Roles"));
+      roleBoxes(roles, row.groups);
+      const problem = el("div", { class: "error", role: "alert" });
+      const header = el("div", {}, el("span", { class: "who" }, row.username),
+        el("div", { class: "why" }, row.source === "configuration"
+          ? `${row.groups.map((group) => ROLE_NAMES[group] || group).join(", ")} · set in the deployment configuration`
+          : `${row.disabled ? "Disabled · " : ""}created by ${row.created_by}${row.created_at ? ` on ${DATE_TIME.format(new Date(row.created_at))}` : ""}`));
+      const item = el("div", { class: `account-row${row.disabled ? " disabled" : ""}`, "data-username": row.username }, header);
+      if (row.source === "configuration") return item;
+      const save = el("button", { class: "btn", type: "button" }, "Save roles");
+      const reset = el("input", { type: "password", placeholder: "New password", "aria-label": `New password for ${row.username}`, autocomplete: "new-password" });
+      const setPassword = el("button", { class: "btn quiet", type: "button" }, "Set password");
+      const toggle = el("button", { class: `btn ${row.disabled ? "quiet" : "deny"}`, type: "button" }, row.disabled ? "Enable" : "Disable");
+      const change = (body) => async () => {
+        problem.textContent = "";
+        try {
+          await api(`/admin/accounts/${encodeURIComponent(row.username)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body()) });
+          loadAccounts();
+        } catch (error) { problem.textContent = error.message; }
+      };
+      save.addEventListener("click", change(() => ({ groups: pickedRoles(roles) })));
+      setPassword.addEventListener("click", change(() => ({ password: reset.value })));
+      toggle.addEventListener("click", change(() => ({ disabled: !row.disabled })));
+      item.append(roles, el("div", { class: "actions" }, save, reset, setPassword, toggle), problem);
+      return item;
+    }));
+  } catch (error) {
+    $("accounts").replaceChildren(el("div", { class: "error" }, error.message));
+  }
+}
+
+$("new-account").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("account-error").textContent = "";
+  try {
+    await api("/admin/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      username: $("new-username").value, password: $("new-password").value, groups: pickedRoles($("new-roles")),
+    }) });
+    $("new-account").reset();
+    roleBoxes($("new-roles"), ["employees"]);
+    loadAccounts();
+  } catch (error) { $("account-error").textContent = error.message; }
+});
 
 async function loadInbox() {
   const { groups } = identity();
@@ -908,12 +1453,19 @@ async function loadInbox() {
       const approve = el("button", { class: "btn" }, "Approve");
       const deny = el("button", { class: "btn deny" }, "Deny");
       const problem = el("div", { class: "error", role: "alert" });
+      const maxDays = item.lasts_seconds >= 2 * 86400 ? Math.floor(item.lasts_seconds / 86400) : 0;
+      const choices = [...new Set([1, 7, 14, 30, maxDays].filter((days) => days && days <= maxDays))].sort((a, b) => a - b);
+      const length = el("select", { class: "lease", "aria-label": "Approve for" }, ...choices.map((days) => el("option", { value: String(days) }, `for ${days} day${days === 1 ? "" : "s"}`)));
+      length.value = String(maxDays);
+      const note = el("input", { class: "note", type: "text", maxlength: "500", placeholder: "Note to the requester (say why if you deny)", "aria-label": "Note to the requester" });
       const decide = (approved) => async () => {
         approve.disabled = deny.disabled = true;
         problem.textContent = "";
         try {
+          const choice = { approved, comment: note.value.trim() };
+          if (approved && maxDays) choice.days = Number(length.value);
           await api(`/approvals/${item.approval_id}/decision`, {
-            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }),
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(choice),
           });
           loadInbox();
         } catch (error) {
@@ -925,11 +1477,18 @@ async function loadInbox() {
       deny.addEventListener("click", decide(false));
       const meta = el("div", { class: "meta" });
       if (item.escalated) meta.append(el("span", { class: "chip warn" }, "escalated"));
+      const facts = [
+        item.created_at ? `Waiting ${waitedFor(item.created_at)}` : "",
+        item.lasts_seconds ? `If approved, access lasts ${leaseText(item.lasts_seconds)} and is then removed automatically` : "",
+      ].filter(Boolean).join(" · ");
       return el("div", { class: "inbox-item" },
         el("div", { class: "who" }, `${item.requester_id} · ${item.role} access`),
-        el("div", { class: "why" }, `${item.system}${item.reason ? ` — ${item.reason}` : ""}`),
+        el("div", { class: "what" }, item.system),
+        item.reason ? el("blockquote", { class: "reason" }, item.reason) : el("div", { class: "reason missing" }, "No reason given"),
+        facts ? el("div", { class: "why" }, facts) : "",
         meta,
-        el("div", { class: "actions" }, approve, deny),
+        note,
+        el("div", { class: "actions" }, approve, maxDays ? length : "", deny),
         problem);
     }));
   } catch (error) {
@@ -946,8 +1505,11 @@ function markClearance() {
     const name = ROLE_NAMES[group];
     if (publisher || mine.includes(group)) return el("label", {}, box, name);
     box.disabled = true;
-    return el("label", { class: "locked", title: `Only the service desk and SREs can publish to ${name}` }, box, name);
+    return el("label", { class: "locked", title: `Only security leads and SREs can publish to ${name}` }, box, name);
   }));
+  for (const item of document.querySelectorAll("[data-needs]")) {
+    item.hidden = !item.dataset.needs.split(",").some((group) => mine.includes(group));
+  }
   for (const button of document.querySelectorAll(".sample")) {
     const allowed = button.dataset.groups.split(",").some((group) => mine.includes(group));
     button.classList.toggle("locked", !allowed);
@@ -999,6 +1561,7 @@ $("browse-open").addEventListener("click", () => {
 });
 $("browse-close").addEventListener("click", () => browse.close());
 $("browse-filter").addEventListener("input", filterBrowse);
+$("doc-filter").addEventListener("input", () => loadDocs());
 browse.addEventListener("click", (event) => { if (event.target === browse) browse.close(); });
 for (const button of browse.querySelectorAll(".browse-q")) {
   button.addEventListener("click", () => {
@@ -1015,16 +1578,48 @@ $("who").addEventListener("change", () => {
   markClearance();
   loadDocs();
   loadInbox();
+  loadRequests();
+  $("desk-detail").replaceChildren(el("div", { class: "empty" }, "Pick a ticket from the queue."));
+  loadDesk();
   resumePending();
 });
+const BOUNDARY = {
+  sealed: ["", "Sealed: nothing leaves", "Every test connection to outside AI services was refused"],
+  open: ["open", "Open: traffic can leave", "The last check reached a service outside the network"],
+  stale: ["unknown", "Boundary not checked recently", "The last egress check is too old to rely on"],
+  unchecked: ["unknown", "Boundary not checked yet", "No egress check has run yet"],
+  unavailable: ["unknown", "Boundary status unavailable", "Antara could not read the last egress check"],
+};
+
+function minutesAgo(iso) {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+}
+
+async function loadBoundary() {
+  let status = { state: "unavailable", checked_at: null };
+  try { status = await api("/boundary"); } catch (_) {}
+  const [tone, label, hint] = BOUNDARY[status.state] || BOUNDARY.unavailable;
+  const badge = $("seal-state");
+  badge.className = `seal-state${tone ? ` ${tone}` : ""}`;
+  badge.dataset.state = BOUNDARY[status.state] ? status.state : "unavailable";
+  badge.title = status.checked_at ? `${hint}. Checked ${minutesAgo(status.checked_at)}.` : `${hint}.`;
+  badge.replaceChildren(el("i"), label);
+}
+
 const pages = antaraPages("assistant");
 startAuth().then(() => {
   if (auth.mode === "oidc" && !auth.token) return;
   markClearance();
   loadDocs();
   loadInbox();
+  loadRequests();
+  loadDesk();
+  loadAccounts();
   resumePending();
-  setInterval(() => { loadDocs(); loadInbox(); }, 5000);
+  loadBoundary();
+  setInterval(() => { loadDocs(true); loadInbox(); loadRequests(); loadDesk(); }, 5000);
+  setInterval(loadBoundary, 30000);
 });
 </script>
 </body>

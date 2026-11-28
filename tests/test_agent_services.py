@@ -98,7 +98,9 @@ async def test_actions_offer_only_the_named_tools_and_parse_the_call() -> None:
     model = FakeModel(tool_message=call)
     turn = await services.generate(GenerateRequest("I need vpn access", [], tool_names=["request_access"]), model)
     assert model.offered_tools == [["request_access"]]
-    assert turn.tool_call == ToolCall("request_access", {"system": "vpn", "role": "read"}, requires_approval=True)
+    assert turn.tool_call == ToolCall(
+        "request_access", {"system": "vpn", "role": "read", "reason": "I need vpn access"}, requires_approval=True
+    )
 
 
 async def test_unknown_tool_names_from_the_model_never_require_approval() -> None:

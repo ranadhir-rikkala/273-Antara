@@ -67,3 +67,27 @@ def test_multi_fact_answers_must_contain_every_fact() -> None:
     one = {**both, "answer": "RPO is 15 minutes [1]"}
     assert check(case, both, {"d": "backup.md"}) == []
     assert check(case, one, {"d": "backup.md"}) == ["answer is missing 4 hours"]
+
+
+def test_an_access_request_must_reach_the_approver_with_its_reason() -> None:
+    from evals.run import check
+
+    case = {"expect": {"status": "WAITING_APPROVAL", "approval_reason_contains": "Q4 revenue reconciliation"}}
+    waiting = {"status": "WAITING_APPROVAL", "approval_id": "a1"}
+    assert check(case, {**waiting, "approval_reason": "for the Q4 revenue reconciliation"}, {}) == []
+    assert check(case, {**waiting, "approval_reason": ""}, {}) == [
+        "approver sees reason '' without 'Q4 revenue reconciliation'"
+    ]
+
+
+def test_the_reason_the_approver_sees_is_read_from_the_inbox() -> None:
+    from evals.run import approval_reason
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-User-Groups"] == "managers,security-leads"
+        return httpx.Response(200, json=[{"approval_id": "a1", "reason": "audit"}, {"approval_id": "a2"}])
+
+    with client_for(handler) as client:
+        assert approval_reason(client, "a1") == "audit"
+        assert approval_reason(client, "a2") == ""
+        assert approval_reason(client, "missing") == ""

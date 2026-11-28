@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from api.ops.adapters import SocketEgressProbe
 
 
@@ -23,7 +25,12 @@ def test_probe_explains_every_way_a_connection_fails() -> None:
     assert explain(OSError()) == "OSError"
 
 
-async def test_probe_gives_up_after_its_timeout() -> None:
+async def test_probe_gives_up_after_its_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def never_answers(host: str, port: int) -> None:
+        await asyncio.sleep(60)
+
+    # A black-hole address is not portable: Docker Desktop's proxy accepts any outbound connect.
+    monkeypatch.setattr(asyncio, "open_connection", never_answers)
     reachable, detail, ms = await SocketEgressProbe(timeout=0.2).connect("10.255.255.1", 443)
     assert (reachable, detail) == (False, "no answer within 0.2 s") and ms >= 150
 

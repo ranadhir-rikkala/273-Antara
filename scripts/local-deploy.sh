@@ -32,6 +32,7 @@ fi
 if [ "$(kubectl get namespace instana-agent -o jsonpath='{.status.phase}' 2>/dev/null)" = "Active" ]; then
   kubectl apply -f deploy/instana/collector.yaml >/dev/null
 fi
+scripts/migrate.sh k3s
 for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do
   kubectl -n antara rollout restart "deploy/$name" >/dev/null
 done

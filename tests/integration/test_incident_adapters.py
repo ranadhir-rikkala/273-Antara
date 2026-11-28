@@ -50,3 +50,17 @@ async def test_a_reporter_sees_their_incidents_with_the_latest_update(db) -> Non
     assert mine[0]["status"] == "RESOLVED" and mine[0]["latest"]["kind"] == "resolved"
     assert mine[0]["latest"]["text"] == "VPN is back" and mine[0]["reported_at"]
     assert (await desk.reported_by("bob", 5))[0]["latest"] is None
+
+
+async def test_an_operator_opened_incident_can_be_renamed_and_keeps_its_embedding_unless_given_one(db) -> None:
+    desk = PostgresIncidentDesk(db)
+    key = await desk.open("VPN down in Austin", "vpn", vector(1))
+    await desk.edit(key, "VPN down in Austin and Denver", None, None)
+    found = await desk.incident(key)
+    assert (found["title"], found["system"], found["status"]) == ("VPN down in Austin and Denver", None, "OPEN")
+    await desk.edit(key, "VPN down everywhere", "vpn", vector(2))
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute("SELECT system, embedding::text FROM incidents WHERE incident_id::text = %s", (key,))
+        ).fetchone()
+    assert row[0] == "vpn" and row[1].startswith("[0,0,1")

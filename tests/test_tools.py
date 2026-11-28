@@ -79,8 +79,36 @@ def test_the_users_own_words_name_the_system_the_approver_sees() -> None:
     assert args["system"] == "GitHub"
 
 
+def test_an_access_request_keeps_the_users_own_words_when_the_model_drops_the_reason() -> None:
+    spec = REGISTRY["request_access"]
+    question = "I need read access to the production database for the Q4 revenue reconciliation"
+    args, missing = prepare_arguments(spec, {"system": "production database", "role": "read"}, question)
+    assert args["reason"] == question and missing == []
+    args, _ = prepare_arguments(spec, {"system": "Jira", "role": "read", "reason": "  "}, f"  {question}  ")
+    assert args["reason"] == question
+
+
+def test_a_reason_the_model_gave_is_kept_and_other_tools_get_no_reason() -> None:
+    spec = REGISTRY["request_access"]
+    args, _ = prepare_arguments(spec, {"system": "Jira", "role": "read", "reason": "audit"}, "read access to Jira")
+    assert args["reason"] == "audit"
+    ticket, _ = prepare_arguments(REGISTRY["create_ticket"], {"title": "x", "description": "y"}, "my keyboard broke")
+    assert "reason" not in ticket
+
+
 def test_a_ticket_reference_in_the_message_fills_the_ticket_id() -> None:
     spec = REGISTRY["get_ticket_status"]
     found = prepare_arguments(spec, {}, "What is the status of ticket TKT-1a2b3c4d?")
     assert found == ({"ticket_id": "TKT-1a2b3c4d"}, [])
     assert prepare_arguments(spec, {}, "status of my ticket please") == ({}, ["ticket_id"])
+
+
+def test_an_approver_can_shorten_access_but_never_extend_it() -> None:
+    from agent.tools import granted_lease
+
+    policy = {"read": 30 * 86400, "write": 7 * 86400}
+    assert granted_lease(policy, "read", None) == 30 * 86400
+    assert granted_lease(policy, "read", 7 * 86400) == 7 * 86400
+    assert granted_lease(policy, "write", 30 * 86400) == 7 * 86400
+    assert granted_lease(policy, "admin", None) == 7 * 86400
+    assert granted_lease(policy, "read", 0) == 30 * 86400

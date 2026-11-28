@@ -12,6 +12,7 @@ USERS = {
     "carol": "employees,managers",
     "dave": "employees,security-leads",
     "erin": "operators",
+    "sam": "service-desk,employees",
 }
 DONE = {"COMPLETED", "DENIED", "FAILED", "WAITING_APPROVAL", "ESCALATED"}
 
@@ -70,6 +71,9 @@ class Report:
         self.rows.append((ok, name, str(detail)[:140]))
         print(f"{'PASS' if ok else 'FAIL'}  {name}  {str(detail)[:140]}", flush=True)
         return ok
+
+
+BOUNDARY_STATES = {"sealed", "open", "stale", "unchecked"}
 
 
 def wait_for(predicate, timeout: float, every: float = 3.0):
@@ -138,8 +142,32 @@ def actions(api: Api, report: Report) -> None:
     status, _ = api.call("GET", "/approvals", "alice")
     report.check("employee cannot open the inbox", status == 403, status)
     if approval_id:
-        status, body = api.call("POST", f"/approvals/{approval_id}/decision", "carol", {"approved": True})
-        report.check("manager approves", status == 202, body)
+        week = {"approved": True, "days": 7, "comment": "Read only, please"}
+        status, body = api.call("POST", f"/approvals/{approval_id}/decision", "carol", week)
+        report.check("manager approves for 7 days", status == 202, body)
+
+        def active() -> bool:
+            _, mine = api.call("GET", "/me/requests", "alice")
+            return any(item.get("id") == approval_id and item.get("status") == "Active" for item in mine or [])
+
+        report.check("requester sees active access in My requests", bool(wait_for(active, 90)))
+        status, surface = api.call("GET", f"/agent/runs/{state.get('run_id')}/surface", "alice")
+        report.check("request card (A2UI) is served to the requester", status == 200 and bool(surface), status)
+    status, boundary = api.call("GET", "/boundary", "alice")
+    report.check("boundary status readable", status == 200 and boundary.get("state") in BOUNDARY_STATES, boundary)
+    answer = api.ask("How do I connect to the guest Wi-Fi?", "alice")
+    question = {"question": "How do I connect to the guest Wi-Fi?"}
+    status, handed = api.call("POST", f"/agent/runs/{answer.get('run_id')}/handoff", "alice", question)
+    report.check("get a person opens a desk ticket", status == 201, handed)
+    status, _ = api.call("GET", "/desk/tickets", "alice")
+    report.check("employee cannot open the service desk", status == 403, status)
+    if isinstance(handed, dict) and handed.get("ticket_id"):
+        ticket = handed["ticket_id"]
+        status, body = api.call("POST", f"/desk/tickets/{ticket}/assign", "sam")
+        report.check("service desk takes the ticket", status == 200 and body.get("status") == "IN_PROGRESS", body)
+        reply = {"text": "Pick GUEST and accept the terms page.", "resolve": True}
+        status, body = api.call("POST", f"/desk/tickets/{ticket}/replies", "sam", reply)
+        report.check("service desk replies and resolves", status == 200 and body.get("status") == "RESOLVED", body)
     state = api.ask("VPN down, what should I do?", "alice")
     report.check("incident report", state.get("status") == "COMPLETED", state.get("incident") or state.get("answer"))
 

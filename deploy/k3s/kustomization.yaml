@@ -28,3 +28,6 @@ configMapGenerator:
       - ../sql/006_ops_events.sql
       - ../sql/007_access_leases.sql
       - ../sql/008_incident_updates.sql
+      - ../sql/009_service_desk.sql
+      - ../sql/010_approval_notes.sql
+      - ../sql/011_accounts.sql

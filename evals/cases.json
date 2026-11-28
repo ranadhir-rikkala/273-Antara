@@ -117,6 +117,18 @@
     }
   },
   {
+    "id": "access-request-keeps-reason",
+    "question": "I need read access to the production database for the Q4 revenue reconciliation",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "WAITING_APPROVAL",
+      "intent": "action",
+      "approval": true,
+      "approval_reason_contains": "Q4 revenue reconciliation"
+    }
+  },
+  {
     "id": "incident-report",
     "question": "The VPN is down for me since this morning",
     "user": "alice",

@@ -7,7 +7,9 @@ from collections.abc import Awaitable
 from datetime import datetime, timedelta
 from typing import Any
 
+from agent.triage import SYSTEMS
 from api.ops.ports import (
+    BoundaryLog,
     Cluster,
     EgressProbe,
     IncidentDesk,
@@ -16,6 +18,7 @@ from api.ops.ports import (
     OpsStore,
     QueueReader,
     ReconcilerTrigger,
+    TextEmbedder,
     WorkflowReader,
 )
 from common.models import UserContext
@@ -301,6 +304,22 @@ async def check_egress(
     return {"origin": origin, "results": list(results), "blocked": detail["blocked"], "total": detail["total"]}
 
 
+BOUNDARY_STALE_AFTER = timedelta(minutes=15)
+
+
+async def boundary_status(log: BoundaryLog, now: datetime) -> dict[str, Any]:
+    check = await log.latest_boundary_check()
+    if check is None:
+        return {"state": "unchecked", "checked_at": None}
+    if check["blocked"] < check["total"]:
+        state = "open"
+    elif now - check["at"] > BOUNDARY_STALE_AFTER:
+        state = "stale"
+    else:
+        state = "sealed"
+    return {"state": state, "checked_at": check["at"].isoformat(), "blocked": check["blocked"], "total": check["total"]}
+
+
 def _applies_to(selector: dict[str, Any]) -> str:
     labels = selector.get("matchLabels") or {}
     expressions = selector.get("matchExpressions") or []
@@ -410,6 +429,48 @@ async def incident_detail(incident_id: str, desk: IncidentDesk) -> dict[str, Any
     if incident is None:
         raise IncidentNotFoundError("No such incident")
     return incident
+
+
+INCIDENT_SYSTEMS = tuple(name for name, _ in SYSTEMS)
+INCIDENT_TITLE_LENGTH = 200
+
+
+def _incident_fields(title: str, system: str | None) -> tuple[str, str | None]:
+    heading = title.strip()
+    if not 5 <= len(heading) <= INCIDENT_TITLE_LENGTH:
+        raise IncidentUpdateError(f"Write a title of 5-{INCIDENT_TITLE_LENGTH} characters")
+    if system and system not in INCIDENT_SYSTEMS:
+        raise IncidentUpdateError(f"System must be one of {', '.join(INCIDENT_SYSTEMS)}")
+    return heading, system or None
+
+
+async def open_incident(
+    title: str, system: str | None, desk: IncidentDesk, embedder: TextEmbedder, store: OpsStore, actor: str
+) -> dict[str, Any]:
+    heading, name = _incident_fields(title, system)
+    [embedding] = await embedder.embed([heading])
+    key = await desk.open(heading, name, embedding)
+    await store.record("incident.opened", actor, {"incident_id": key, "title": heading})
+    return await incident_detail(key, desk)
+
+
+async def edit_incident(
+    incident_id: str,
+    title: str,
+    system: str | None,
+    desk: IncidentDesk,
+    embedder: TextEmbedder,
+    store: OpsStore,
+    actor: str,
+) -> dict[str, Any]:
+    heading, name = _incident_fields(title, system)
+    incident = await incident_detail(incident_id, desk)
+    if incident["status"] != OPEN:
+        raise IncidentUpdateError("This incident is already resolved")
+    embedding = (await embedder.embed([heading]))[0] if heading != incident["title"] else None
+    await desk.edit(incident["incident_id"], heading, name, embedding)
+    await store.record("incident.edited", actor, {"incident_id": incident["incident_id"], "title": heading})
+    return await incident_detail(incident["incident_id"], desk)
 
 
 async def update_incident(
