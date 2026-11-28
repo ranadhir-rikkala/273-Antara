@@ -9,6 +9,11 @@ spec:
   maxReplicaCount: 4
   pollingInterval: 5
   cooldownPeriod: 60
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 1800
   triggers:
     - type: temporal
       metadata:
@@ -49,6 +54,11 @@ spec:
   maxReplicaCount: 4
   pollingInterval: 5
   cooldownPeriod: 60
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 1800
   triggers:
     - type: temporal
       metadata:
@@ -69,6 +79,11 @@ spec:
   maxReplicaCount: 3
   pollingInterval: 5
   cooldownPeriod: 60
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 1800
   triggers:
     - type: temporal
       metadata:
