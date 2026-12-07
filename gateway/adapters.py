@@ -1,6 +1,8 @@
 import httpx
 from prometheus_client import Counter, Gauge, Histogram
 
+from gateway.services import balance_order, upstream_tiers
+
 CONNECT_SECONDS = 2.0
 
 INFLIGHT = Gauge("antara_gateway_inflight", "Model calls in flight", ["kind"])
@@ -17,7 +19,9 @@ LATENCY = Histogram(
 class HttpxUpstream:
     def __init__(self, kind: str, base_urls: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._kind = kind
-        self._bases = [url.strip().rstrip("/") for url in base_urls.split(",") if url.strip()]
+        self._tiers = upstream_tiers(base_urls)
+        self._busy = {url: 0 for tier in self._tiers for url in tier}
+        self._turn = 0
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(300.0, connect=CONNECT_SECONDS),
             limits=httpx.Limits(max_keepalive_connections=0),
@@ -25,18 +29,30 @@ class HttpxUpstream:
         )
 
     async def post(self, path: str, body: bytes) -> tuple[int, bytes]:
+        bases = self._candidates()
         with LATENCY.labels(self._kind).time():
-            for base in self._bases[:-1]:
+            for base in bases[:-1]:
                 try:
                     response = await self._send(base, path, body)
                     return response.status_code, response.content
                 except (httpx.ConnectError, httpx.ConnectTimeout):
                     FAILOVERS.labels(self._kind).inc()
-            response = await self._send(self._bases[-1], path, body)
+            response = await self._send(bases[-1], path, body)
         return response.status_code, response.content
 
+    def _candidates(self) -> list[str]:
+        ordered = []
+        for tier in self._tiers:
+            ordered += [tier[index] for index in balance_order([self._busy[url] for url in tier], self._turn)]
+        self._turn += 1
+        return ordered
+
     async def _send(self, base: str, path: str, body: bytes) -> httpx.Response:
-        return await self._client.post(f"{base}{path}", content=body, headers={"content-type": "application/json"})
+        self._busy[base] += 1
+        try:
+            return await self._client.post(f"{base}{path}", content=body, headers={"content-type": "application/json"})
+        finally:
+            self._busy[base] -= 1
 
     async def aclose(self) -> None:
         await self._client.aclose()

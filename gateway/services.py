@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from gateway.ports import GatewayMetrics, ModelCatalog, Upstream
 
@@ -46,6 +46,20 @@ def genai_response(body: bytes) -> dict[str, str | int]:
     if reasons:
         attributes["gen_ai.response.finish_reasons"] = ",".join(reasons)
     return attributes
+
+
+def upstream_tiers(raw: str) -> list[list[str]]:
+    tiers = []
+    for tier in raw.split(","):
+        copies = [url.strip().rstrip("/") for url in tier.split("|") if url.strip()]
+        if copies:
+            tiers.append(copies)
+    return tiers
+
+
+def balance_order(busy: Sequence[int], turn: int) -> list[int]:
+    size = len(busy)
+    return sorted(range(size), key=lambda index: (busy[index], (index - turn) % size))
 
 
 class ModelUnavailable(Exception):

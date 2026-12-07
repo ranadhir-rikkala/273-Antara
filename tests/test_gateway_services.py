@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from gateway.services import Gateway, Lane, ModelBusy, ModelUnavailable
+from gateway.services import Gateway, Lane, ModelBusy, ModelUnavailable, balance_order, upstream_tiers
 
 
 class Metrics:
@@ -208,3 +208,22 @@ def test_finish_reasons_are_recorded_for_chat_replies() -> None:
     reply = b'{"model": "m", "choices": [{"finish_reason": "tool_calls"}, {"finish_reason": "stop"}]}'
     assert genai_response(reply)["gen_ai.response.finish_reasons"] == "tool_calls,stop"
     assert "gen_ai.response.finish_reasons" not in genai_response(b'{"model": "m", "choices": [{}]}')
+
+
+def test_upstream_tiers_split_failover_tiers_and_balanced_copies() -> None:
+    assert upstream_tiers("http://a:1/v1/ | http://b:1/v1, http://c:1/v1") == [
+        ["http://a:1/v1", "http://b:1/v1"],
+        ["http://c:1/v1"],
+    ]
+    assert upstream_tiers("http://a:1/v1, http://c:1/v1,") == [["http://a:1/v1"], ["http://c:1/v1"]]
+
+
+def test_balance_prefers_the_copy_with_fewest_calls_in_flight() -> None:
+    assert balance_order([2, 0], turn=0) == [1, 0]
+    assert balance_order([0, 3, 1], turn=0) == [0, 2, 1]
+
+
+def test_balance_rotates_between_equally_busy_copies() -> None:
+    assert balance_order([0, 0], turn=0) == [0, 1]
+    assert balance_order([0, 0], turn=1) == [1, 0]
+    assert balance_order([1, 1, 0], turn=5) == [2, 0, 1]
