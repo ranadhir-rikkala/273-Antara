@@ -100,6 +100,9 @@
     --chart-3: #A86F1D;
     --chart-4: #C8473F;
     --chart-5: #17181A;
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
     --radius: 0.75rem;
     --sidebar: var(--shell);
     --sidebar-foreground: #2A2B2E;
@@ -140,6 +143,9 @@
     --chart-3: #D9A55B;
     --chart-4: #E06A6A;
     --chart-5: #E8E8EA;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
     --sidebar: var(--shell);
     --sidebar-foreground: #C9CACE;
     --sidebar-primary: #E8E8EA;
@@ -188,3 +194,11 @@
   --a2ui-font-family: var(--font-sans);
   display: block;
 }
+
+/* Architecture page: traffic moving along a connector. */
+@keyframes flow-dash { to { stroke-dashoffset: -16; } }
+.flow-line { stroke-dasharray: 4 4; animation: flow-dash 0.9s linear infinite; }
+@keyframes flow-down { from { background-position: 0 0; } to { background-position: 0 16px; } }
+.flow-v { background-image: linear-gradient(to bottom, var(--flow, var(--signal)) 50%, transparent 0); background-size: 2px 8px; animation: flow-down 0.9s linear infinite; }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--signal) 45%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.live-dot { animation: pulse-ring 1.8s ease-out infinite; }

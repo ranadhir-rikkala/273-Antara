@@ -1,6 +1,7 @@
-import { ActivityIcon, ExternalLinkIcon, FlaskConicalIcon, GlobeLockIcon, SearchIcon, SirenIcon } from "lucide-react";
+import { ActivityIcon, ChartLineIcon, ExternalLinkIcon, FlaskConicalIcon, GlobeLockIcon, SearchIcon, SirenIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
+import { LoadTestReplay } from "@/components/replay";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -53,11 +54,13 @@ export function OperationsPage() {
           <TabsTrigger className="rounded-full px-3.5" value="egress"><GlobeLockIcon /> Egress</TabsTrigger>
           <TabsTrigger className="rounded-full px-3.5" value="chaos"><FlaskConicalIcon /> Chaos</TabsTrigger>
           <TabsTrigger className="rounded-full px-3.5" value="lookup"><SearchIcon /> Look up a request</TabsTrigger>
+          <TabsTrigger className="rounded-full px-3.5" value="replay"><ChartLineIcon /> Load test replay</TabsTrigger>
         </TabsList>
         <TabsContent value="incidents"><Incidents incidents={state?.incidents} onLookup={(id) => (setLookupId(id), setTab("lookup"))} /></TabsContent>
         <TabsContent value="egress"><Egress chaosEnabled={Boolean(state?.chaos_enabled)} /></TabsContent>
         <TabsContent value="chaos"><Chaos enabled={Boolean(state?.chaos_enabled)} /></TabsContent>
         <TabsContent value="lookup"><Lookup requested={lookupId} /></TabsContent>
+        <TabsContent value="replay"><LoadTestReplay /></TabsContent>
       </Tabs>
     </Page>
   );
