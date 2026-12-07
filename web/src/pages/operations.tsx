@@ -1,5 +1,5 @@
 import { ActivityIcon, ExternalLinkIcon, FlaskConicalIcon, GlobeLockIcon, SearchIcon, SirenIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,13 +19,15 @@ type OpsState = { incidents: OpsIncident[]; chaos_enabled: boolean; nodes: unkno
 type IncidentDetail = OpsIncident & {
   status: string;
   opened: string;
-  reports: { reporter_id: string; at: string; text: string }[];
+  reports: { report_id: string; reporter_id: string; at: string; text: string }[];
   updates: { kind: string; author_id: string; at: string; text: string }[];
 };
 
 export function OperationsPage() {
   const { has, config } = useSession();
   const { data: state, error } = usePolled(has("operators") ? () => api<OpsState>("/ops/state") : null);
+  const [tab, setTab] = useState("incidents");
+  const [lookupId, setLookupId] = useState<string | null>(null);
   if (!has("operators")) {
     return (
       <Page>
@@ -45,23 +47,23 @@ export function OperationsPage() {
         )}
       </PageHeader>
       <ErrorText>{error}</ErrorText>
-      <Tabs defaultValue="incidents">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4 h-10 rounded-full p-1">
           <TabsTrigger className="rounded-full px-3.5" value="incidents"><SirenIcon /> Incidents{state?.incidents.length ? ` · ${state.incidents.length}` : ""}</TabsTrigger>
           <TabsTrigger className="rounded-full px-3.5" value="egress"><GlobeLockIcon /> Egress</TabsTrigger>
           <TabsTrigger className="rounded-full px-3.5" value="chaos"><FlaskConicalIcon /> Chaos</TabsTrigger>
           <TabsTrigger className="rounded-full px-3.5" value="lookup"><SearchIcon /> Look up a request</TabsTrigger>
         </TabsList>
-        <TabsContent value="incidents"><Incidents incidents={state?.incidents} /></TabsContent>
+        <TabsContent value="incidents"><Incidents incidents={state?.incidents} onLookup={(id) => (setLookupId(id), setTab("lookup"))} /></TabsContent>
         <TabsContent value="egress"><Egress chaosEnabled={Boolean(state?.chaos_enabled)} /></TabsContent>
         <TabsContent value="chaos"><Chaos enabled={Boolean(state?.chaos_enabled)} /></TabsContent>
-        <TabsContent value="lookup"><Lookup /></TabsContent>
+        <TabsContent value="lookup"><Lookup requested={lookupId} /></TabsContent>
       </Tabs>
     </Page>
   );
 }
 
-function Incidents({ incidents }: { incidents?: OpsIncident[] }) {
+function Incidents({ incidents, onLookup }: { incidents?: OpsIncident[]; onLookup: (id: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <section className="bg-card/40 rounded-2xl border">
@@ -77,12 +79,12 @@ function Incidents({ incidents }: { incidents?: OpsIncident[] }) {
           </button>
         ))}
       </div>
-      <IncidentDialog incidentId={open} onClose={() => setOpen(null)} />
+      <IncidentDialog incidentId={open} onClose={() => setOpen(null)} onLookup={(id) => (setOpen(null), onLookup(id))} />
     </section>
   );
 }
 
-function IncidentDialog({ incidentId, onClose }: { incidentId: string | null; onClose: () => void }) {
+function IncidentDialog({ incidentId, onClose, onLookup }: { incidentId: string | null; onClose: () => void; onLookup: (id: string) => void }) {
   const { refresh } = useSession();
   const { data, error } = usePolled(incidentId ? () => api<IncidentDetail>(`/ops/incidents/${incidentId}`) : null, [incidentId]);
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
@@ -121,7 +123,13 @@ function IncidentDialog({ incidentId, onClose }: { incidentId: string | null; on
             </DialogHeader>
             <Section title="Reports">
               {shown.reports.map((report, index) => (
-                <li key={index}><small className="text-muted-foreground block">{report.reporter_id} · {minutesAgo(report.at)}</small>{report.text}</li>
+                <li key={index}>
+                  <small className="text-muted-foreground block">{report.reporter_id} · {minutesAgo(report.at)}</small>
+                  {report.text}
+                  <button type="button" onClick={() => onLookup(report.report_id)} className="text-primary mt-1 flex items-center gap-1 text-xs hover:underline" title={report.report_id}>
+                    <SearchIcon className="size-3" /> Look up request {report.report_id.slice(-8)}
+                  </button>
+                </li>
               ))}
             </Section>
             <Section title="Updates to reporters">
@@ -325,12 +333,37 @@ type RunLookup = {
   citations?: unknown[]; tool_results?: { status: string; idempotency_key: string }[]; flags?: string[];
 };
 
-function Lookup() {
+function Lookup({ requested }: { requested: string | null }) {
   const { config } = useSession();
-  const [id, setId] = useState("");
+  const [id, setId] = useState(requested || "");
   const [run, setRun] = useState<RunLookup | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(Boolean(requested));
+  const fetchRun = (value: string) => api<RunLookup>(`/ops/runs/${encodeURIComponent(value.trim())}`);
+  useEffect(() => {
+    if (!requested) return;
+    let live = true;
+    fetchRun(requested)
+      .then((found) => live && setRun(found))
+      .catch((failure) => live && setProblem((failure as Error).message))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [requested]);
+  const find = async (value: string) => {
+    if (!value.trim()) return;
+    setBusy(true);
+    setProblem(null);
+    setRun(null);
+    try {
+      setRun(await fetchRun(value));
+    } catch (failure) {
+      setProblem((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="bg-card/40 rounded-2xl border">
       <div className="space-y-1 px-5 pt-5">
@@ -339,19 +372,9 @@ function Lookup() {
       <div className="px-5 pt-4 pb-5 grid gap-4">
         <form
           className="flex gap-2"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            if (!id.trim()) return;
-            setBusy(true);
-            setProblem(null);
-            setRun(null);
-            try {
-              setRun(await api<RunLookup>(`/ops/runs/${encodeURIComponent(id.trim())}`));
-            } catch (failure) {
-              setProblem((failure as Error).message);
-            } finally {
-              setBusy(false);
-            }
+            find(id);
           }}
         >
           <Input value={id} onChange={(event) => setId(event.target.value)} placeholder="agent-…" aria-label="Request ID" autoComplete="off" spellCheck={false} />
