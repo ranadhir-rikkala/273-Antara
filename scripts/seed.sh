@@ -5,7 +5,7 @@ API="${ANTARA_URL:-http://localhost:8000}"
 EVERYONE="employees,contractors,managers,security-leads"
 INTERNAL="employees,managers,security-leads"
 AUTH_USER="X-User-Id: seed"
-AUTH_GROUPS="X-User-Groups: employees,contractors,managers,security-leads,operators"
+AUTH_GROUPS="X-User-Groups: employees,contractors,managers,security-leads,operators,service-desk"
 AUTH_TOKEN="Authorization: Bearer ${ANTARA_SERVICE_TOKEN:-}"
 
 audience() {
