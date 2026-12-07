@@ -220,7 +220,7 @@ class PostgresIncidentDesk:
                 return None
             reports = await (
                 await conn.execute(
-                    "SELECT reporter_id, text, created_at FROM incident_reports "
+                    "SELECT reporter_id, text, created_at, report_id FROM incident_reports "
                     "WHERE incident_id = %s ORDER BY created_at",
                     (incident_id,),
                 )
@@ -240,7 +240,7 @@ class PostgresIncidentDesk:
             "reporters": row[4],
             "opened": _stamp(row[5]),
             "updated": _stamp(row[6]),
-            "reports": [{"reporter_id": r[0], "text": r[1], "at": _stamp(r[2])} for r in reports],
+            "reports": [{"reporter_id": r[0], "text": r[1], "at": _stamp(r[2]), "report_id": r[3]} for r in reports],
             "updates": [{"author_id": u[0], "kind": u[1], "text": u[2], "at": _stamp(u[3])} for u in updates],
         }
 

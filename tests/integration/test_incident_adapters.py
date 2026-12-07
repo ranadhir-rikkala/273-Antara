@@ -31,6 +31,7 @@ async def test_an_incident_is_read_with_its_reports_and_updates_in_order(db) -> 
     detail = await desk.incident(incident_id)
     assert detail["title"] == "VPN is down" and detail["system"] == "vpn" and detail["status"] == "RESOLVED"
     assert detail["reporters"] == 2 and [report["reporter_id"] for report in detail["reports"]] == ["alice", "bob"]
+    assert [report["report_id"] for report in detail["reports"]] == ["r1", "r2"]
     assert [(update["kind"], update["text"]) for update in detail["updates"]] == [
         ("update", "Restarting the gateway"),
         ("resolved", "VPN is back"),
