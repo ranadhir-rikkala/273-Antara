@@ -590,6 +590,18 @@ async def test_an_access_request_still_reaches_the_tool_when_the_model_only_repl
     assert "production database" in turn.tool_call.arguments["system"]
 
 
+async def test_an_access_request_whose_words_fill_every_field_skips_the_model() -> None:
+    model = FakeModel(reply="unused")
+    question = "I need read access to the production database for the Antara class demo billing migration."
+    turn = await services.generate(GenerateRequest(question, [VPN_CHUNK], tool_names=["request_access"]), model)
+    assert model.chat_calls == []
+    assert turn.tool_call == ToolCall(
+        "request_access",
+        {"system": "production database", "role": "read", "reason": question},
+        requires_approval=True,
+    )
+
+
 async def test_a_vague_access_request_is_answered_with_a_question_for_the_details() -> None:
     model = FakeModel(reply="To get access, ask the helpdesk.")
     turn = await services.generate(GenerateRequest("I need access", [VPN_CHUNK], tool_names=["request_access"]), model)

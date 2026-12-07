@@ -236,6 +236,17 @@ async def record_cached_harness(cached: CachedAnswer, run_id: str, audit: AuditL
     await record_harness(ModelTurn(answer=cached.answer), run_id, audit)
 
 
+def filled_by_rules(request: GenerateRequest) -> ToolCall | None:
+    offered = request.tool_names or []
+    if len(offered) != 1 or offered[0] not in REGISTRY:
+        return None
+    spec = REGISTRY[offered[0]]
+    arguments, missing = prepare_arguments(spec, {}, request.question)
+    if missing:
+        return None
+    return ToolCall(name=spec.name, arguments=arguments, requires_approval=spec.requires_approval)
+
+
 async def generate(request: GenerateRequest, model: ChatModel, min_score: float = 0.0) -> ModelTurn:
     if not request.allow_tools and not (
         is_supported(request.chunks, min_score)
@@ -265,6 +276,9 @@ async def generate(request: GenerateRequest, model: ChatModel, min_score: float 
             if is_hollow(answer) or unsupported_numbers(answer, sources, request.question):
                 return ModelTurn(answer=UNVERIFIED_ANSWER, flags=[*flags, "number-unverified"])
         return guard_answer(answer, flags)
+    filled = filled_by_rules(request)
+    if filled is not None:
+        return ModelTurn(tool_call=filled, flags=flags)
     message = await model.generate_with_tools(messages, schemas(request.tool_names))
     calls = message.get("tool_calls") or []
     offered = request.tool_names or []
