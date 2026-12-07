@@ -21,7 +21,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from api import services
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
 from api.auth import SESSION_COOKIE, current_user, issue_session, login, tool_access
-from api.metrics import PrometheusAdmissionMetrics
+from api.metrics import PrometheusAdmissionMetrics, PrometheusLoadGauges
 from api.ops import services as ops_services
 from api.ops.adapters import PostgresOpsStore
 from api.ops.router import router as ops_router
@@ -51,6 +51,7 @@ mimetypes.add_type("font/woff2", ".woff2")
 STATIC_DIR = Path(__file__).parent / "static"
 # The React helpdesk (web/), built by `npm run build` into api/static/app.
 APP_DIR = STATIC_DIR / "app"
+LOAD_SAMPLE_SECONDS = 5
 OPS_DASHBOARD = "Antara operations"
 K8S_DASHBOARD = "Antara Kubernetes"
 
@@ -76,12 +77,23 @@ documents_gate = LoadGate(
 )
 
 
+async def _sample_load(client: Client) -> None:
+    reader, documents, gauges = TemporalBacklogReader(client), PostgresOpsStore(await pool()), PrometheusLoadGauges()
+    while True:
+        await services.sample_load(ops_services.QUEUES, reader, documents, gauges)
+        await asyncio.sleep(LOAD_SAMPLE_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app_state.temporal = await connect()
     app.state.temporal = app_state.temporal
     await storage.ensure_bucket()
+    sampler = asyncio.create_task(_sample_load(app_state.temporal))
     yield
+    sampler.cancel()
+    with suppress(asyncio.CancelledError):
+        await sampler
 
 
 app = FastAPI(title="Antara API", lifespan=lifespan)

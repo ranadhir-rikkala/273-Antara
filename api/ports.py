@@ -55,6 +55,16 @@ class AdmissionMetrics(Protocol):
     def backlog(self, queue: str, value: int) -> None: ...
 
 
+class ProcessingDocuments(Protocol):
+    async def documents_processing(self) -> int: ...
+
+
+class LoadGauges(Protocol):
+    def backlog(self, queue: str, value: int) -> None: ...
+
+    def documents_processing(self, value: int) -> None: ...
+
+
 class IncidentFeed(Protocol):
     async def reported_by(self, reporter_id: str, limit: int) -> list[dict[str, Any]]: ...
 

@@ -1,6 +1,7 @@
+import asyncio
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from textwrap import shorten
@@ -9,9 +10,12 @@ from urllib.parse import urlsplit
 
 from api.ports import (
     ApprovalInbox,
+    BacklogReader,
     DocumentCatalog,
     IncidentFeed,
+    LoadGauges,
     ObjectStore,
+    ProcessingDocuments,
     RequestLog,
     TicketDesk,
     TraceStore,
@@ -529,3 +533,22 @@ async def hand_off(
     description = f"{user.user_id} asked: {asked}\n\nThe assistant answered: {state.answer or '(no answer)'}"
     ticket_id = await desk.handoff(run_id, user.user_id, title, description, HANDOFF_PRIORITY)
     return {"ticket_id": ticket_id, "reference": f"TKT-{ticket_id[:8]}"}
+
+
+async def _read_or_none[T](call: Awaitable[T]) -> T | None:
+    try:
+        return await call
+    except Exception:
+        return None
+
+
+async def sample_load(
+    queues: Sequence[str], reader: BacklogReader, documents: ProcessingDocuments, gauges: LoadGauges
+) -> None:
+    backlogs = await asyncio.gather(*(_read_or_none(reader.backlog(queue)) for queue in queues))
+    for queue, backlog in zip(queues, backlogs, strict=True):
+        if backlog is not None:
+            gauges.backlog(queue, backlog)
+    processing = await _read_or_none(documents.documents_processing())
+    if processing is not None:
+        gauges.documents_processing(processing)

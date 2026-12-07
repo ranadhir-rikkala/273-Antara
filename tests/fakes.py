@@ -467,3 +467,38 @@ class FakePdfPages:
         if data not in self._documents:
             raise CorruptDocumentError("not a PDF")
         return self._documents[data]
+
+
+class FakeBacklogReader:
+    def __init__(self, backlogs: dict[str, int | None | Exception]) -> None:
+        self._backlogs = backlogs
+        self.read: list[str] = []
+
+    async def backlog(self, queue: str) -> int | None:
+        self.read.append(queue)
+        value = self._backlogs[queue]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class FakeProcessingDocuments:
+    def __init__(self, count: int | Exception) -> None:
+        self._count = count
+
+    async def documents_processing(self) -> int:
+        if isinstance(self._count, Exception):
+            raise self._count
+        return self._count
+
+
+class FakeLoadGauges:
+    def __init__(self) -> None:
+        self.backlogs: dict[str, int] = {}
+        self.processing: list[int] = []
+
+    def backlog(self, queue: str, value: int) -> None:
+        self.backlogs[queue] = value
+
+    def documents_processing(self, value: int) -> None:
+        self.processing.append(value)

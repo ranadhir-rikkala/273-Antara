@@ -4,7 +4,14 @@ import pytest
 
 from api import services
 from common.models import UserContext
-from tests.fakes import FakeCatalog, FakeInbox, FakeObjectStore
+from tests.fakes import (
+    FakeBacklogReader,
+    FakeCatalog,
+    FakeInbox,
+    FakeLoadGauges,
+    FakeObjectStore,
+    FakeProcessingDocuments,
+)
 
 ALICE = UserContext("alice", ["employees"])
 CAROL = UserContext("carol", ["managers", "employees"])
@@ -690,3 +697,27 @@ async def test_only_the_person_who_asked_can_hand_off_an_answer() -> None:
     state = AgentRunState(status="COMPLETED", answer="x", requester_id="dave")
     with pytest.raises(services.NotFoundError):
         await services.hand_off(ALICE, "run-1", state, "help", Desk())
+
+
+async def test_load_sampling_records_every_queue_backlog_and_the_documents_still_processing() -> None:
+    reader, gauges = FakeBacklogReader({"ingest-cpu": 3, "ingest-gpu": 40, "agent": 0}), FakeLoadGauges()
+    await services.sample_load(["ingest-cpu", "ingest-gpu", "agent"], reader, FakeProcessingDocuments(12), gauges)
+    assert reader.read == ["ingest-cpu", "ingest-gpu", "agent"]
+    assert gauges.backlogs == {"ingest-cpu": 3, "ingest-gpu": 40, "agent": 0}
+    assert gauges.processing == [12]
+
+
+async def test_load_sampling_skips_a_queue_it_cannot_read_and_still_records_the_rest() -> None:
+    reader = FakeBacklogReader({"ingest-gpu": ConnectionError("temporal unreachable"), "tools": None, "agent": 7})
+    gauges = FakeLoadGauges()
+    await services.sample_load(["ingest-gpu", "tools", "agent"], reader, FakeProcessingDocuments(2), gauges)
+    assert gauges.backlogs == {"agent": 7}
+    assert gauges.processing == [2]
+
+
+async def test_load_sampling_keeps_the_queue_backlogs_when_the_database_cannot_be_read() -> None:
+    gauges = FakeLoadGauges()
+    documents = FakeProcessingDocuments(OSError("database unreachable"))
+    await services.sample_load(["reconciler"], FakeBacklogReader({"reconciler": 1}), documents, gauges)
+    assert gauges.backlogs == {"reconciler": 1}
+    assert gauges.processing == []
