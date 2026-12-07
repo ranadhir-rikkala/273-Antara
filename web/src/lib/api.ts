@@ -14,6 +14,9 @@ export type AuthConfig = {
   signoz_url?: string;
   temporal_url?: string;
   model?: string;
+  deployment?: string;
+  peer?: { name: string; url: string } | null;
+  cloud_project?: string;
 };
 
 export type Identity = { user: string; groups: string[] };

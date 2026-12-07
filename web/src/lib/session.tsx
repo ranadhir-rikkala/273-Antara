@@ -17,8 +17,19 @@ type Session = {
 const SessionContext = createContext<Session | null>(null);
 const PICKED = "antara_user";
 
+function handedOver(): string | null {
+  const params = new URLSearchParams(location.search);
+  const user = params.get("as");
+  if (!user) return null;
+  params.delete("as");
+  const query = params.toString();
+  history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+  document.cookie = `${PICKED}=${encodeURIComponent(user)}; path=/; max-age=31536000; samesite=lax`;
+  return user;
+}
+
 function pickedPerson(): Identity {
-  const saved = document.cookie.match(new RegExp(`(?:^|; )${PICKED}=([^;]*)`))?.[1];
+  const saved = handedOver() || document.cookie.match(new RegExp(`(?:^|; )${PICKED}=([^;]*)`))?.[1];
   // Accepts "alice" or the old "alice|employees" form, so existing cookies and scripts keep working.
   const user = decodeURIComponent(saved || "").split("|")[0];
   const person = DEMO_PEOPLE.find((item) => item.user === user) || DEMO_PEOPLE[0];

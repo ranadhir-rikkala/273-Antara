@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
+import { DeploymentSwitch } from "@/components/deployment-switch";
 import { PreviewProvider } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -186,6 +187,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
             <kbd className="text-faint bg-sidebar-accent/70 rounded px-1.5 font-sans text-[11px] leading-5">K</kbd>
           </span>
         </button>
+        <DeploymentSwitch />
       </SidebarHeader>
       <SidebarContent className="side-nav gap-0 px-1">
         <SidebarGroup>
