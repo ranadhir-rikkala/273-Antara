@@ -8,6 +8,10 @@ patches:
   - target: {kind: ConfigMap, name: antara-config}
     patch: |-
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gcp · k3s"}
+      - {op: add, path: /data/DEPLOYMENT_NAME, value: "VM"}
+      - {op: add, path: /data/PEER_NAME, value: "GKE"}
+      - {op: add, path: /data/PEER_URL, value: "https://34-29-253-243.sslip.io"}
+      - {op: add, path: /data/CLOUD_PROJECT, value: "antara-273-gke"}
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
       - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
       - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
