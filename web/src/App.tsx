@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   ActivityIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, PanelLeftIcon, SunIcon, WorkflowIcon, WrenchIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, SunIcon, WorkflowIcon, WrenchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -24,15 +24,16 @@ import { DEMO_PEOPLE } from "@/lib/antara";
 import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
+import { ArchitecturePage } from "@/pages/architecture";
 import { AssistantPage } from "@/pages/assistant";
 import { DeskPage, useDeskQueue } from "@/pages/desk";
 import { DocumentsPage, useDocuments } from "@/pages/documents";
 import { OperationsPage } from "@/pages/operations";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations";
+type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture";
 const PAGES: Record<PageKey, ComponentType> = {
-  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage,
+  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitecturePage,
 };
 
 function useHashPage(allowed: (page: PageKey) => boolean): PageKey {
@@ -159,6 +160,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
     { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
     { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
     { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
+    { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
   ];
 
   return (
