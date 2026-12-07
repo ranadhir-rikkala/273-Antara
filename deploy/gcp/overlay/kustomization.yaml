@@ -9,6 +9,7 @@ patches:
     patch: |-
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gcp · k3s"}
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
+      - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
       - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
       - {op: replace, path: /data/PINNED_MODEL_DIGESTS, value: '{"qwen2.5:7b-antara": "72b553ce9b1d7a3d10f345402f49cd9d62d9fe4dae3c9d7e2ab3fefbef7ae53c", "nomic-embed-text:antara": "11e071190a67a8c1d70c89bec013ceca6133ba70ac2c0c3aa01b20920577edc0"}'}
   - target: {kind: Deployment, name: gateway}
