@@ -52,6 +52,18 @@ async def ask(client: httpx.AsyncClient, user: str, groups: str, question: str, 
     return "TIMEOUT", False
 
 
+async def wait_for_api(client: httpx.AsyncClient, attempts: int = 30, pause: float = 2.0) -> int:
+    for attempt in range(1, attempts + 1):
+        try:
+            await client.get("/healthz")
+            return attempt
+        except httpx.TransportError:
+            if attempt == attempts:
+                raise
+            await asyncio.sleep(pause)
+    return attempts
+
+
 async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None:
     samples = Samples(json.loads(CATALOG.read_text()))
     jobs = plan(samples, browse)
@@ -66,6 +78,7 @@ async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None
         print(f"{'cached' if cached else status.lower():<10} {user:<6} {question}")
 
     async with httpx.AsyncClient(base_url=api, timeout=30) as client:
+        await wait_for_api(client)
         await asyncio.gather(*(one(client, *job) for job in jobs))
     print(f"\n{len(jobs)} questions in {time.perf_counter() - started:.0f}s")
     for user, (cached, fresh, other) in tally.items():
