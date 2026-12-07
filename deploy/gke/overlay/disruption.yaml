@@ -1,0 +1,80 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: api}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: gateway}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: agent}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: tools
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: tools}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ingest-cpu
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: ingest-cpu}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reconciler
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: reconciler}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: temporal
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: temporal}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: temporal-ui
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: temporal-ui}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: otel-collector
+  namespace: antara
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: otel-collector}}

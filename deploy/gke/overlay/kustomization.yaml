@@ -1,0 +1,51 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../local/overlay
+  - storage.yaml
+  - disruption.yaml
+patches:
+  - target: {kind: ConfigMap, name: antara-config}
+    patch: |-
+      - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gke · regional"}
+      - {op: add, path: /data/DEPLOYMENT_NAME, value: "GKE"}
+      - {op: add, path: /data/PEER_NAME, value: "VM"}
+      - {op: add, path: /data/PEER_URL, value: "https://136-65-188-241.sslip.io"}
+      - {op: add, path: /data/CLOUD_PROJECT, value: "antara-273-gke"}
+      - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
+      - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
+      - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
+      - {op: replace, path: /data/PINNED_MODEL_DIGESTS, value: '{"qwen2.5:7b-antara": "72b553ce9b1d7a3d10f345402f49cd9d62d9fe4dae3c9d7e2ab3fefbef7ae53c", "nomic-embed-text:antara": "11e071190a67a8c1d70c89bec013ceca6133ba70ac2c0c3aa01b20920577edc0"}'}
+  - target: {kind: Deployment, name: gateway}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/env/1/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1|http://ollama-1.ollama-pods.antara.svc.cluster.local:11434/v1"}
+      - {op: replace, path: /spec/template/spec/containers/0/env/2/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1|http://ollama-1.ollama-pods.antara.svc.cluster.local:11434/v1"}
+  - target: {kind: StatefulSet, name: ollama}
+    patch: |-
+      - {op: add, path: /spec/template/spec/nodeSelector, value: {antara.dev/pool: models}}
+      - op: replace
+        path: /spec/template/spec/tolerations
+        value:
+          - {key: antara.dev/models, operator: Exists, effect: NoSchedule}
+          - {key: kubernetes.io/arch, operator: Exists, effect: NoSchedule}
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: "6", memory: 8Gi}}}
+      - {op: replace, path: /spec/template/spec/containers/0/readinessProbe/exec/command, value: ["sh", "-c", "ollama list | grep -q qwen2.5:7b-antara"]}
+      - {op: add, path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds, value: 5}
+      - {op: add, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: antara-hyperdisk}
+      - {op: replace, path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage, value: 20Gi}
+  - target: {kind: Deployment, name: "agent|ingest-cpu"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 750m, memory: 256Mi}}}
+  - target: {kind: Deployment, name: "api|gateway|tools|ingest-gpu"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 250m, memory: 256Mi}}}
+  - target: {kind: Deployment, name: reconciler}
+    patch: |-
+      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 100m, memory: 128Mi}}}
+  - target: {kind: Ingress, name: "antara|antara-tools"}
+    patch: |-
+      - {op: add, path: /spec/ingressClassName, value: traefik}
+      - {op: add, path: /spec/rules/0/host, value: ANTARA_HOST}
+      - {op: add, path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints, value: websecure}
+      - {op: add, path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls, value: "true"}
+      - {op: add, path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls.certresolver, value: le}

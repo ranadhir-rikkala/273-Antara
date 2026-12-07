@@ -19,6 +19,10 @@ deploy/aws/overlay/login.env
 deploy/gcp/.state
 deploy/gcp/.kubeconfig
 deploy/gcp/*.pub
+deploy/gke/.state
+deploy/gke/.kubeconfig
+deploy/gke/.rendered.yaml
+deploy/gke/gke_gcloud_auth_plugin_cache
 
 # Built by web/ (npm run build) and the Dockerfile
 api/static/app/

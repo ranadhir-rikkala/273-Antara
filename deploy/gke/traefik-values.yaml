@@ -1,0 +1,31 @@
+deployment:
+  replicas: 1
+nodeSelector:
+  antara.dev/pool: apps
+tolerations:
+  - {key: kubernetes.io/arch, operator: Equal, value: arm64, effect: NoSchedule}
+service:
+  type: LoadBalancer
+  spec:
+    externalTrafficPolicy: Local
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+providers:
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: true
+  kubernetesIngress:
+    enabled: true
+persistence:
+  enabled: true
+  size: 128Mi
+  storageClass: standard-rwo
+podSecurityContext:
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+additionalArguments:
+  - "--certificatesresolvers.le.acme.storage=/data/acme.json"
+  - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+  - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+  - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
