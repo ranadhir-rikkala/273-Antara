@@ -1,0 +1,41 @@
+{
+  "_comment": "Demo questions kept warm in the answer cache for each person, by scripts/warm.py.",
+  "questions": {
+    "alice": [
+      "How do I move my authenticator app to a new phone?",
+      "Can I keep customer email addresses in a spreadsheet?",
+      "Can I paste a stack trace into ChatGPT?",
+      "How many requests per minute can a Pro customer make?"
+    ],
+    "bob": [
+      "Can I use a coding assistant on this project?",
+      "When can I deploy to production?",
+      "What do I return when my contract ends?",
+      "How do I install Zoom?"
+    ],
+    "sam": [
+      "What is the passcode for the major-incident bridge?",
+      "How do I issue a multi-factor bypass code?",
+      "How fast must we respond to a severity 2 incident?",
+      "Where do new hires pick up their laptops?"
+    ],
+    "carol": [
+      "What is the reorganisation code name?",
+      "What do I do when someone on my team leaves?",
+      "Who approves exporting 5,000 customer records?",
+      "Do software licenses need my approval?"
+    ],
+    "dave": [
+      "How did the attacker get in during incident IR-2041?",
+      "How often are signing keys and service keys rotated?",
+      "What do I do if a secret is pushed to GitHub?",
+      "How many key holders does an emergency vault unseal need?"
+    ],
+    "erin": [
+      "What are our recovery point and recovery time objectives?",
+      "How do I reach the production cluster?",
+      "Who can start a disaster recovery failover?",
+      "What happens to manual changes in the cloud console?"
+    ]
+  }
+}

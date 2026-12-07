@@ -11,13 +11,15 @@ from agent.triage import classify_by_rules, needs_model
 from common.models import Intent
 
 CATALOG = Path(__file__).resolve().parent.parent / "api" / "static" / "suggestions.json"
+WARM_LIST = CATALOG.with_name("warm-questions.json")
 DONE = {"COMPLETED", "DENIED", "FAILED", "WAITING_APPROVAL", "ESCALATED"}
 
 
 class Samples:
     """The demo people and suggested questions the helpdesk shows, from api/static/suggestions.json."""
 
-    def __init__(self, catalog: dict) -> None:
+    def __init__(self, catalog: dict, extra: dict[str, list[str]] | None = None) -> None:
+        self.extra = extra or {}
         self.users = [(person["user"], ",".join(person["groups"])) for person in catalog["people"]]
         self.chips = [(prompt["q"], set(prompt["groups"])) for tier in catalog["tiers"] for prompt in tier["prompts"]]
         self.browse = [item["q"] for group in catalog["browse"] for item in group["questions"]]
@@ -34,6 +36,7 @@ def plan(samples: Samples, browse: bool) -> list[tuple[str, str, str]]:
         mine = set(groups.split(","))
         questions = [question for question, allowed in samples.chips if allowed & mine]
         questions += samples.browse if browse else []
+        questions += samples.extra.get(user, [])
         jobs += [(user, groups, question) for question in dict.fromkeys(questions) if plain_question(question)]
     return jobs
 
@@ -65,7 +68,7 @@ async def wait_for_api(client: httpx.AsyncClient, attempts: int = 30, pause: flo
 
 
 async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None:
-    samples = Samples(json.loads(CATALOG.read_text()))
+    samples = Samples(json.loads(CATALOG.read_text()), json.loads(WARM_LIST.read_text())["questions"])
     jobs = plan(samples, browse)
     gate = asyncio.Semaphore(concurrency)
     tally: dict[str, list[int]] = {user: [0, 0, 0] for user, _ in samples.users}
