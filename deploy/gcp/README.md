@@ -1,10 +1,10 @@
 # Deploying Antara on Google Cloud
 
-The same two-node layout as [deploy/aws](../aws/README.md), on two ARM VMs in `us-central1`: the server is a `t2a-standard-4` (4 vCPUs, 16 GB) and the worker, which runs the model that answers questions, a `c4a-standard-8` (8 Axion vCPUs, 32 GB) on a Hyperdisk boot disk. The worker goes in the first zone with C4A capacity; on Nov 27 that was `us-central1-b`. `antara-server` holds the control plane and the database primaries; `antara-worker` is tainted `antara.dev/workers-only`. The app is public at `https://<static-ip>.sslip.io` with a Let's Encrypt certificate and no login: as on the laptop, the role picker chooses who you are, so anyone with the link can use the ops console, SigNoz and the Temporal UI. The images built on Apple Silicon run as they are.
+The same two-node layout as [deploy/aws](../aws/README.md), on two ARM VMs in `us-central1`: the server is a `t2a-standard-4` (4 vCPUs, 16 GB) and the worker, which runs the model that answers questions, a `c4a-standard-16` (16 Axion vCPUs, 64 GB) on a Hyperdisk boot disk. The worker runs two copies of `qwen2.5:7b` (`ollama-0` and `ollama-b`), each with 6 threads for chat and 2 for embeddings; the gateway sends each call to the less busy copy and falls back to `ollama-1` on the server. The worker goes in the first zone with C4A capacity; on Nov 27 that was `us-central1-b`. `antara-server` holds the control plane and the database primaries; `antara-worker` is tainted `antara.dev/workers-only`. The app is public at `https://<static-ip>.sslip.io` with a Let's Encrypt certificate and no login: as on the laptop, the role picker chooses who you are, so anyone with the link can use the ops console, SigNoz and the Temporal UI. The images built on Apple Silicon run as they are.
 
 ## Cost
 
-About $0.55 an hour for both nodes while running, plus about $12 a month for the disks and the static IP while stopped. A new question takes 5-6 s on this worker (about 25 s on a t2a-standard-4); a suggested or repeated one comes from the answer cache in under a second.
+About $0.95 an hour for both nodes while running, plus about $12 a month for the disks and the static IP while stopped. A new question takes 10-60 s on `qwen2.5:7b`, and two can run at once without slowing each other; on the server's standby copy it takes minutes; a suggested or repeated one comes from the answer cache in under a second.
 
 ## Before you start
 

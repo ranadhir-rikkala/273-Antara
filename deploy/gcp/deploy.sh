@@ -30,9 +30,9 @@ kubectl -n antara delete job signoz-telemetrystore-migrator --ignore-not-found >
 render | kubectl apply -f - >/dev/null
 
 echo "==> Making sure both Ollama copies have the models"
-until [ "$(kubectl -n antara get pods -l app=ollama --no-headers 2>/dev/null | grep -c Running)" -ge 2 ]; do sleep 5; done
+until [ "$(kubectl -n antara get pods -l 'app in (ollama,ollama-b)' --no-headers 2>/dev/null | grep -c Running)" -ge 3 ]; do sleep 5; done
 missing=""
-for pod in $(kubectl -n antara get pods -l app=ollama -o jsonpath='{.items[*].metadata.name}'); do
+for pod in $(kubectl -n antara get pods -l 'app in (ollama,ollama-b)' -o jsonpath='{.items[*].metadata.name}'); do
   has_models "$pod" || missing="$missing $pod"
 done
 pull() {
@@ -54,7 +54,7 @@ if [ -n "$missing" ]; then
 fi
 
 echo "==> Building the thread-capped models (chat 6 threads, embeddings 2, so they never fight over 8 cores)"
-for pod in $(kubectl -n antara get pods -l app=ollama -o jsonpath='{.items[*].metadata.name}'); do
+for pod in $(kubectl -n antara get pods -l 'app in (ollama,ollama-b)' -o jsonpath='{.items[*].metadata.name}'); do
   for spec in $CAPPED; do
     IFS== read -r name base threads <<<"$spec"
     kubectl -n antara exec "$pod" -- sh -c "printf 'FROM $base\nPARAMETER num_thread $threads\n' > /tmp/$threads.mf && ollama create $name -f /tmp/$threads.mf" >/dev/null

@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - ../../local/overlay
   - ../../aws/overlay/traefik.yaml
+  - ollama-b.yaml
 patches:
   - target: {kind: ConfigMap, name: antara-config}
     patch: |-
@@ -10,6 +11,10 @@ patches:
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
       - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
       - {op: replace, path: /data/PINNED_MODEL_DIGESTS, value: '{"qwen2.5:7b-antara": "72b553ce9b1d7a3d10f345402f49cd9d62d9fe4dae3c9d7e2ab3fefbef7ae53c", "nomic-embed-text:antara": "11e071190a67a8c1d70c89bec013ceca6133ba70ac2c0c3aa01b20920577edc0"}'}
+  - target: {kind: Deployment, name: gateway}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/env/1/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1|http://ollama-b-0.ollama-b-pods.antara.svc.cluster.local:11434/v1,http://ollama-1.ollama-pods.antara.svc.cluster.local:11434/v1"}
+      - {op: replace, path: /spec/template/spec/containers/0/env/2/value, value: "http://ollama-0.ollama-pods.antara.svc.cluster.local:11434/v1|http://ollama-b-0.ollama-b-pods.antara.svc.cluster.local:11434/v1,http://ollama-1.ollama-pods.antara.svc.cluster.local:11434/v1"}
   - target: {kind: Ingress, name: "antara|antara-tools"}
     patch: |-
       - {op: add, path: /spec/rules/0/host, value: ANTARA_HOST}

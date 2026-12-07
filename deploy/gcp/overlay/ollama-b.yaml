@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama-b-pods
+  namespace: antara
+spec:
+  clusterIP: None
+  selector: {app: ollama-b}
+  ports: [{port: 11434}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ollama-b
+  namespace: antara
+spec:
+  serviceName: ollama-b-pods
+  replicas: 1
+  selector: {matchLabels: {app: ollama-b}}
+  template:
+    metadata: {labels: {app: ollama-b}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: antara-worker}
+      tolerations:
+        - {key: antara.dev/workers-only, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.5.4@sha256:18bfb1d605604fd53dcad20d0556df4c781e560ebebcd923454d627c994a0e37
+          env:
+            - {name: OLLAMA_KEEP_ALIVE, value: "24h"}
+            - {name: OLLAMA_NUM_PARALLEL, value: "2"}
+          ports: [{containerPort: 11434}]
+          readinessProbe:
+            exec: {command: ["sh", "-c", "ollama list | grep -q qwen2.5:7b-antara"]}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: models, mountPath: /root/.ollama}
+  volumeClaimTemplates:
+    - metadata: {name: models}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
