@@ -87,3 +87,13 @@ async def test_reports_documents_still_processing_and_the_last_event_of_a_kind(d
         query = "SELECT max(created_at) FROM ops_events WHERE kind = 'chaos.flood-started'"
         started = (await (await conn.execute(query)).fetchone())[0]
     assert await store.last_event_at("chaos.flood-started") == started
+
+
+async def test_a_deleted_document_no_longer_counts_as_processing(db) -> None:
+    store = PostgresOpsStore(db)
+    await ingest(db, PUBLIC, ["employees"], hot=1)
+    await store.corrupt_latest_document()
+    assert await store.documents_processing() == 1
+    async with db.connection() as conn:
+        await conn.execute("UPDATE documents SET deleted_at = now()")
+    assert await store.documents_processing() == 0
