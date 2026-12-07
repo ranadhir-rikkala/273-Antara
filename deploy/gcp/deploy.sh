@@ -4,7 +4,8 @@ source "$(dirname "$0")/env.sh"
 source "$STATE_FILE"
 cd "$GCP_DIR/../.."
 OVERLAY="$GCP_DIR/overlay"
-MODELS="qwen2.5:1.5b nomic-embed-text"
+MODELS="qwen2.5:7b nomic-embed-text"
+CAPPED="qwen2.5:7b-antara=qwen2.5:7b=6 nomic-embed-text:antara=nomic-embed-text:latest=2"
 APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler"
 
 render() { kubectl kustomize --load-restrictor LoadRestrictionsNone "$OVERLAY" | sed "s/ANTARA_HOST/$HOST/g"; }
@@ -51,6 +52,14 @@ if [ -n "$missing" ]; then
   KUBECONFIG="$KUBECONFIG" scripts/egress-window.sh close >/dev/null
   trap - EXIT
 fi
+
+echo "==> Building the thread-capped models (chat 6 threads, embeddings 2, so they never fight over 8 cores)"
+for pod in $(kubectl -n antara get pods -l app=ollama -o jsonpath='{.items[*].metadata.name}'); do
+  for spec in $CAPPED; do
+    IFS== read -r name base threads <<<"$spec"
+    kubectl -n antara exec "$pod" -- sh -c "printf 'FROM $base\nPARAMETER num_thread $threads\n' > /tmp/$threads.mf && ollama create $name -f /tmp/$threads.mf" >/dev/null
+  done
+done
 
 echo "==> Rolling out the app"
 for name in $APPS; do kubectl -n antara rollout restart "deploy/$name" >/dev/null; done
