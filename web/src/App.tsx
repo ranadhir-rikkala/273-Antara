@@ -26,6 +26,7 @@ import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
+import { GkeArchitecturePage } from "@/pages/gke-architecture";
 import { AssistantPage } from "@/pages/assistant";
 import { DeskPage, useDeskQueue } from "@/pages/desk";
 import { DocumentsPage, useDocuments } from "@/pages/documents";
@@ -34,8 +35,14 @@ import { RequestsPage, useRequests } from "@/pages/requests";
 
 type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture";
 const PAGES: Record<PageKey, ComponentType> = {
-  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitecturePage,
+  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment,
 };
+
+/** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
+function ArchitectureForDeployment() {
+  const { config } = useSession();
+  return config?.deployment === "GKE" ? <GkeArchitecturePage /> : <ArchitecturePage />;
+}
 
 function useHashPage(allowed: (page: PageKey) => boolean): PageKey {
   const read = () => {
