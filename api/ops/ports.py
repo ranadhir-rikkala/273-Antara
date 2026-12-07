@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, Protocol
 
 from common.models import QueueStats
@@ -49,6 +50,12 @@ class OpsStore(Protocol):
     async def record(self, kind: str, actor_id: str, detail: dict[str, Any]) -> None: ...
 
     async def corrupt_latest_document(self) -> dict[str, Any] | None: ...
+
+
+class LoadHistory(Protocol):
+    async def documents_processing(self) -> int: ...
+
+    async def last_event_at(self, kind: str) -> datetime | None: ...
 
 
 class BoundaryLog(Protocol):

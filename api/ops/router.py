@@ -95,7 +95,7 @@ async def _act(call: Any) -> Any:
         return await call
     except services.ChaosError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    except services.NothingToBreakError as error:
+    except (services.NothingToBreakError, services.FloodBusyError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except ClusterUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
@@ -165,15 +165,13 @@ async def corrupt_index(
 async def flood(
     body: FloodRequest, user: UserContext = Depends(chaos_operator), ops: PostgresOpsStore = Depends(store)
 ) -> dict[str, int]:
-    documents, questions = await _act(_validated(body))
+    documents, questions = await _act(
+        services.start_flood(body.documents, body.questions, ops, ops, user.user_id, datetime.now(UTC))
+    )
     task = asyncio.create_task(run_flood(settings.ops_target_url, documents, questions, ops, user.user_id))
     background.add(task)
     task.add_done_callback(background.discard)
     return {"documents": documents, "questions": questions}
-
-
-async def _validated(body: FloodRequest) -> tuple[int, int]:
-    return services.validate_flood(body.documents, body.questions)
 
 
 @router.post("/reconcile", status_code=202)

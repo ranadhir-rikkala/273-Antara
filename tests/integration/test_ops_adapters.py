@@ -72,3 +72,18 @@ async def test_the_latest_boundary_check_ignores_checks_of_a_single_typed_addres
     await store.record("chaos.kill-worker", "erin", {"target": "agent"})
     latest = await store.latest_boundary_check()
     assert (latest["blocked"], latest["total"]) == (4, 4) and latest["at"].tzinfo is not None
+
+
+async def test_reports_documents_still_processing_and_the_last_event_of_a_kind(db) -> None:
+    store = PostgresOpsStore(db)
+    assert await store.documents_processing() == 0
+    assert await store.last_event_at("chaos.flood-started") is None
+    await ingest(db, PUBLIC, ["employees"], hot=1)
+    await store.corrupt_latest_document()
+    assert await store.documents_processing() == 1
+    await store.record("chaos.flood-started", "erin", {})
+    await store.record("chaos.kill-worker", "erin", {})
+    async with db.connection() as conn:
+        query = "SELECT max(created_at) FROM ops_events WHERE kind = 'chaos.flood-started'"
+        started = (await (await conn.execute(query)).fetchone())[0]
+    assert await store.last_event_at("chaos.flood-started") == started

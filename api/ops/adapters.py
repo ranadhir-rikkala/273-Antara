@@ -297,6 +297,23 @@ class PostgresOpsStore:
             ).fetchall()
         return [{"kind": r[0], "actor": r[1], "detail": r[2], "at": r[3].isoformat()} for r in rows]
 
+    async def documents_processing(self) -> int:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT count(*) FROM documents d JOIN document_versions v ON v.document_id = d.document_id "
+                    "WHERE d.deleted_at IS NULL AND v.status = 'PROCESSING'"
+                )
+            ).fetchone()
+        return row[0]
+
+    async def last_event_at(self, kind: str) -> datetime | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute("SELECT max(created_at) FROM ops_events WHERE kind = %s", (kind,))
+            ).fetchone()
+        return row[0]
+
     async def latest_boundary_check(self) -> dict[str, Any] | None:
         async with self._pool.connection() as conn:
             row = await (

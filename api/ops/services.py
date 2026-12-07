@@ -12,6 +12,7 @@ from api.ops.ports import (
     Cluster,
     EgressProbe,
     IncidentDesk,
+    LoadHistory,
     MetricsReader,
     ModelControl,
     OpsStore,
@@ -43,6 +44,8 @@ JOB_OWNER = "Job"
 OPERATOR_GROUP = "operators"
 MIN_OUTAGE_SECONDS, MAX_OUTAGE_SECONDS = 5, 300
 MAX_FLOOD_DOCS, MAX_FLOOD_QUESTIONS = 300, 100
+FLOOD_COOLDOWN = timedelta(minutes=3)
+FLOOD_STARTED = "chaos.flood-started"
 RECENT_WORKFLOWS, OPEN_INCIDENTS, RECENT_EVENTS = 40, 50, 25
 REJECTED_QUERY = "sum(antara_api_rejected_total)"
 MODEL_BUSY_QUERY = 'sum(antara_gateway_rejected_total{reason="busy"})'
@@ -55,6 +58,10 @@ class ChaosError(Exception):
 
 
 class NothingToBreakError(Exception):
+    pass
+
+
+class FloodBusyError(Exception):
     pass
 
 
@@ -202,6 +209,21 @@ async def run_reconciler(trigger: ReconcilerTrigger, store: OpsStore, actor: str
 def validate_flood(docs: int, questions: int) -> tuple[int, int]:
     if not (0 <= docs <= MAX_FLOOD_DOCS and 0 <= questions <= MAX_FLOOD_QUESTIONS) or docs + questions == 0:
         raise ChaosError(f"Flood with 1-{MAX_FLOOD_DOCS} documents and 0-{MAX_FLOOD_QUESTIONS} questions")
+    return docs, questions
+
+
+async def start_flood(
+    docs: int, questions: int, history: LoadHistory, store: OpsStore, actor: str, now: datetime
+) -> tuple[int, int]:
+    docs, questions = validate_flood(docs, questions)
+    processing = await history.documents_processing()
+    if processing:
+        raise FloodBusyError(f"The last load test is still draining: {processing} documents are processing")
+    last = await history.last_event_at(FLOOD_STARTED)
+    if last is not None and now - last < FLOOD_COOLDOWN:
+        wait = int((FLOOD_COOLDOWN - (now - last)).total_seconds())
+        raise FloodBusyError(f"A load test just ran; try again in {wait} s")
+    await store.record(FLOOD_STARTED, actor, {"documents": docs, "questions": questions})
     return docs, questions
 
 

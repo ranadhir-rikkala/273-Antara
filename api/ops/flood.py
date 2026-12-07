@@ -11,7 +11,6 @@ CONCURRENCY = 50
 
 
 async def run_flood(target_url: str, docs: int, questions: int, store: OpsStore, actor: str) -> None:
-    await store.record("chaos.flood-started", actor, {"documents": docs, "questions": questions})
     codes: Counter = Counter()
     latencies: list[float] = []
     semaphore = asyncio.Semaphore(CONCURRENCY)

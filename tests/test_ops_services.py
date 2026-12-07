@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -197,6 +197,48 @@ async def test_reconciler_can_be_run_on_demand() -> None:
     trigger, store = Trigger(), Store()
     await services.run_reconciler(trigger, store, "erin")
     assert trigger.runs == 1 and store.recorded[0][0] == "ops.reconciler-triggered"
+
+
+class History:
+    def __init__(self, processing: int = 0, last_flood: datetime | None = None) -> None:
+        self.processing = processing
+        self.last_flood = last_flood
+
+    async def documents_processing(self) -> int:
+        return self.processing
+
+    async def last_event_at(self, kind: str) -> datetime | None:
+        return self.last_flood if kind == "chaos.flood-started" else None
+
+
+NOW = datetime(2026, 12, 7, 20, 30, tzinfo=UTC)
+
+
+async def test_a_flood_starts_when_the_system_is_idle() -> None:
+    store = Store()
+    old = NOW - services.FLOOD_COOLDOWN
+    assert await services.start_flood(200, 50, History(last_flood=old), store, "erin", NOW) == (200, 50)
+    assert store.recorded == [("chaos.flood-started", "erin", {"documents": 200, "questions": 50})]
+
+
+async def test_a_flood_waits_while_the_last_one_is_still_processing_documents() -> None:
+    store = Store()
+    with pytest.raises(services.FloodBusyError, match="28 documents"):
+        await services.start_flood(200, 50, History(processing=28), store, "erin", NOW)
+    assert store.recorded == []
+
+
+async def test_a_flood_waits_for_the_cooldown_after_the_last_one() -> None:
+    store = Store()
+    recent = NOW - services.FLOOD_COOLDOWN + timedelta(seconds=40)
+    with pytest.raises(services.FloodBusyError, match="40 s"):
+        await services.start_flood(200, 50, History(last_flood=recent), store, "erin", NOW)
+    assert store.recorded == []
+
+
+async def test_an_invalid_flood_is_refused_before_checking_the_load() -> None:
+    with pytest.raises(services.ChaosError):
+        await services.start_flood(0, 0, History(processing=5), Store(), "erin", NOW)
 
 
 def test_floods_are_bounded() -> None:
