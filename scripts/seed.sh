@@ -12,6 +12,9 @@ audience() {
   case "$1" in
     open-vulnerabilities-embargoed.md | secrets-management.md) echo "security-leads,operators" ;;
     hr-compensation-confidential.md) echo "employees,managers" ;;
+    reorg-plan-2027-managers-only.md) echo "managers" ;;
+    incident-ir-2041-forensics-security-leads-only.md) echo "security-leads" ;;
+    service-desk-bridge-pins-service-desk-only.md) echo "service-desk" ;;
     api-rate-limits.md | backup-and-disaster-recovery.md | customer-data-classification.md | infrastructure-and-environments.md | payments-service-architecture.md) echo "$INTERNAL" ;;
     hardware-and-equipment-requests.md | printing.md | vpn-faq.md | wifi.md) echo "employees" ;;
     *) echo "$EVERYONE" ;;
