@@ -66,6 +66,10 @@ class Settings(BaseSettings):
 
     service_name: str = "antara"
     environment_label: str = "local · k3s"
+    deployment_name: str = ""
+    peer_name: str = ""
+    peer_url: str = ""
+    cloud_project: str = ""
     otel_endpoint: str = ""
     temporal_metrics_port: int = 0
 

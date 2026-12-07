@@ -220,6 +220,9 @@ async def auth_config() -> dict[str, object]:
         "signoz_url": settings.signoz_public_url.rstrip("/"),
         "temporal_url": settings.temporal_ui_url.rstrip("/"),
         "model": settings.llm_model,
+        "deployment": settings.deployment_name,
+        "peer": {"name": settings.peer_name, "url": settings.peer_url.rstrip("/")} if settings.peer_url else None,
+        "cloud_project": settings.cloud_project,
     }
 
 
@@ -264,8 +267,8 @@ async def check_tool_access(group: str, antara_session: Annotated[str, Cookie()]
 
 
 @app.get("/healthz")
-async def healthz() -> dict[str, bool]:
-    return {"ok": True}
+async def healthz() -> JSONResponse:
+    return JSONResponse({"ok": True}, headers={"Access-Control-Allow-Origin": "*"})
 
 
 @app.post("/documents", status_code=202, dependencies=[Depends(admission), Depends(admit_ingest)])

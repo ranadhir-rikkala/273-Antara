@@ -256,6 +256,25 @@ async def test_auth_config_tells_the_app_where_signoz_and_temporal_are(client: h
     assert config["signoz_url"] == "http://localhost:8301/signoz" and config["temporal_url"] == "http://localhost:8243"
 
 
+async def test_auth_config_names_this_deployment_and_its_standby_peer(client: httpx.AsyncClient, monkeypatch) -> None:
+    from common.config import settings
+
+    config = (await client.get("/auth/config")).json()
+    assert config["deployment"] == "" and config["peer"] is None and config["cloud_project"] == ""
+    monkeypatch.setattr(settings, "cloud_project", "antara-273-gke")
+    monkeypatch.setattr(settings, "deployment_name", "GKE")
+    monkeypatch.setattr(settings, "peer_name", "VM")
+    monkeypatch.setattr(settings, "peer_url", "https://vm.example/")
+    config = (await client.get("/auth/config")).json()
+    assert config["deployment"] == "GKE" and config["peer"] == {"name": "VM", "url": "https://vm.example"}
+    assert config["cloud_project"] == "antara-273-gke"
+
+
+async def test_health_is_readable_from_the_peer_deployment(client: httpx.AsyncClient) -> None:
+    response = await client.get("/healthz", headers={"Origin": "https://vm.example"})
+    assert response.json() == {"ok": True} and response.headers["access-control-allow-origin"] == "*"
+
+
 class Boundary:
     async def latest_boundary_check(self) -> dict[str, object] | None:
         from datetime import UTC, datetime
