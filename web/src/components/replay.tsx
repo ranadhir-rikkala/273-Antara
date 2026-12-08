@@ -104,7 +104,7 @@ export function LoadTestReplay() {
           title="Queue backlog"
           subtitle="Tasks waiting in the Temporal task queues"
           series={[
-            { label: "ingest-cpu", color: "var(--series-1)", values: INGEST_BACKLOG },
+            { label: "ingest", color: "var(--series-1)", values: INGEST_BACKLOG },
             { label: "agent", color: "var(--series-2)", values: AGENT_BACKLOG },
           ]}
           shown={shown}
@@ -122,14 +122,15 @@ export function LoadTestReplay() {
           title="Worker pods"
           subtitle="KEDA scales on the backlog; scale-down waits 30 min"
           series={[
-            { label: "ingest-cpu", color: "var(--series-1)", values: INGEST_PODS },
+            { label: "ingest", color: "var(--series-1)", values: INGEST_PODS },
             { label: "agent", color: "var(--series-2)", values: AGENT_PODS },
           ]}
           shown={shown}
           max={5}
           stepped
           className="lg:col-span-2"
-          height={120}
+          height={130}
+          W={1300}
         />
       </div>
       <details className="border-t px-5 py-3 text-sm">
@@ -137,7 +138,7 @@ export function LoadTestReplay() {
         <div className="mt-3 max-h-64 overflow-y-auto">
           <table className="w-full text-start text-xs tabular-nums">
             <thead className="text-faint">
-              <tr><th className="py-1 text-start font-normal">Time</th><th className="text-end font-normal">ingest-cpu backlog</th><th className="text-end font-normal">agent backlog</th><th className="text-end font-normal">documents processing</th><th className="text-end font-normal">ingest pods</th><th className="text-end font-normal">agent pods</th></tr>
+              <tr><th className="py-1 text-start font-normal">Time</th><th className="text-end font-normal">ingest backlog</th><th className="text-end font-normal">agent backlog</th><th className="text-end font-normal">documents processing</th><th className="text-end font-normal">ingest pods</th><th className="text-end font-normal">agent pods</th></tr>
             </thead>
             <tbody>
               {TIMES.map((time, index) => time % 30 === 0 && (
@@ -171,13 +172,12 @@ function Tile({ label, value, unit }: { label: string; value: string; unit: stri
   );
 }
 
-const W = 640;
 const PAD = { top: 12, right: 76, bottom: 22, left: 30 };
 
 function Chart({
-  title, subtitle, series, shown, max, cap, stepped, className, height = 190,
+  title, subtitle, series, shown, max, cap, stepped, className, height = 190, W = 640,
 }: {
-  title: string; subtitle: string; series: Series[]; shown: number; max: number; cap?: number; stepped?: boolean; className?: string; height?: number;
+  title: string; subtitle: string; series: Series[]; shown: number; max: number; cap?: number; stepped?: boolean; className?: string; height?: number; W?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const plotW = W - PAD.left - PAD.right;
