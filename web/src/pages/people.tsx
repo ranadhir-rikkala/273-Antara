@@ -1,6 +1,7 @@
 import { BadgeCheckIcon, Building2Icon, CheckIcon, ClockIcon, CrownIcon, NetworkIcon, ShieldCheckIcon, UserCogIcon, UsersIcon, XIcon } from "lucide-react";
+import { PersonInitial } from "@/components/person";
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { Empty, ErrorText, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -58,7 +59,7 @@ export function PeoplePage() {
 
   return (
     <Page className="max-w-6xl">
-      <PageHeader title="People & roles">
+      <PageHeader eyebrow="Company" title="People & roles">
         <StatusBadge tone="good">Built-in directory</StatusBadge>
       </PageHeader>
       <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
@@ -67,12 +68,12 @@ export function PeoplePage() {
       </p>
       <ErrorText>{error}</ErrorText>
 
-      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi icon={UsersIcon} label="People" value={people.length} />
-        <Kpi icon={CrownIcon} label="Managers" value={managers} />
-        <Kpi icon={ShieldCheckIcon} label="Privileged" value={privileged} hint="security leads and SREs" />
-        <Kpi icon={ClockIcon} label="Waiting for approval" value={pending.length} tone={pending.length ? "warn" : ""} />
-      </div>
+      <MetricStrip>
+        <Metric icon={UsersIcon} label="People" value={people.length} hint="in the directory" />
+        <Metric icon={CrownIcon} label="Managers" value={managers} hint="approve their reports" />
+        <Metric icon={ShieldCheckIcon} label="Privileged" value={privileged} hint="security leads and SREs" />
+        <Metric icon={ClockIcon} label="Waiting for approval" value={pending.length} hint="role changes" tone={pending.length ? "warn" : ""} />
+      </MetricStrip>
 
       {pending.length > 0 && (
         <Section title="Waiting for a decision" icon={ClockIcon}>
@@ -125,7 +126,7 @@ export function PeoplePage() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-faint inline-flex items-center gap-1 text-xs">
+                      <span className="text-faint inline-flex items-center gap-1 text-xs whitespace-nowrap">
                         <Building2Icon className="size-3.5" />
                         {person.source === "ad" ? "Active Directory" : "Built-in"}
                       </span>
@@ -201,25 +202,8 @@ function Section({ title, icon: Icon, children }: { title: string; icon: Compone
   );
 }
 
-function Kpi({ icon: Icon, label, value, hint, tone = "" }: { icon: ComponentType<{ className?: string }>; label: string; value: number; hint?: string; tone?: Tone }) {
-  return (
-    <div className="bg-card/60 rounded-2xl border px-4 py-3.5">
-      <div className="text-faint flex items-center gap-1.5 text-xs">
-        <Icon className="size-3.5" />
-        {label}
-      </div>
-      <div className={cn("mt-1 text-2xl font-semibold tabular-nums", tone === "warn" && "text-waiting")}>{value}</div>
-      {hint && <div className="text-faint text-xs">{hint}</div>}
-    </div>
-  );
-}
-
 function Initial({ name }: { name: string }) {
-  return (
-    <span className="bg-accent text-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium uppercase" aria-hidden>
-      {name.slice(0, 1)}
-    </span>
-  );
+  return <PersonInitial name={name} />;
 }
 
 function RoleChip({ group }: { group: string }) {
