@@ -15,6 +15,14 @@ export const ROLE_NAMES: Record<string, string> = {
   "service-desk": "Service desk",
 };
 
+const ROLE_ORDER = ["security-leads", "operators", "managers", "service-desk", "contractors", "employees"];
+
+/** The one role name to show for a set of groups: the most senior one. */
+export function roleOf(groups: string[]): string {
+  const top = ROLE_ORDER.find((group) => groups.includes(group));
+  return top ? ROLE_NAMES[top] : groups.join(", ");
+}
+
 export const DEMO_PEOPLE: { user: string; groups: string[]; role: string; can: string }[] = catalog.people;
 
 export const TERMINAL = new Set(["COMPLETED", "DENIED", "FAILED", "EXPIRED"]);

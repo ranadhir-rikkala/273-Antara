@@ -1,7 +1,7 @@
 import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LockIcon, SearchIcon, ShieldCheckIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FC } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { DEMO_PEOPLE } from "@/lib/antara";
+import { roleOf } from "@/lib/antara";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import suggestions from "../../../api/static/suggestions.json";
@@ -27,7 +27,7 @@ export const AntaraWelcome: FC = () => (
 
 function useRole() {
   const { identity } = useSession();
-  return DEMO_PEOPLE.find((person) => person.user === identity?.user)?.role ?? identity?.groups.join(", ") ?? "";
+  return identity ? roleOf(identity.groups) : "";
 }
 
 /** Left of the composer's toolbar: whose permissions this search runs with. */

@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   ActivityIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, SunIcon, WorkflowIcon, WrenchIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -20,7 +20,7 @@ import { ChatContext } from "@/chat/assistant-message";
 import { useAntaraChat } from "@/chat/use-antara-chat";
 import { AskContext } from "@/chat/welcome";
 import { api, passwordLogin, signOut } from "@/lib/api";
-import { DEMO_PEOPLE } from "@/lib/antara";
+import { DEMO_PEOPLE, roleOf } from "@/lib/antara";
 import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
@@ -30,11 +30,12 @@ import { AssistantPage } from "@/pages/assistant";
 import { DeskPage, useDeskQueue } from "@/pages/desk";
 import { DocumentsPage, useDocuments } from "@/pages/documents";
 import { OperationsPage } from "@/pages/operations";
+import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture";
+type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people";
 const PAGES: Record<PageKey, ComponentType> = {
-  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment,
+  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -167,6 +168,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
     { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
     { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
     { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
+    { key: "people", label: "People & roles", icon: UsersIcon, show: true },
     { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
   ];
 
@@ -293,9 +295,9 @@ function Avatar({ name }: { name: string }) {
 
 function Identity() {
   const { config, identity, setIdentity, setSignInMessage } = useSession();
+  const [liveRoles, setLiveRoles] = useState<Map<string, string>>(new Map());
   if (!config || !identity) return null;
-  const person = DEMO_PEOPLE.find((item) => item.user === identity.user);
-  const role = person?.role ?? identity.groups.join(", ");
+  const role = roleOf(identity.groups);
   const trigger = (
     <button id="who" type="button" aria-label="Signed in as" className="hover:bg-sidebar-accent flex h-12 w-full items-center gap-2.5 rounded-xl px-1.5 text-start transition-colors">
       <Avatar name={identity.user} />
@@ -306,8 +308,15 @@ function Identity() {
       <ChevronsUpDownIcon className="text-faint size-4" />
     </button>
   );
+  const loadRoles = (open: boolean) => {
+    if (open && config.mode === "headers") {
+      api<{ people: { user_id: string; groups: string[] }[] }>("/directory")
+        .then((view) => setLiveRoles(new Map(view.people.map((person) => [person.user_id, roleOf(person.groups)]))))
+        .catch(() => undefined);
+    }
+  };
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={loadRoles}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-60">
         {config.mode === "headers" ? (
@@ -317,7 +326,7 @@ function Identity() {
               <DropdownMenuItem key={item.user} role="option" onSelect={() => setIdentity({ user: item.user, groups: item.groups })} className="gap-2.5">
                 <Avatar name={item.user} />
                 <span className="grid">
-                  <span>{item.user} · {item.role}</span>
+                  <span>{item.user} · {liveRoles.get(item.user) ?? item.role}</span>
                   <span className="text-faint text-xs">{item.can}</span>
                 </span>
               </DropdownMenuItem>

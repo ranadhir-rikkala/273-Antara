@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DEMO_PEOPLE } from "./antara";
-import { onSignedOut, setHeaderIdentity, startAuth, type AuthConfig, type Identity } from "./api";
+import { api, onSignedOut, setHeaderIdentity, startAuth, type AuthConfig, type Identity } from "./api";
 
 type Session = {
   config: AuthConfig | null;
@@ -76,6 +76,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [config],
   );
+
+  const sync = Math.floor(tick / 3);
+  useEffect(() => {
+    if (!config || !identity) return;
+    let stale = false;
+    api<{ user_id: string; groups: string[] }>("/auth/me")
+      .then((me) => {
+        const groups = [...me.groups].sort();
+        if (stale || me.user_id !== identity.user || groups.join() === [...identity.groups].sort().join()) return;
+        const next = { user: identity.user, groups };
+        if (config.mode === "headers") setHeaderIdentity(next);
+        setIdentityState(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, identity?.user, sync]);
 
   const value = useMemo<Session>(
     () => ({
