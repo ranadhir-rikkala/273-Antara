@@ -11,7 +11,8 @@ async def test_live_grants_are_listed_for_their_owner_and_the_owner_is_known(db)
             (
                 await (
                     await conn.execute(
-                        "INSERT INTO access_grants (run_id, requester_id, system, role, expires_at, connector, binding) "
+                        "INSERT INTO access_grants "
+                        "(run_id, requester_id, system, role, expires_at, connector, binding) "
                         "VALUES (%s, 'alice', 'Finance ledger (BigQuery)', 'read', now() + make_interval(secs => %s), "
                         "'bigquery', 'READER on finance_ledger') RETURNING grant_id::text",
                         (run, seconds),
