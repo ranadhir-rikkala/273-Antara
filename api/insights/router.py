@@ -1,0 +1,92 @@
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from api.auth import current_user
+from api.insights import services
+from api.insights.postgres import PostgresInsights
+from common.config import settings
+from common.db import pool
+from common.models import UserContext
+
+router = APIRouter(prefix="/insights")
+
+
+def viewer(user: UserContext = Depends(current_user)) -> UserContext:
+    if not services.can_view(user):
+        raise HTTPException(
+            status_code=403, detail="Insights are for managers, operators, security leads and the service desk"
+        )
+    return user
+
+
+def chosen(window: str = "24h") -> services.Window:
+    try:
+        return services.window(window)
+    except services.UnknownWindowError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+async def store() -> PostgresInsights:
+    return PostgresInsights(await pool())
+
+
+def _stale_after() -> timedelta:
+    return timedelta(minutes=settings.reconcile_stale_minutes)
+
+
+def _dated(win: services.Window, now: datetime, view: dict[str, Any]) -> dict[str, Any]:
+    return {"window": win.name, "generated_at": now.isoformat(), **view}
+
+
+@router.get("/overview", dependencies=[Depends(viewer)])
+async def overview(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.overview(stats, win, now, _stale_after()))
+
+
+@router.get("/assistant", dependencies=[Depends(viewer)])
+async def assistant(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.assistant(stats, win, now))
+
+
+@router.get("/desk", dependencies=[Depends(viewer)])
+async def desk(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.desk(stats, win, now))
+
+
+@router.get("/approvals", dependencies=[Depends(viewer)])
+async def approvals(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.approvals(stats, win, now))
+
+
+@router.get("/access", dependencies=[Depends(viewer)])
+async def access(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.access(stats, win, now))
+
+
+@router.get("/incidents", dependencies=[Depends(viewer)])
+async def incidents(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.incidents(stats, win, now))
+
+
+@router.get("/knowledge", dependencies=[Depends(viewer)])
+async def knowledge(win: services.Window = Depends(chosen), stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.knowledge(stats, win, now, _stale_after()))
+
+
+@router.get("/activity", dependencies=[Depends(viewer)])
+async def activity(
+    win: services.Window = Depends(chosen),
+    stats: PostgresInsights = Depends(store),
+    tz: int = Query(default=0, ge=-840, le=840),
+) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return _dated(win, now, await services.activity(stats, win, now, tz))
