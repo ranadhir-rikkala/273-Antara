@@ -544,13 +544,13 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"
-          className="focus-within:border-ring data-[dragging=true]:border-ring relative z-10 flex w-full cursor-text flex-col gap-1 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[0_1px_0_0_color-mix(in_oklab,var(--color-foreground)_4%,transparent)_inset] transition-[border-color] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))]"
+          className="focus-within:border-ring data-[dragging=true]:border-ring relative z-10 flex w-full cursor-text flex-col gap-1 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[0_1px_2px_rgb(30_34_56/0.05),0_14px_36px_-18px_rgb(30_34_56/0.28)] focus-within:ring-4 focus-within:ring-primary/10 transition-[border-color,box-shadow] dark:shadow-none data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))]"
         >
           <ComposerAttachments />
           <ComposerPrimitive.Input
             id="question"
             placeholder={narrow ? "Ask, request access or report" : "Ask a question, request access, or report an issue"}
-            className="aui-composer-input caret-signal placeholder:text-faint max-h-48 min-h-12 w-full resize-none bg-transparent px-2 py-1.5 text-[0.95rem] leading-6 outline-none"
+            className="aui-composer-input caret-primary placeholder:text-faint max-h-48 min-h-12 w-full resize-none bg-transparent px-2 py-1.5 text-[0.95rem] leading-6 outline-none"
             rows={1}
             autoFocus={autoFocus}
             enterKeyHint="send"
@@ -921,7 +921,7 @@ const UserMessage: FC = () => {
       <UserMessageAttachments />
 
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
-        <div className="aui-user-message-content peer bg-secondary text-foreground rounded-2xl rounded-br-md px-4 py-2.5 leading-relaxed wrap-break-word empty:hidden">
+        <div className="aui-user-message-content peer bg-accent text-foreground rounded-2xl rounded-br-md px-4 py-2.5 leading-relaxed wrap-break-word empty:hidden">
           <MessagePrimitive.Parts
             components={{ File: UserFilePart, Image: UserImagePart }}
           />
@@ -938,7 +938,7 @@ const EditComposer: FC = () => {
       data-slot="aui_edit-composer-wrapper"
       className="flex flex-col px-2 [contain-intrinsic-size:auto_200px] [content-visibility:auto]"
     >
-      <ComposerPrimitive.Root className="aui-edit-composer-root border-foreground/10 focus-within:border-foreground/25 ms-auto flex w-full max-w-[85%] cursor-text flex-col rounded-(--composer-radius) border bg-(--composer-bg) transition-[border-color]">
+      <ComposerPrimitive.Root className="aui-edit-composer-root border-border focus-within:border-ring ms-auto flex w-full max-w-[85%] cursor-text flex-col rounded-(--composer-radius) border bg-(--composer-bg) transition-[border-color]">
         <ComposerPrimitive.Input
           className="aui-edit-composer-input text-foreground min-h-14 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-none"
           autoFocus

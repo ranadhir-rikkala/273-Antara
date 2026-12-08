@@ -13,17 +13,26 @@ type Prompt = { label: string; q: string; groups: string[]; note?: string };
 const TIERS: { label: string; prompts: Prompt[] }[] = suggestions.tiers;
 const BROWSE: { title: string; questions: { q: string; kind?: string }[] }[] = suggestions.browse;
 
-/** The empty chat: the wordmark is the one loud thing on the page. */
-export const AntaraWelcome: FC = () => (
-  <div className="mb-8 flex flex-col items-center px-2 text-center">
-    <h1
-      aria-label="Antara"
-      className="font-wordmark text-foreground text-[clamp(2.6rem,7vw,4.25rem)] leading-none font-[800] tracking-[0.06em] select-none"
-    >
-      ANTARA
-    </h1>
-  </div>
-);
+function greeting(hour: number) {
+  return hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** The empty chat: a greeting by name is the one loud thing on the page, set in the display serif. */
+export const AntaraWelcome: FC = () => {
+  const { identity } = useSession();
+  const name = identity ? identity.user.charAt(0).toUpperCase() + identity.user.slice(1) : "";
+  return (
+    <div className="mb-7 flex flex-col items-center px-2 text-center">
+      <span className="bg-accent text-primary mb-5 flex size-12 items-center justify-center rounded-2xl shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_14%,transparent)]" aria-hidden>
+        <svg width="24" height="24" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="9" fill="none" stroke="currentColor" strokeWidth="3" /><circle cx="16" cy="16" r="5" fill="currentColor" /></svg>
+      </span>
+      <h1 className="font-display text-[clamp(2rem,4.6vw,2.85rem)] leading-[1.08] font-[520] tracking-[-0.02em]">
+        {greeting(new Date().getHours())}{name && `, ${name}`}
+      </h1>
+      <p className="text-muted-foreground mt-2.5 text-[0.95rem]">What do you need from IT or security today?</p>
+    </div>
+  );
+};
 
 function useRole() {
   const { identity } = useSession();
@@ -51,7 +60,7 @@ export const ComposerModel: FC = () => {
 /** Under the composer in an empty chat: the tray, the suggestion pills and the promise. */
 export const AntaraEmptyFooter: FC = () => (
   <div className="flex flex-col items-center gap-6">
-    <div className="bg-muted/60 -mt-4 flex w-[calc(100%-2.5rem)] items-center gap-1 rounded-b-2xl border border-t-0 px-3 pt-5 pb-2">
+    <div className="bg-muted -mt-4 flex w-[calc(100%-2.5rem)] items-center gap-1 rounded-b-2xl border border-t-0 px-3 pt-5 pb-2">
       <BrowseQuestions />
       <a href="#documents" className="text-muted-foreground hover:text-foreground hover:bg-accent inline-flex h-8 items-center gap-2 rounded-lg px-2.5 text-sm transition-colors">
         <FileTextIcon className="size-4" />
@@ -59,7 +68,8 @@ export const AntaraEmptyFooter: FC = () => (
       </a>
     </div>
     <SuggestionRow />
-    <p className="text-faint max-w-md pt-6 text-center text-xs leading-relaxed">
+    <p className="text-muted-foreground flex max-w-md items-start gap-2 pt-5 text-start text-xs leading-relaxed">
+      <LockIcon className="text-signal mt-0.5 size-3.5 shrink-0" />
       Answers come only from company documents you may read. Nothing you type leaves the company network.
     </p>
   </div>
@@ -88,8 +98,8 @@ const SuggestionRow: FC = () => {
             title={prompt.allowed ? prompt.q : "Restricted for your role: the assistant will not find it"}
             onClick={() => ask(prompt.q)}
             className={cn(
-              "sample hover:bg-accent hover:text-foreground text-muted-foreground inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
-              !prompt.allowed && "locked text-faint border-dashed",
+              "sample bg-card hover:bg-accent hover:text-primary hover:border-primary/25 text-foreground/80 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
+              !prompt.allowed && "locked text-faint bg-transparent border-dashed",
             )}
           >
             {!prompt.allowed && <LockIcon className="size-3.5" />}
