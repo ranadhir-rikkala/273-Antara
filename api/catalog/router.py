@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from typing import Any
 
@@ -7,15 +8,17 @@ from temporalio.client import Client
 
 from api.auth import current_user
 from api.catalog import services
-from api.catalog.ports import People, Resources
+from api.catalog.ports import Grants, People, Resources
+from api.catalog.postgres import PostgresGrants
 from api.directory.postgres import PostgresDirectory
 from common.db import pool
 from common.models import UserContext
 from common.names import Workflows
-from common.queues import AGENT
+from common.queues import AGENT, TOOLS
 from common.resources import PostgresResources
 
 router = APIRouter(prefix="/catalog")
+VERIFY_TIMEOUT = 25
 
 
 class AccessAsk(BaseModel):
@@ -25,6 +28,10 @@ class AccessAsk(BaseModel):
 
 async def resources() -> Resources:
     return PostgresResources(await pool())
+
+
+async def grants() -> Grants:
+    return PostgresGrants(await pool())
 
 
 async def people() -> People:
@@ -66,3 +73,30 @@ async def request_access(
     run_id = f"agent-{uuid.uuid4()}"
     await client.start_workflow(Workflows.AGENT_RUN, run, id=run_id, task_queue=AGENT)
     return {"run_id": run_id}
+
+
+@router.get("/grants")
+async def my_grants(user: UserContext = Depends(current_user), live: Grants = Depends(grants)) -> list[dict[str, Any]]:
+    return await services.my_grants(user, live)
+
+
+@router.post("/grants/{grant_id}/verify")
+async def verify_grant(
+    grant_id: str,
+    user: UserContext = Depends(current_user),
+    live: Grants = Depends(grants),
+    client: Client = Depends(temporal),
+) -> dict[str, Any]:
+    try:
+        await services.check_verify(user, live, grant_id)
+    except services.CatalogForbiddenError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except services.CatalogNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    handle = await client.start_workflow(
+        Workflows.VERIFY_ACCESS, grant_id, id=f"verify-{grant_id}-{uuid.uuid4().hex[:8]}", task_queue=TOOLS
+    )
+    result = await asyncio.wait_for(handle.result(), timeout=VERIFY_TIMEOUT)
+    if result is None:
+        raise HTTPException(status_code=404, detail="This grant is simulated, so there is no live system to ask")
+    return result

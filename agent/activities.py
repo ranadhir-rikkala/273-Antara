@@ -1,4 +1,6 @@
 from dataclasses import replace
+from functools import lru_cache
+from typing import Any
 
 from opentelemetry import trace
 from psycopg_pool import AsyncConnectionPool
@@ -6,15 +8,18 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from agent import services
+from agent.ports import AccessConnector
 from agent.postgres import (
     PostgresAnswerCache,
     PostgresApprovalStore,
     PostgresAuditLog,
+    PostgresGrantRecords,
     PostgresIncidentUnitOfWork,
     PostgresToolUnitOfWork,
 )
 from agent.tools import genai_tool
 from api.directory.postgres import PostgresDirectory
+from common import gcp
 from common.config import settings
 from common.connectors import KubernetesRbacConnector
 from common.db import pool
@@ -71,7 +76,13 @@ async def execute_tool(request: ToolRequest) -> ToolResult:
             db = await pool()
             result = await services.execute_tool(request, tool_unit_of_work(db))
             output = await services.provision_access(
-                result.output, request.user.user_id, PostgresResources(db), live_connectors(), PostgresAuditLog(db)
+                result.output,
+                request.user.user_id,
+                PostgresResources(db),
+                PostgresDirectory(db),
+                live_connectors(),
+                PostgresGrantRecords(db),
+                PostgresAuditLog(db),
             )
             return replace(result, output=output)
     except services.UnknownToolError as error:
@@ -84,13 +95,19 @@ async def execute_tool(request: ToolRequest) -> ToolResult:
 async def revoke_access(grant_id: str) -> bool:
     db = await pool()
     revoked = await services.revoke_access(grant_id, tool_unit_of_work(db))
-    await services.deprovision_access(grant_id, live_connectors(), PostgresAuditLog(db))
+    await services.deprovision_access(grant_id, live_connectors(), PostgresGrantRecords(db), PostgresAuditLog(db))
     return revoked
 
 
-def live_connectors() -> dict[str, KubernetesRbacConnector]:
+@activity.defn(name=Activities.VERIFY_ACCESS)
+async def verify_access(grant_id: str) -> dict[str, Any] | None:
+    return await services.verify_access(grant_id, live_connectors(), PostgresGrantRecords(await pool()))
+
+
+@lru_cache(maxsize=1)
+def live_connectors() -> dict[str, AccessConnector]:
     kubernetes = KubernetesRbacConnector.in_cluster()
-    return {"kubernetes": kubernetes} if kubernetes else {}
+    return {**({"kubernetes": kubernetes} if kubernetes else {}), **gcp.from_key_file()}
 
 
 def tool_unit_of_work(db: AsyncConnectionPool) -> PostgresToolUnitOfWork:

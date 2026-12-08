@@ -4,10 +4,16 @@ from typing import Any
 
 import httpx
 
+from common.models import Provisioning
+
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 KUBERNETES_API = "https://kubernetes.default.svc"
 RBAC = "rbac.authorization.k8s.io"
 CLUSTER_ROLES = {"read": "view", "write": "edit"}
+CHECKS = {
+    "read": {"verb": "list", "group": "", "resource": "pods"},
+    "write": {"verb": "create", "group": "apps", "resource": "deployments"},
+}
 ALREADY_EXISTS = 409
 NOT_FOUND = 404
 
@@ -37,28 +43,47 @@ class KubernetesRbacConnector:
 
         return cls(namespace.read_text().strip(), client)
 
-    def _bindings(self) -> str:
-        return f"/apis/{RBAC}/v1/namespaces/{self.namespace}/rolebindings"
+    def _bindings(self, namespace: str) -> str:
+        return f"/apis/{RBAC}/v1/namespaces/{namespace}/rolebindings"
 
-    async def grant(self, grant_id: str, user_id: str, role: str) -> str:
-        name = binding_name(grant_id)
+    def _namespace(self, provisioning: Provisioning) -> str:
+        return provisioning.locator or self.namespace
+
+    async def grant(self, provisioning: Provisioning) -> str:
+        name = binding_name(provisioning.grant_id)
         body: dict[str, Any] = {
             "apiVersion": f"{RBAC}/v1",
             "kind": "RoleBinding",
-            "metadata": {"name": name, "labels": {"antara.dev/grant": grant_id, "antara.dev/user": user_id}},
-            "roleRef": {"apiGroup": RBAC, "kind": "ClusterRole", "name": CLUSTER_ROLES.get(role, "view")},
-            "subjects": [{"apiGroup": RBAC, "kind": "User", "name": user_id}],
+            "metadata": {
+                "name": name,
+                "labels": {"antara.dev/grant": provisioning.grant_id},
+                "annotations": {"antara.dev/principal": provisioning.principal},
+            },
+            "roleRef": {"apiGroup": RBAC, "kind": "ClusterRole", "name": CLUSTER_ROLES.get(provisioning.role, "view")},
+            "subjects": [{"apiGroup": RBAC, "kind": "User", "name": provisioning.principal}],
         }
         async with self._client() as client:
-            response = await client.post(self._bindings(), json=body)
+            response = await client.post(self._bindings(self._namespace(provisioning)), json=body)
         if response.status_code != ALREADY_EXISTS:
             response.raise_for_status()
         return name
 
-    async def revoke(self, grant_id: str) -> bool:
+    async def revoke(self, provisioning: Provisioning) -> bool:
+        path = f"{self._bindings(self._namespace(provisioning))}/{binding_name(provisioning.grant_id)}"
         async with self._client() as client:
-            response = await client.delete(f"{self._bindings()}/{binding_name(grant_id)}")
+            response = await client.delete(path)
         if response.status_code == NOT_FOUND:
             return False
         response.raise_for_status()
         return True
+
+    async def check(self, provisioning: Provisioning) -> bool:
+        attributes = {**CHECKS.get(provisioning.role, CHECKS["read"]), "namespace": self._namespace(provisioning)}
+        review = {
+            "apiVersion": "authorization.k8s.io/v1",
+            "kind": "SubjectAccessReview",
+            "spec": {"user": provisioning.principal, "resourceAttributes": attributes},
+        }
+        async with self._client() as client:
+            response = await client.post("/apis/authorization.k8s.io/v1/subjectaccessreviews", json=review)
+        return bool(response.raise_for_status().json().get("status", {}).get("allowed"))

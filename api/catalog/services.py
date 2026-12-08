@@ -3,12 +3,13 @@ from typing import Any
 
 from agent import routing
 from agent.tools import may_use
-from api.catalog.ports import People, Resources
+from api.catalog.ports import Grants, People, Resources
 from common.models import AgentRunRequest, ApprovalRoute, DirectoryEntry, ToolCall, UserContext
 
 ROLES = ("read", "write")
 MIN_REASON = 10
 ACCESS_TOOL = "request_access"
+OVERSEERS = frozenset({"managers", "security-leads", "auditors"})
 
 
 class CatalogError(Exception):
@@ -67,3 +68,15 @@ async def access_request(
         user=user,
         preset=ToolCall(ACCESS_TOOL, arguments, requires_approval=True),
     )
+
+
+async def my_grants(user: UserContext, grants: Grants) -> list[dict[str, Any]]:
+    return await grants.live_for(user.user_id)
+
+
+async def check_verify(user: UserContext, grants: Grants, grant_id: str) -> None:
+    owner = await grants.owner_of(grant_id)
+    if owner is None:
+        raise CatalogNotFoundError("That grant does not exist")
+    if owner != user.user_id and not OVERSEERS.intersection(user.groups):
+        raise CatalogForbiddenError("Only the person, a manager, a security lead or an auditor can check a grant")

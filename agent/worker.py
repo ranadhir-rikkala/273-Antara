@@ -16,8 +16,9 @@ from agent.activities import (
     retrieve_documents,
     revoke_access,
     store_cached_answer,
+    verify_access,
 )
-from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow
+from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow, VerifyAccessWorkflow
 from common.config import settings
 from common.queues import AGENT, TOOLS
 from common.temporal_client import connect
@@ -30,7 +31,7 @@ async def main() -> None:
         worker = Worker(
             client,
             task_queue=TOOLS,
-            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow],
+            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow, VerifyAccessWorkflow],
             activities=[
                 revoke_access,
                 execute_tool,
@@ -39,6 +40,7 @@ async def main() -> None:
                 escalate_approval,
                 expire_approval,
                 report_incident,
+                verify_access,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),

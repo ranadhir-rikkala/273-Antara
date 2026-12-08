@@ -13,6 +13,7 @@ from common.models import (
     IncidentResult,
     Intent,
     ModelTurn,
+    Provisioning,
     Resource,
     RetrieveRequest,
     ToolCall,
@@ -25,6 +26,7 @@ from tests.fakes import (
     FakeApprovalStore,
     FakeAudit,
     FakeDirectory,
+    FakeGrantRecords,
     FakeIncidentUnitOfWork,
     FakeModel,
     FakeNotifier,
@@ -689,34 +691,62 @@ async def test_a_vague_access_request_is_answered_with_a_question_for_the_detail
 
 
 class FakeConnector:
-    def __init__(self) -> None:
-        self.grants: list[tuple[str, str, str]] = []
-        self.revoked: list[str] = []
+    def __init__(self, live: bool = True) -> None:
+        self.granted: list[Provisioning] = []
+        self.revoked: list[Provisioning] = []
+        self.live = live
 
-    async def grant(self, grant_id: str, user_id: str, role: str) -> str:
-        self.grants.append((grant_id, user_id, role))
-        return f"binding-{grant_id}"
+    async def grant(self, provisioning: Provisioning) -> str:
+        self.granted.append(provisioning)
+        return f"binding-{provisioning.grant_id}"
 
-    async def revoke(self, grant_id: str) -> bool:
-        self.revoked.append(grant_id)
-        return grant_id == "g-1"
+    async def revoke(self, provisioning: Provisioning) -> bool:
+        self.revoked.append(provisioning)
+        return True
 
-
-CLUSTER = Resource(
-    "gke-antara", "Kubernetes namespace antara", "kubernetes", "medium", ("k8s",), connector="kubernetes"
-)
-GRANTED = {"grant_id": "g-1", "system": "Kubernetes namespace antara", "role": "write", "status": "GRANTED"}
+    async def check(self, provisioning: Provisioning) -> bool:
+        return self.live
 
 
-async def test_a_grant_on_a_live_system_is_applied_by_its_connector_and_audited() -> None:
-    connector, audit = FakeConnector(), FakeAudit()
-    resources = FakeResources((*DEMO_RESOURCES, CLUSTER))
-    output = await services.provision_access(GRANTED, "alice", resources, {"kubernetes": connector}, audit)
-    assert (output["connector"], output["binding"], output["grant_id"]) == ("kubernetes", "binding-g-1", "g-1")
-    assert connector.grants == [("g-1", "alice", "write")]
+BUCKET = Resource("finance-reports", "Finance reports", "file-share", "medium", (), connector="gcs", locator="fin")
+PRINCIPAL = "persona-alice@demo.iam.gserviceaccount.com"
+GRANTED = {"grant_id": "g-1", "system": "Finance reports", "role": "write", "status": "GRANTED"}
+ALICE_GRANT = Provisioning("g-1", "gcs", "fin", PRINCIPAL, "write")
+
+
+def people() -> FakeDirectory:
+    directory = FakeDirectory()
+    directory.entries["alice"].cloud_principal = PRINCIPAL
+    return directory
+
+
+async def provision(output: dict, connector: FakeConnector, records: FakeGrantRecords, audit: FakeAudit) -> dict:
+    resources = FakeResources((*DEMO_RESOURCES, BUCKET))
+    return await services.provision_access(output, "alice", resources, people(), {"gcs": connector}, records, audit)
+
+
+async def test_a_grant_on_a_live_system_goes_to_the_person_s_cloud_identity_and_is_recorded() -> None:
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    output = await provision(GRANTED, connector, records, audit)
+    assert (output["connector"], output["binding"], output["grant_id"]) == ("gcs", "binding-g-1", "g-1")
+    assert connector.granted == [ALICE_GRANT]
+    assert await records.find("g-1") == ALICE_GRANT
     assert audit.entries == [
-        ("system", "access.provisioned", {"grant_id": "g-1", "connector": "kubernetes", "binding": "binding-g-1"})
+        (
+            "system",
+            "access.provisioned",
+            {"grant_id": "g-1", "connector": "gcs", "binding": "binding-g-1", "principal": PRINCIPAL},
+        )
     ]
+
+
+async def test_someone_without_a_cloud_identity_is_granted_under_their_login_name() -> None:
+    connector = FakeConnector()
+    resources = FakeResources((*DEMO_RESOURCES, BUCKET))
+    await services.provision_access(
+        GRANTED, "alice", resources, FakeDirectory(), {"gcs": connector}, FakeGrantRecords(), FakeAudit()
+    )
+    assert connector.granted[0].principal == "alice"
 
 
 @pytest.mark.parametrize(
@@ -728,15 +758,48 @@ async def test_a_grant_on_a_live_system_is_applied_by_its_connector_and_audited(
     ],
 )
 async def test_simulated_systems_and_other_tools_are_left_alone(output: dict) -> None:
-    connector, audit = FakeConnector(), FakeAudit()
-    resources = FakeResources((*DEMO_RESOURCES, CLUSTER))
-    assert await services.provision_access(output, "alice", resources, {"kubernetes": connector}, audit) == output
-    assert (connector.grants, audit.entries) == ([], [])
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    assert await provision(output, connector, records, audit) == output
+    assert (connector.granted, records.rows, audit.entries) == ([], {}, [])
 
 
-async def test_ending_access_removes_it_from_every_live_connector() -> None:
-    connector, audit = FakeConnector(), FakeAudit()
-    await services.deprovision_access("g-1", {"kubernetes": connector}, audit)
-    await services.deprovision_access("g-9", {"kubernetes": connector}, audit)
-    assert connector.revoked == ["g-1", "g-9"]
-    assert audit.entries == [("system", "access.deprovisioned", {"grant_id": "g-1", "connector": "kubernetes"})]
+async def test_ending_access_removes_exactly_what_was_granted() -> None:
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    await provision(GRANTED, connector, records, audit)
+    records.end("g-1")
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    await services.deprovision_access("g-unknown", {"gcs": connector}, records, audit)
+    assert connector.revoked == [ALICE_GRANT]
+    assert audit.entries[-1] == ("system", "access.deprovisioned", {"grant_id": "g-1", "connector": "gcs"})
+
+
+async def test_a_binding_another_live_grant_still_needs_is_kept() -> None:
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    await provision(GRANTED, connector, records, audit)
+    await provision({**GRANTED, "grant_id": "g-2"}, connector, records, audit)
+    records.end("g-1")
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    assert connector.revoked == []
+    assert audit.entries[-1] == ("system", "access.kept", {"grant_id": "g-1", "still_needed_by": "g-2"})
+
+
+async def test_a_grant_whose_connector_is_gone_is_not_revoked() -> None:
+    records, audit = FakeGrantRecords(), FakeAudit()
+    await provision(GRANTED, FakeConnector(), records, audit)
+    await services.deprovision_access("g-1", {}, records, audit)
+    assert audit.entries[-1][1] == "access.provisioned"
+
+
+async def test_verifying_asks_the_real_system() -> None:
+    records = FakeGrantRecords()
+    await provision(GRANTED, FakeConnector(), records, FakeAudit())
+    assert await services.verify_access("g-1", {"gcs": FakeConnector(live=True)}, records) == {
+        "grant_id": "g-1",
+        "connector": "gcs",
+        "principal": PRINCIPAL,
+        "role": "write",
+        "live": True,
+    }
+    assert (await services.verify_access("g-1", {"gcs": FakeConnector(live=False)}, records))["live"] is False
+    assert await services.verify_access("g-1", {}, records) is None
+    assert await services.verify_access("g-unknown", {"gcs": FakeConnector()}, records) is None

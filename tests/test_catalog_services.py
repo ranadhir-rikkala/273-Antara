@@ -51,3 +51,41 @@ async def test_a_catalog_request_becomes_an_agent_run_with_the_tool_call_preset(
 async def test_bad_catalog_requests_are_refused(user, resource_id, role, reason, error) -> None:
     with pytest.raises(error):
         await services.access_request(user, FakeResources(), resource_id, role, reason)
+
+
+GRANTS = [
+    {"grant_id": "g-1", "requester_id": "alice", "system": "Finance ledger (BigQuery)", "connector": "bigquery"},
+    {"grant_id": "g-2", "requester_id": "bob", "system": "Jira", "connector": None},
+]
+
+
+class FakeGrants:
+    async def live_for(self, user_id: str) -> list[dict]:
+        return [grant for grant in GRANTS if grant["requester_id"] == user_id]
+
+    async def owner_of(self, grant_id: str) -> str | None:
+        return next((grant["requester_id"] for grant in GRANTS if grant["grant_id"] == grant_id), None)
+
+
+async def test_people_see_their_own_live_grants() -> None:
+    assert [grant["grant_id"] for grant in await services.my_grants(ALICE, FakeGrants())] == ["g-1"]
+
+
+@pytest.mark.parametrize(
+    "user",
+    [
+        ALICE,
+        UserContext("carol", ["managers"]),
+        UserContext("priya", ["security-leads"]),
+        UserContext("uma", ["auditors"]),
+    ],
+)
+async def test_the_owner_managers_security_and_auditors_may_verify_a_grant(user: UserContext) -> None:
+    await services.check_verify(user, FakeGrants(), "g-1")
+
+
+async def test_others_may_not_verify_and_unknown_grants_are_not_found() -> None:
+    with pytest.raises(services.CatalogForbiddenError):
+        await services.check_verify(BOB, FakeGrants(), "g-1")
+    with pytest.raises(services.CatalogNotFoundError):
+        await services.check_verify(ALICE, FakeGrants(), "g-404")

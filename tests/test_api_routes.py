@@ -547,3 +547,43 @@ async def test_requesting_access_from_the_catalog_starts_a_run(client: httpx.Asy
     assert (await client.post("/catalog/resources/nope/requests", json=body, headers=ALICE)).status_code == 404
     short = {"role": "read", "reason": "x"}
     assert (await client.post("/catalog/resources/jira/requests", json=short, headers=ALICE)).status_code == 422
+
+
+class VerifyHandle:
+    def __init__(self, result: object) -> None:
+        self._result = result
+
+    async def result(self) -> object:
+        return self._result
+
+
+class VerifyTemporal:
+    def __init__(self, result: object) -> None:
+        self.started: list[tuple[str, object, str]] = []
+        self._result = result
+
+    async def start_workflow(self, workflow: str, arg: object, id: str, task_queue: str) -> VerifyHandle:
+        self.started.append((workflow, arg, task_queue))
+        return VerifyHandle(self._result)
+
+
+class LiveGrants:
+    async def live_for(self, user_id: str) -> list[dict]:
+        return [{"grant_id": "g-1", "system": "Finance ledger (BigQuery)"}] if user_id == "alice" else []
+
+    async def owner_of(self, grant_id: str) -> str | None:
+        return "alice" if grant_id in ("g-1", "g-sim") else None
+
+
+async def test_verifying_a_grant_asks_the_tools_workers_through_temporal(client: httpx.AsyncClient) -> None:
+    live = VerifyTemporal({"grant_id": "g-1", "connector": "bigquery", "live": True})
+    api_app.app.dependency_overrides[catalog_router.grants] = lambda: LiveGrants()
+    api_app.app.dependency_overrides[catalog_router.temporal] = lambda: live
+    assert (await client.get("/catalog/grants", headers=ALICE)).json()[0]["grant_id"] == "g-1"
+    checked = await client.post("/catalog/grants/g-1/verify", headers=ALICE)
+    assert (checked.status_code, checked.json()["live"]) == (200, True)
+    assert live.started == [("VerifyAccessWorkflow", "g-1", "tools")]
+    assert (await client.post("/catalog/grants/g-1/verify", headers=BOB)).status_code == 403
+    assert (await client.post("/catalog/grants/g-404/verify", headers=ALICE)).status_code == 404
+    api_app.app.dependency_overrides[catalog_router.temporal] = lambda: VerifyTemporal(None)
+    assert (await client.post("/catalog/grants/g-sim/verify", headers=ALICE)).status_code == 404

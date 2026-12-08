@@ -13,6 +13,7 @@ from common.models import (
     DirectoryEntry,
     IncidentResult,
     IngestRequest,
+    Provisioning,
     QueueStats,
     Resource,
     RoleChange,
@@ -650,3 +651,28 @@ class FakeNotificationFeed:
         for item in fresh:
             item["read"] = True
         return len(fresh)
+
+
+class FakeGrantRecords:
+    def __init__(self) -> None:
+        self.rows: dict[str, tuple[Provisioning, str]] = {}
+        self.live: set[str] = set()
+
+    async def provisioned(self, provisioning: Provisioning, handle: str) -> None:
+        self.rows[provisioning.grant_id] = (provisioning, handle)
+        self.live.add(provisioning.grant_id)
+
+    def end(self, grant_id: str) -> None:
+        self.live.discard(grant_id)
+
+    async def find(self, grant_id: str) -> Provisioning | None:
+        row = self.rows.get(grant_id)
+        return row[0] if row else None
+
+    async def still_needed_by(self, provisioning: Provisioning) -> str | None:
+        same = (provisioning.connector, provisioning.locator, provisioning.principal, provisioning.role)
+        for grant_id, (other, _) in self.rows.items():
+            mine = (other.connector, other.locator, other.principal, other.role)
+            if grant_id != provisioning.grant_id and grant_id in self.live and mine == same:
+                return grant_id
+        return None

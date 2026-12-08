@@ -8,6 +8,7 @@ class Workflows:
     DELETE_DOCUMENT = "DeleteDocumentWorkflow"
     INCIDENT_REPORT = "IncidentReportWorkflow"
     ACCESS_LEASE = "AccessLeaseWorkflow"
+    VERIFY_ACCESS = "VerifyAccessWorkflow"
 
 
 class Activities:
@@ -31,6 +32,7 @@ class Activities:
     CACHE_STORE = "store_cached_answer"
     FIND_INCONSISTENT = "find_inconsistent_versions"
     REVOKE_ACCESS = "revoke_access"
+    VERIFY_ACCESS = "verify_access"
 
 
 class Signals:

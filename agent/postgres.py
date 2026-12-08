@@ -8,7 +8,15 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from common.db import vector_literal
-from common.models import ApprovalRoute, ApprovalSummary, CachedAnswer, ChunkResult, IncidentResult, ToolCall
+from common.models import (
+    ApprovalRoute,
+    ApprovalSummary,
+    CachedAnswer,
+    ChunkResult,
+    IncidentResult,
+    Provisioning,
+    ToolCall,
+)
 
 INCIDENT_DEDUP_LOCK = "antara-incident-dedup"
 
@@ -111,6 +119,47 @@ class _Grants:
             "UPDATE access_grants SET revoked_at = now() WHERE grant_id = %s AND revoked_at IS NULL", (grant_id,)
         )
         return cursor.rowcount == 1
+
+
+class PostgresGrantRecords:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def provisioned(self, provisioning: Provisioning, handle: str) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "UPDATE access_grants SET connector = %s, locator = %s, principal = %s, binding = %s "
+                "WHERE grant_id::text = %s",
+                (provisioning.connector, provisioning.locator, provisioning.principal, handle, provisioning.grant_id),
+            )
+
+    async def find(self, grant_id: str) -> Provisioning | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT grant_id::text, connector, locator, principal, role FROM access_grants "
+                    "WHERE grant_id::text = %s AND connector IS NOT NULL",
+                    (grant_id,),
+                )
+            ).fetchone()
+        return Provisioning(*row) if row else None
+
+    async def still_needed_by(self, provisioning: Provisioning) -> str | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT grant_id::text FROM access_grants WHERE grant_id::text <> %s AND revoked_at IS NULL "
+                    "AND connector = %s AND locator = %s AND principal = %s AND role = %s LIMIT 1",
+                    (
+                        provisioning.grant_id,
+                        provisioning.connector,
+                        provisioning.locator,
+                        provisioning.principal,
+                        provisioning.role,
+                    ),
+                )
+            ).fetchone()
+        return row[0] if row else None
 
 
 class _ToolWorkspace:

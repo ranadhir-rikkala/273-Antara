@@ -4,11 +4,12 @@ from agent.postgres import (
     PostgresAnswerCache,
     PostgresApprovalStore,
     PostgresAuditLog,
+    PostgresGrantRecords,
     PostgresIncidentUnitOfWork,
     PostgresToolUnitOfWork,
 )
 from api.postgres import PostgresDocumentCatalog
-from common.models import ApprovalRoute, ChunkResult, ToolCall
+from common.models import ApprovalRoute, ChunkResult, Provisioning, ToolCall
 from tests.integration.conftest import vector
 
 pytestmark = pytest.mark.integration
@@ -200,3 +201,31 @@ async def test_an_approval_keeps_its_route_and_policy_can_approve_it(db) -> None
             )
         ).fetchone()
     assert row == ("APPROVED", "policy", "policy", "low", "jira", "Jira", "Pre-approved")
+
+
+async def test_a_provisioned_grant_is_found_and_a_shared_binding_is_noticed(db) -> None:
+    async with db.connection() as conn:
+        ids = [
+            (
+                await (
+                    await conn.execute(
+                        "INSERT INTO access_grants (run_id, requester_id, system, role, expires_at) "
+                        "VALUES (%s, 'alice', 'Finance reports bucket', 'read', now() + interval '1 hour') "
+                        "RETURNING grant_id::text",
+                        (run,),
+                    )
+                ).fetchone()
+            )[0]
+            for run in ("run-31", "run-32")
+        ]
+    records = PostgresGrantRecords(db)
+    first = Provisioning(ids[0], "gcs", "bucket", "persona-alice@demo", "read")
+    second = Provisioning(ids[1], "gcs", "bucket", "persona-alice@demo", "read")
+    assert await records.find(ids[0]) is None
+    await records.provisioned(first, "roles/storage.objectViewer on bucket")
+    await records.provisioned(second, "roles/storage.objectViewer on bucket")
+    assert await records.find(ids[0]) == first
+    assert await records.still_needed_by(first) == ids[1]
+    async with db.connection() as conn:
+        await conn.execute("UPDATE access_grants SET revoked_at = now() WHERE grant_id::text = %s", (ids[1],))
+    assert await records.still_needed_by(first) is None

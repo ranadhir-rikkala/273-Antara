@@ -14,6 +14,7 @@ from agent.ports import (
     AuditLog,
     ChatModel,
     Embedder,
+    GrantRecords,
     IncidentUnitOfWork,
     Notifier,
     People,
@@ -43,6 +44,7 @@ from common.models import (
     IncidentResult,
     Intent,
     ModelTurn,
+    Provisioning,
     RetrieveRequest,
     ToolCall,
     ToolRequest,
@@ -399,7 +401,9 @@ async def provision_access(
     output: dict[str, Any],
     user_id: str,
     resources: Resources,
+    people: People,
     connectors: Mapping[str, AccessConnector],
+    records: GrantRecords,
     audit: AuditLog,
 ) -> dict[str, Any]:
     if "grant_id" not in output:
@@ -408,16 +412,45 @@ async def provision_access(
     connector = connectors.get(resource.connector) if resource else None
     if connector is None:
         return output
-    binding = await connector.grant(output["grant_id"], user_id, output["role"])
+    person = await people.get(user_id)
+    principal = person.cloud_principal if person and person.cloud_principal else user_id
+    provisioning = Provisioning(output["grant_id"], resource.connector, resource.locator, principal, output["role"])
+    binding = await connector.grant(provisioning)
+    await records.provisioned(provisioning, binding)
     detail = {"grant_id": output["grant_id"], "connector": resource.connector, "binding": binding}
-    await audit.record("system", "access.provisioned", detail)
+    await audit.record("system", "access.provisioned", {**detail, "principal": principal})
     return {**output, "connector": resource.connector, "binding": binding}
 
 
-async def deprovision_access(grant_id: str, connectors: Mapping[str, AccessConnector], audit: AuditLog) -> None:
-    for kind, connector in connectors.items():
-        if await connector.revoke(grant_id):
-            await audit.record("system", "access.deprovisioned", {"grant_id": grant_id, "connector": kind})
+async def deprovision_access(
+    grant_id: str, connectors: Mapping[str, AccessConnector], records: GrantRecords, audit: AuditLog
+) -> None:
+    provisioning = await records.find(grant_id)
+    connector = connectors.get(provisioning.connector) if provisioning else None
+    if connector is None:
+        return
+    other = await records.still_needed_by(provisioning)
+    if other:
+        await audit.record("system", "access.kept", {"grant_id": grant_id, "still_needed_by": other})
+        return
+    await connector.revoke(provisioning)
+    await audit.record("system", "access.deprovisioned", {"grant_id": grant_id, "connector": provisioning.connector})
+
+
+async def verify_access(
+    grant_id: str, connectors: Mapping[str, AccessConnector], records: GrantRecords
+) -> dict[str, Any] | None:
+    provisioning = await records.find(grant_id)
+    connector = connectors.get(provisioning.connector) if provisioning else None
+    if connector is None:
+        return None
+    return {
+        "grant_id": grant_id,
+        "connector": provisioning.connector,
+        "principal": provisioning.principal,
+        "role": provisioning.role,
+        "live": await connector.check(provisioning),
+    }
 
 
 async def escalate_approval(approval_id: str, store: ApprovalStore, audit: AuditLog, notifier: Notifier) -> None:

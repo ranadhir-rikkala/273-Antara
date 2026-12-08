@@ -43,6 +43,7 @@ with workflow.unsafe.imports_passed_through():
 
 MAX_STEPS = 6
 GUIDANCE_RETRY = RetryPolicy(maximum_attempts=2)
+VERIFY_RETRY = RetryPolicy(maximum_attempts=2)
 ESCALATE_AFTER = timedelta(minutes=2)
 EXPIRE_AFTER = timedelta(hours=24)
 APPROVED, DENIED, EXPIRED = "approved", "denied", "expired"
@@ -360,3 +361,16 @@ class AccessLeaseWorkflow:
             retry_policy=PATIENT_RETRY,
         )
         return "revoked"
+
+
+@workflow.defn(name=Workflows.VERIFY_ACCESS)
+class VerifyAccessWorkflow:
+    @workflow.run
+    async def run(self, grant_id: str) -> dict[str, Any] | None:
+        return await workflow.execute_activity(
+            Activities.VERIFY_ACCESS,
+            grant_id,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=VERIFY_RETRY,
+        )

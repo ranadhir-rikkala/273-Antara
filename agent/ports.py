@@ -9,6 +9,7 @@ from common.models import (
     ChunkResult,
     DirectoryEntry,
     IncidentResult,
+    Provisioning,
     Resource,
     ToolCall,
     UserContext,
@@ -83,9 +84,19 @@ class Resources(Protocol):
 
 
 class AccessConnector(Protocol):
-    async def grant(self, grant_id: str, user_id: str, role: str) -> str: ...
+    async def grant(self, provisioning: Provisioning) -> str: ...
 
-    async def revoke(self, grant_id: str) -> bool: ...
+    async def revoke(self, provisioning: Provisioning) -> bool: ...
+
+    async def check(self, provisioning: Provisioning) -> bool: ...
+
+
+class GrantRecords(Protocol):
+    async def provisioned(self, provisioning: Provisioning, handle: str) -> None: ...
+
+    async def find(self, grant_id: str) -> Provisioning | None: ...
+
+    async def still_needed_by(self, provisioning: Provisioning) -> str | None: ...
 
 
 class Notifier(Protocol):

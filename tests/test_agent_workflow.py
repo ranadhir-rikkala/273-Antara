@@ -7,7 +7,7 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from agent.triage import classify_by_rules
-from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow
+from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow, VerifyAccessWorkflow
 from common.models import (
     AccessLease,
     AgentRunRequest,
@@ -453,3 +453,19 @@ async def test_a_catalog_request_skips_the_model_but_still_needs_approval() -> N
     assert (result.status, result.intent, executed) == (RunStatus.COMPLETED, "action", ["agent-catalog:0"])
     assert (tool_offers, retrievals) == ([], [])
     assert "after dave approved it" in result.answer
+
+
+@activity.defn(name=Activities.VERIFY_ACCESS)
+async def fake_verify_access(grant_id: str) -> dict | None:
+    return {"grant_id": grant_id, "live": True} if grant_id == "g-1" else None
+
+
+async def test_verifying_access_runs_the_check_on_the_tools_queue() -> None:
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        worker = Worker(env.client, task_queue=TOOLS, workflows=[VerifyAccessWorkflow], activities=[fake_verify_access])
+        async with worker:
+            live = await env.client.execute_workflow(Workflows.VERIFY_ACCESS, "g-1", id="verify-1", task_queue=TOOLS)
+            simulated = await env.client.execute_workflow(
+                Workflows.VERIFY_ACCESS, "g-2", id="verify-2", task_queue=TOOLS
+            )
+    assert (live, simulated) == ({"grant_id": "g-1", "live": True}, None)
