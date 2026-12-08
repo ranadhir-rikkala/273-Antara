@@ -1,0 +1,14 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-google-apis
+  namespace: antara
+spec:
+  # Only the access tools hold the grantor key, and they reach Google's APIs through private.googleapis.com alone.
+  podSelector: {matchLabels: {app: tools}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 199.36.153.8/30}
+      ports:
+        - {protocol: TCP, port: 443}

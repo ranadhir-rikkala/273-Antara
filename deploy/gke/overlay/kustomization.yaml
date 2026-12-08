@@ -5,6 +5,7 @@ resources:
   - storage.yaml
   - disruption.yaml
   - dns.yaml
+  - google-apis.yaml
 images:
   - name: ollama/ollama
     newTag: 0.40.21
@@ -45,6 +46,11 @@ patches:
   - target: {kind: Deployment, name: "api|gateway|tools|ingest-gpu"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 250m, memory: 256Mi}}}
+  - target: {kind: Deployment, name: tools}
+    patch: |-
+      - {op: add, path: /spec/template/spec/hostAliases, value: [{ip: 199.36.153.8, hostnames: [oauth2.googleapis.com, iamcredentials.googleapis.com, storage.googleapis.com, bigquery.googleapis.com, compute.googleapis.com, pubsub.googleapis.com]}]}
+      - {op: add, path: /spec/template/spec/volumes, value: [{name: grantor, secret: {secretName: antara-grantor, optional: true}}]}
+      - {op: add, path: /spec/template/spec/containers/0/volumeMounts, value: [{name: grantor, mountPath: /var/run/secrets/antara-grantor, readOnly: true}]}
   - target: {kind: Deployment, name: reconciler}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 100m, memory: 128Mi}}}
