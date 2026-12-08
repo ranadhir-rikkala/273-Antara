@@ -4,7 +4,6 @@ import {
   SirenIcon, SplitIcon, TimerResetIcon, WorkflowIcon, WrenchIcon, ZapIcon,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { usePeerHealth } from "@/components/deployment-switch";
 import { LoadTestReplay } from "@/components/replay";
 import { api } from "@/lib/api";
 import { LOGOS, type LogoName } from "@/lib/logos";
@@ -135,8 +134,6 @@ export function GkeArchitecturePage() {
   const { config, has } = useSession();
   const operator = has("operators");
   const live = usePolled(operator ? () => api<OpsLive>("/ops/state") : null).data ?? undefined;
-  const peer = config?.peer;
-  const health = usePeerHealth(peer?.url);
   const project = config?.cloud_project || "antara-273-gke";
   const signoz = config?.signoz_url || "/signoz";
   const temporal = config?.temporal_url || "/temporal";
@@ -186,7 +183,7 @@ export function GkeArchitecturePage() {
               <h1 className="font-wordmark mt-1 text-2xl leading-tight font-semibold tracking-tight md:text-[2rem]">Antara on Google Kubernetes Engine</h1>
               <p className="text-muted-foreground mt-2 max-w-2xl text-sm leading-relaxed">
                 A private IT and security helpdesk on a distributed RAG pipeline. Regional control plane, Arm node pools that scale themselves,
-                durable Temporal workflows, and models that never leave the cluster. A complete VM deployment stays warm as standby.
+                durable Temporal workflows, and models that never leave the cluster.
               </p>
             </div>
           </div>
@@ -283,22 +280,6 @@ export function GkeArchitecturePage() {
           </div>
         </div>
 
-        <FlowDown color="var(--waiting)" />
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-4 md:p-5" style={{ background: "color-mix(in oklab, var(--waiting) 7%, var(--card))" }}>
-          <div className="flex items-center gap-3">
-            <Tile tint="#A86F1D"><ServerIcon className="size-4" /></Tile>
-            <div>
-              <div className="text-sm font-semibold">Standby · the same stack on two Compute Engine VMs (k3s)</div>
-              <div className="text-faint text-xs">project antara-273-demo · t2a-standard-4 server + c4a-standard-16 worker · 34 pods · its own data</div>
-            </div>
-          </div>
-          {peer && (
-            <span className="text-muted-foreground flex items-center gap-2 text-xs">
-              <i className={cn("size-2 rounded-full", health === "up" ? "bg-signal" : health === "down" ? "bg-destructive" : "bg-faint")} />
-              {health === "up" ? "standby healthy" : health === "down" ? "standby unreachable" : "checking standby"}
-            </span>
-          )}
-        </div>
       </section>
 
       <section className="mt-12">

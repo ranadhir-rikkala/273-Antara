@@ -14,8 +14,6 @@ patches:
     patch: |-
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gke · regional"}
       - {op: add, path: /data/DEPLOYMENT_NAME, value: "GKE"}
-      - {op: add, path: /data/PEER_NAME, value: "VM"}
-      - {op: add, path: /data/PEER_URL, value: "https://136-65-188-241.sslip.io"}
       - {op: add, path: /data/CLOUD_PROJECT, value: "antara-273-gke"}
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
       - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
