@@ -13,12 +13,14 @@ from common.models import (
     IncidentResult,
     Intent,
     ModelTurn,
+    Resource,
     RetrieveRequest,
     ToolCall,
     ToolRequest,
     UserContext,
 )
 from tests.fakes import (
+    DEMO_RESOURCES,
     FakeAnswerCache,
     FakeApprovalStore,
     FakeAudit,
@@ -684,3 +686,57 @@ async def test_a_vague_access_request_is_answered_with_a_question_for_the_detail
     model = FakeModel(reply="To get access, ask the helpdesk.")
     turn = await services.generate(GenerateRequest("I need access", [VPN_CHUNK], tool_names=["request_access"]), model)
     assert turn.needs_input and "Which system" in turn.answer
+
+
+class FakeConnector:
+    def __init__(self) -> None:
+        self.grants: list[tuple[str, str, str]] = []
+        self.revoked: list[str] = []
+
+    async def grant(self, grant_id: str, user_id: str, role: str) -> str:
+        self.grants.append((grant_id, user_id, role))
+        return f"binding-{grant_id}"
+
+    async def revoke(self, grant_id: str) -> bool:
+        self.revoked.append(grant_id)
+        return grant_id == "g-1"
+
+
+CLUSTER = Resource(
+    "gke-antara", "Kubernetes namespace antara", "kubernetes", "medium", ("k8s",), connector="kubernetes"
+)
+GRANTED = {"grant_id": "g-1", "system": "Kubernetes namespace antara", "role": "write", "status": "GRANTED"}
+
+
+async def test_a_grant_on_a_live_system_is_applied_by_its_connector_and_audited() -> None:
+    connector, audit = FakeConnector(), FakeAudit()
+    resources = FakeResources((*DEMO_RESOURCES, CLUSTER))
+    output = await services.provision_access(GRANTED, "alice", resources, {"kubernetes": connector}, audit)
+    assert (output["connector"], output["binding"], output["grant_id"]) == ("kubernetes", "binding-g-1", "g-1")
+    assert connector.grants == [("g-1", "alice", "write")]
+    assert audit.entries == [
+        ("system", "access.provisioned", {"grant_id": "g-1", "connector": "kubernetes", "binding": "binding-g-1"})
+    ]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"grant_id": "g-2", "system": "Jira", "role": "read"},
+        {"grant_id": "g-3", "system": "the coffee machine", "role": "read"},
+        {"ticket_id": "t-1", "status": "OPEN"},
+    ],
+)
+async def test_simulated_systems_and_other_tools_are_left_alone(output: dict) -> None:
+    connector, audit = FakeConnector(), FakeAudit()
+    resources = FakeResources((*DEMO_RESOURCES, CLUSTER))
+    assert await services.provision_access(output, "alice", resources, {"kubernetes": connector}, audit) == output
+    assert (connector.grants, audit.entries) == ([], [])
+
+
+async def test_ending_access_removes_it_from_every_live_connector() -> None:
+    connector, audit = FakeConnector(), FakeAudit()
+    await services.deprovision_access("g-1", {"kubernetes": connector}, audit)
+    await services.deprovision_access("g-9", {"kubernetes": connector}, audit)
+    assert connector.revoked == ["g-1", "g-9"]
+    assert audit.entries == [("system", "access.deprovisioned", {"grant_id": "g-1", "connector": "kubernetes"})]

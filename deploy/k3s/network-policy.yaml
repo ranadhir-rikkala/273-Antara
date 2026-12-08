@@ -46,8 +46,8 @@ metadata:
   namespace: antara
 spec:
   podSelector:
-    # The API and the two metrics collectors talk to the Kubernetes API; the node collector also reads the kubelet.
-    matchExpressions: [{key: app, operator: In, values: [api, cluster-metrics, log-collector]}]
+    # The API, the access tools and the two metrics collectors talk to the Kubernetes API; the node collector also reads the kubelet.
+    matchExpressions: [{key: app, operator: In, values: [api, tools, cluster-metrics, log-collector]}]
   policyTypes: [Egress]
   egress:
     - to:

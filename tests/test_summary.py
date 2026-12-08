@@ -74,3 +74,11 @@ def test_policy_grants_say_so() -> None:
     assert summarize_tool_result("request_access", {"system": "Jira", "role": "read"}, "policy") == (
         "Your read access to Jira was granted under the pre-approval policy."
     )
+
+
+def test_a_live_kubernetes_grant_names_its_role_binding() -> None:
+    output = {"system": "Kubernetes namespace antara", "role": "write", "binding": "antara-grant-g-1"}
+    assert summarize_tool_result("request_access", output) == (
+        "Your write access to Kubernetes namespace antara was granted. "
+        "Kubernetes role binding antara-grant-g-1 now gives you that access."
+    )

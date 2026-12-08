@@ -53,3 +53,31 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: antara-ops-nodes}
 subjects:
   - {kind: ServiceAccount, name: antara-api, namespace: antara}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: antara-tools
+  namespace: antara
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: antara-access-grantor
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, create, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [view, edit]
+    verbs: [bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: antara-access-grantor
+  namespace: antara
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: antara-access-grantor}
+subjects:
+  - {kind: ServiceAccount, name: antara-tools, namespace: antara}

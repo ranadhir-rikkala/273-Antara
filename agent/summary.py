@@ -24,6 +24,8 @@ def summarize_tool_result(tool: str, output: dict[str, Any], approved_by: str | 
             else ""
         )
         granted = f"Your {output['role']} access to {output['system']} was granted{approver}."
+        if output.get("binding"):
+            granted += f" Kubernetes role binding {output['binding']} now gives you that access."
         if "lease_seconds" not in output:
             return granted
         return f"{granted} It ends automatically in {describe_duration(output['lease_seconds'])}."

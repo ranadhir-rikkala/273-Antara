@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from opentelemetry import trace
 from psycopg_pool import AsyncConnectionPool
 from temporalio import activity
@@ -14,6 +16,7 @@ from agent.postgres import (
 from agent.tools import genai_tool
 from api.directory.postgres import PostgresDirectory
 from common.config import settings
+from common.connectors import KubernetesRbacConnector
 from common.db import pool
 from common.llm import model_session
 from common.models import (
@@ -65,7 +68,12 @@ async def execute_tool(request: ToolRequest) -> ToolResult:
     attributes = genai_tool(request.call.name, request.idempotency_key)
     try:
         with tracer.start_as_current_span(f"execute_tool {request.call.name}", attributes=attributes):
-            return await services.execute_tool(request, tool_unit_of_work(await pool()))
+            db = await pool()
+            result = await services.execute_tool(request, tool_unit_of_work(db))
+            output = await services.provision_access(
+                result.output, request.user.user_id, PostgresResources(db), live_connectors(), PostgresAuditLog(db)
+            )
+            return replace(result, output=output)
     except services.UnknownToolError as error:
         raise ApplicationError(str(error), type=Errors.UNKNOWN_TOOL, non_retryable=True) from error
     except services.PermissionDeniedError as error:
@@ -74,7 +82,15 @@ async def execute_tool(request: ToolRequest) -> ToolResult:
 
 @activity.defn(name=Activities.REVOKE_ACCESS)
 async def revoke_access(grant_id: str) -> bool:
-    return await services.revoke_access(grant_id, tool_unit_of_work(await pool()))
+    db = await pool()
+    revoked = await services.revoke_access(grant_id, tool_unit_of_work(db))
+    await services.deprovision_access(grant_id, live_connectors(), PostgresAuditLog(db))
+    return revoked
+
+
+def live_connectors() -> dict[str, KubernetesRbacConnector]:
+    kubernetes = KubernetesRbacConnector.in_cluster()
+    return {"kubernetes": kubernetes} if kubernetes else {}
 
 
 def tool_unit_of_work(db: AsyncConnectionPool) -> PostgresToolUnitOfWork:

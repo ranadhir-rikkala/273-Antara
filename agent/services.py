@@ -1,12 +1,14 @@
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
 from agent import routing
 from agent.guard import REDACTED, redact_secrets, sanitize_passage, unsafe_answer
 from agent.ports import (
+    AccessConnector,
     AnswerCache,
     ApprovalStore,
     AuditLog,
@@ -391,6 +393,31 @@ async def revoke_access(grant_id: str, unit_of_work: ToolUnitOfWork) -> bool:
         if revoked:
             await workspace.audit.record("system", "access.revoked", {"grant_id": grant_id})
     return revoked
+
+
+async def provision_access(
+    output: dict[str, Any],
+    user_id: str,
+    resources: Resources,
+    connectors: Mapping[str, AccessConnector],
+    audit: AuditLog,
+) -> dict[str, Any]:
+    if "grant_id" not in output:
+        return output
+    resource = routing.match_resource(str(output.get("system", "")), await resources.all())
+    connector = connectors.get(resource.connector) if resource else None
+    if connector is None:
+        return output
+    binding = await connector.grant(output["grant_id"], user_id, output["role"])
+    detail = {"grant_id": output["grant_id"], "connector": resource.connector, "binding": binding}
+    await audit.record("system", "access.provisioned", detail)
+    return {**output, "connector": resource.connector, "binding": binding}
+
+
+async def deprovision_access(grant_id: str, connectors: Mapping[str, AccessConnector], audit: AuditLog) -> None:
+    for kind, connector in connectors.items():
+        if await connector.revoke(grant_id):
+            await audit.record("system", "access.deprovisioned", {"grant_id": grant_id, "connector": kind})
 
 
 async def escalate_approval(approval_id: str, store: ApprovalStore, audit: AuditLog, notifier: Notifier) -> None:
