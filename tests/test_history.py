@@ -159,6 +159,9 @@ def test_approvals_follow_the_route_and_slow_ones_escalate(made: history.History
     slow = [row for row in made.approvals if row["decided_at"] - row["created_at"] > history.SLA]
     assert slow and all(row["escalated"] for row in slow)
     assert "bob" not in {row["requester_id"] for row in made.approvals}
+    unmanaged = [row for row in made.approvals if row["requester_id"] == "maya" and not row["auto_approve"]]
+    assert unmanaged and all(row["approver_group"] == "security-leads" for row in unmanaged)
+    assert {row["decided_by"] for row in unmanaged} <= {"dave", None}
     expired = [row for row in made.approvals if row["status"] == "EXPIRED"]
     assert all(row["decided_at"] - row["created_at"] == history.EXPIRE_AFTER for row in expired)
 

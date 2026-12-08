@@ -610,8 +610,8 @@ class Builder:
         if person.manager in APPROVERS:
             note = f"Routed to {display(person.manager)}, {display(person.user_id)}'s manager."
             return Route(person.manager, "managers", person.manager, False, note)
-        note = f"{display(person.user_id)} has no manager who can approve, so any manager may decide."
-        return Route(None, "managers", "ravi" if person.user_id == "carol" else "carol", False, note)
+        note = f"{display(person.user_id)} has no manager who can approve, so a security lead decides."
+        return Route(None, "security-leads", "dave", False, note)
 
     def access_request(self, person: Person, at: datetime) -> None:
         resource_id = pick(self.rng, WANTS[person.department])
