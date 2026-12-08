@@ -57,13 +57,14 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Form", "fastapi.Header", "fastapi.File"]
 
 [tool.coverage.run]
-source = ["agent", "api", "ingest", "reconciler", "gateway", "common"]
+source = ["agent", "api", "ingest", "reconciler", "gateway", "common", "scripts"]
 
 [tool.coverage.report]
 include = [
     "*/services.py",
     "api/ops/services.py",
     "api/insights/impact.py",
+    "scripts/history.py",
     "agent/tools.py",
     "agent/triage.py",
     "agent/summary.py",
