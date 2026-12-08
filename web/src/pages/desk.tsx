@@ -44,39 +44,43 @@ export function DeskPage() {
 
   return (
     <Page className="max-w-6xl">
-      <PageHeader title="Service desk">
+      <PageHeader eyebrow="Teams" title="Service desk">
         <Filter value={show} onChange={setShow} options={[["open", "Open"], ["mine", "Mine"], ["all", "All"]]} />
       </PageHeader>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
-        <div className="space-y-1.5">
+        <div className="grid content-start gap-2">
           <ErrorText>{error}</ErrorText>
           {tickets && !tickets.length && <p className="text-muted-foreground rounded-2xl border border-dashed px-5 py-10 text-center text-sm">No tickets here.</p>}
-          {(tickets || []).map((ticket) => (
-            <button
-              key={ticket.ticket_id}
-              type="button"
-              aria-current={ticket.ticket_id === selected}
-              onClick={() => setSelected(ticket.ticket_id)}
-              className={cn(
-                "desk-row hover:bg-accent/60 grid w-full gap-1.5 rounded-2xl border border-transparent px-4 py-3 text-start transition-colors",
-                ticket.ticket_id === selected && "bg-card border-border",
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span className="font-medium leading-snug">{ticket.title}</span>
-                <StatusBadge tone={DESK_TONE[ticket.status] || ""}>{DESK_STATUS[ticket.status] || ticket.status}</StatusBadge>
-              </div>
-              <div className="text-faint flex flex-wrap gap-x-3 text-xs">
-                <span>{ticket.reference}</span>
-                <span>{ticket.requester_id}</span>
-                <span>{ticket.priority} priority</span>
-                {ticket.assignee_id && <span>with {ticket.assignee_id}</span>}
-                <Due ticket={ticket} />
-              </div>
-            </button>
-          ))}
+          {!!tickets?.length && (
+            <div className="bg-card divide-y overflow-hidden rounded-2xl border">
+              {tickets.map((ticket) => (
+                <button
+                  key={ticket.ticket_id}
+                  type="button"
+                  aria-current={ticket.ticket_id === selected}
+                  onClick={() => setSelected(ticket.ticket_id)}
+                  className={cn(
+                    "desk-row hover:bg-accent/50 relative grid w-full gap-1.5 px-4 py-3.5 text-start transition-colors",
+                    ticket.ticket_id === selected && "bg-accent/70 before:bg-primary before:absolute before:inset-y-2 before:start-0 before:w-[3px] before:rounded-full",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="font-medium leading-snug">{ticket.title}</span>
+                    <StatusBadge tone={DESK_TONE[ticket.status] || ""}>{DESK_STATUS[ticket.status] || ticket.status}</StatusBadge>
+                  </div>
+                  <div className="text-faint flex flex-wrap gap-x-3 text-xs">
+                    <span>{ticket.reference}</span>
+                    <span>{ticket.requester_id}</span>
+                    <span>{ticket.priority} priority</span>
+                    {ticket.assignee_id && <span>with {ticket.assignee_id}</span>}
+                    <Due ticket={ticket} />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <section id="desk-detail" className="bg-card/40 flex min-h-[28rem] flex-col rounded-2xl border lg:sticky lg:top-4 lg:max-h-[calc(100svh-7rem)]">
+        <section id="desk-detail" className="bg-card flex min-h-[28rem] flex-col rounded-2xl border lg:sticky lg:top-4 lg:max-h-[calc(100svh-7rem)]">
           {selected ? (
             <TicketDetail ticketId={selected} />
           ) : (
