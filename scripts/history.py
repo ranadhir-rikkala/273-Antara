@@ -34,7 +34,8 @@ HOURS = tuple(range(7, 23))
 HOUR_WEIGHTS = (1, 4, 8, 10, 9, 5, 7, 9, 8, 6, 3, 1.5, 1, 0.5, 0.4, 0.2)
 WEEKDAY = (1.0, 1.0, 1.0, 1.0, 0.92, 0.1, 0.06)
 ANSWERED, REFUSED, BLOCKED = "answered-from-sources", "refused-ungrounded", "unsafe-answer-blocked"
-HANDOFF = {ANSWERED: 0.05, REFUSED: 0.72, BLOCKED: 0.5}
+HANDOFF = {ANSWERED: 1.0, REFUSED: 0.72, BLOCKED: 0.5}
+SOLVED = (0.36, 0.71)
 REPLIES = {
     ANSWERED: "It pointed me to the right guide, but I still need a hand.",
     REFUSED: "I couldn't find this in the documents you're allowed to read.",
@@ -65,17 +66,18 @@ class Person:
 
 PEOPLE = (
     Person("erin", "Engineering", "carol", False, 0.0, 1.6, 0.45),
-    Person("sam", "Security", "dave", False, 0.01, 0.9, 0.12),
+    Person("sam", "Security", "tom", False, 0.01, 0.9, 0.0),
     Person("alice", "Engineering", "carol", False, 0.03, 1.5, 0.5),
     Person("carol", "Engineering", "ravi", True, 0.09, 1.0, 0.2),
-    Person("dave", "Security", "maya", False, 0.22, 0.9, 0.18),
+    Person("dave", "Security", "maya", True, 0.22, 0.9, 0.18),
     Person("leo", "Engineering", "carol", False, 0.29, 1.3, 0.45),
-    Person("bob", "Engineering", "carol", False, 0.34, 1.2, 0.0),
+    Person("bob", "Engineering", "jun", False, 0.34, 1.2, 0.0),
     Person("ravi", "Engineering", "maya", True, 0.39, 0.8, 0.12),
-    Person("frank", "Finance", "fiona", False, 0.44, 1.1, 0.38),
+    Person("frank", "Finance", "grace", False, 0.44, 1.1, 0.38),
+    Person("grace", "Finance", "fiona", True, 0.48, 0.7, 0.14),
     Person("fiona", "Finance", "maya", True, 0.52, 0.8, 0.18),
     Person("maya", "Executive", None, True, 0.64, 0.6, 0.1),
-    Person("nina", "Finance", "fiona", False, 0.79, 1.4, 0.4, joins=0.77),
+    Person("owen", "Finance", "grace", False, 0.79, 1.4, 0.4, joins=0.77),
 )
 APPROVERS = frozenset(person.user_id for person in PEOPLE if person.approves)
 RESOURCES = {
@@ -411,6 +413,7 @@ class Builder:
         self.start = datetime(local.year, local.month, local.day, tzinfo=UTC) - OFFSET - DAY * (days - 1)
         self.history = History()
         self.serial = 0
+        self.carry = 0.0
         self.cached: Counter[str] = Counter()
         self.first_asked: dict[str, datetime] = {}
         self.permanent: list[Row] = []
@@ -499,11 +502,16 @@ class Builder:
         text = self.rng.choice(QUESTIONS[topic])
         run_id = self.key("run")
         progress = smooth(self.share(at))
+        self.carry += blend(*SOLVED, progress)
         roll = self.rng.random()
-        outcome = BLOCKED if roll < 0.015 else ANSWERED if roll < 0.015 + blend(0.385, 0.765, progress) else REFUSED
-        cached = outcome == ANSWERED and self.rng.random() < blend(0.04, 0.3, progress)
+        if self.carry >= 1:
+            self.carry -= 1
+            outcome, handed = ANSWERED, False
+        else:
+            outcome = BLOCKED if roll < 0.04 else ANSWERED if roll < 0.2 else REFUSED
+            handed = self.rng.random() < HANDOFF[outcome]
+        cached = not handed and outcome == ANSWERED and self.rng.random() < blend(0.04, 0.3, progress)
         done = at + SECOND * (self.rng.uniform(0.3, 1.2) if cached else self.rng.uniform(2.5, 14))
-        handed = self.rng.random() < HANDOFF[outcome]
         if done >= self.end - CUTOFF:
             return
         if cached:
