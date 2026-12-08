@@ -9,6 +9,7 @@ class Workflows:
     INCIDENT_REPORT = "IncidentReportWorkflow"
     ACCESS_LEASE = "AccessLeaseWorkflow"
     VERIFY_ACCESS = "VerifyAccessWorkflow"
+    REVOKE_ACCESS = "RevokeAccessWorkflow"
 
 
 class Activities:

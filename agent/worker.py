@@ -23,6 +23,7 @@ from agent.workflows import (
     AccessLeaseWorkflow,
     AgentRunWorkflow,
     IncidentReportWorkflow,
+    RevokeAccessWorkflow,
     VerifyAccessWorkflow,
 )
 from common.config import settings
@@ -37,7 +38,7 @@ async def main() -> None:
         worker = Worker(
             client,
             task_queue=TOOLS,
-            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow, VerifyAccessWorkflow],
+            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow, VerifyAccessWorkflow, RevokeAccessWorkflow],
             activities=[
                 revoke_access,
                 execute_tool,

@@ -11,6 +11,7 @@ from agent.workflows import (
     AccessLeaseWorkflow,
     AgentRunWorkflow,
     IncidentReportWorkflow,
+    RevokeAccessWorkflow,
     VerifyAccessWorkflow,
 )
 from common.models import (
@@ -481,6 +482,17 @@ async def test_verifying_access_runs_the_check_on_the_tools_queue() -> None:
                 Workflows.VERIFY_ACCESS, "g-2", id="verify-2", task_queue=TOOLS
             )
     assert (live, simulated) == ({"grant_id": "g-1", "live": True}, None)
+
+
+async def test_removing_access_now_runs_the_same_revoke_on_the_tools_queue() -> None:
+    revocations.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        worker = Worker(env.client, task_queue=TOOLS, workflows=[RevokeAccessWorkflow], activities=[fake_revoke_access])
+        async with worker:
+            revoked = await env.client.execute_workflow(
+                Workflows.REVOKE_ACCESS, "g-9", id="revoke-g-9", task_queue=TOOLS
+            )
+    assert (revoked, revocations) == (True, ["g-9"])
 
 
 async def test_someone_outside_a_resources_audience_is_told_who_it_is_for_and_no_approval_opens() -> None:

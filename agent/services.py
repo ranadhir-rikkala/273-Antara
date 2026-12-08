@@ -445,8 +445,9 @@ async def deprovision_access(
     if other:
         await audit.record("system", "access.kept", {"grant_id": grant_id, "still_needed_by": other})
         return
-    await connector.revoke(provisioning)
-    await audit.record("system", "access.deprovisioned", {"grant_id": grant_id, "connector": provisioning.connector})
+    if await connector.revoke(provisioning):
+        detail = {"grant_id": grant_id, "connector": provisioning.connector}
+        await audit.record("system", "access.deprovisioned", detail)
 
 
 async def verify_access(

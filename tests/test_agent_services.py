@@ -724,6 +724,8 @@ class FakeConnector:
         return f"binding-{provisioning.grant_id}"
 
     async def revoke(self, provisioning: Provisioning) -> bool:
+        if provisioning in self.revoked:
+            return False
         self.revoked.append(provisioning)
         return True
 
@@ -794,6 +796,15 @@ async def test_ending_access_removes_exactly_what_was_granted() -> None:
     await services.deprovision_access("g-unknown", {"gcs": connector}, records, audit)
     assert connector.revoked == [ALICE_GRANT]
     assert audit.entries[-1] == ("system", "access.deprovisioned", {"grant_id": "g-1", "connector": "gcs"})
+
+
+async def test_ending_access_twice_removes_and_audits_it_once() -> None:
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    await provision(GRANTED, connector, records, audit)
+    records.end("g-1")
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    assert [entry[1] for entry in audit.entries].count("access.deprovisioned") == 1
 
 
 async def test_a_binding_another_live_grant_still_needs_is_kept() -> None:

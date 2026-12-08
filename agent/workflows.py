@@ -392,3 +392,17 @@ class VerifyAccessWorkflow:
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=VERIFY_RETRY,
         )
+
+
+@workflow.defn(name=Workflows.REVOKE_ACCESS)
+class RevokeAccessWorkflow:
+    @workflow.run
+    async def run(self, grant_id: str) -> bool:
+        return await workflow.execute_activity(
+            Activities.REVOKE_ACCESS,
+            grant_id,
+            result_type=bool,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=PATIENT_RETRY,
+        )
