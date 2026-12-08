@@ -286,3 +286,111 @@ async def test_activity_reads_hourly_volume_actions_actors_and_operator_events(d
     assert [(row["kind"], row["actor"]) for row in events] == [("ops.reconcile", "erin"), ("chaos.kill-worker", "erin")]
     assert events[1]["detail"] == {"target": "agent"} and events[0]["at"].tzinfo is not None
     assert len(await insights.ops_events(since(), 1)) == 1
+
+
+async def test_impact_reads_each_question_once_with_whether_it_became_a_ticket(db) -> None:
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "10 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "9 minutes")
+    await audit(db, "agent", "harness.secrets-redacted", {"run_id": "r1"}, "9 minutes")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r2"}, "8 minutes")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r3"}, "3 days")
+    await audit(db, "alice", "agent.retrieve", {"query": "vpn drops", "chunk_ids": []}, "11 minutes")
+    await audit(db, "bob", "agent.retrieve", {"query": "old", "chunk_ids": []}, "2 days")
+    await run(
+        db,
+        "INSERT INTO tickets (title, description, requester_id, handoff_run_id) VALUES "
+        "('Help with: vpn drops', 'asked', 'alice', 'r2')",
+    )
+    insights = PostgresInsights(db)
+    runs = sorted(await insights.question_runs(since()), key=lambda row: row["run_id"])
+    assert [(row["run_id"], row["event"], row["handed_off"]) for row in runs] == [
+        ("r1", "answered-from-sources", False),
+        ("r2", "refused-ungrounded", True),
+    ]
+    assert datetime.now(UTC) - runs[0]["at"] > timedelta(minutes=9, seconds=30)
+    asks = await insights.asks(since())
+    assert [(row["actor_id"], row["query"]) for row in asks] == [("alice", "vpn drops")]
+    assert asks[0]["at"].tzinfo is not None
+
+
+async def test_impact_reads_ticket_lifecycles_opened_or_resolved_in_the_window(db) -> None:
+    await run(
+        db,
+        "INSERT INTO tickets (title, description, status, requester_id, handoff_run_id, created_at, updated_at) VALUES "
+        "('Help with: MFA', 'd', 'RESOLVED', 'alice', 'run-1', now() - interval '50 minutes', "
+        "now() - interval '20 minutes'), "
+        "('Dock', 'd', 'IN_PROGRESS', 'bob', NULL, now() - interval '30 minutes', now() - interval '10 minutes'), "
+        "('Badge', 'd', 'RESOLVED', 'leo', NULL, now() - interval '3 days', now() - interval '5 minutes'), "
+        "('Chair', 'd', 'RESOLVED', 'leo', NULL, now() - interval '3 days', now() - interval '2 days')",
+    )
+    rows = sorted(await PostgresInsights(db).ticket_lifecycles(since()), key=lambda row: row["title"])
+    assert [(row["title"], row["requester_id"], row["handoff"], row["resolved_at"] is None) for row in rows] == [
+        ("Badge", "leo", False, False),
+        ("Dock", "bob", False, True),
+        ("Help with: MFA", "alice", True, False),
+    ]
+    assert rows[2]["resolved_at"] - rows[2]["created_at"] == timedelta(minutes=30)
+
+
+async def test_impact_joins_each_access_request_to_the_grant_it_produced(db) -> None:
+    await run(
+        db,
+        "INSERT INTO approvals (requester_id, system, role, status, decided_by, run_id, risk, approver_group, "
+        "auto_approve, created_at, decided_at) VALUES "
+        "('alice', 'Jira', 'read', 'GRANTED', 'policy', 'run-a', 'low', 'policy', true, "
+        "now() - interval '30 minutes', now() - interval '30 minutes' + interval '2 seconds'), "
+        "('alice', 'Production database', 'write', 'DENIED', 'carol', 'run-b', 'medium', 'managers', false, "
+        "now() - interval '20 minutes', now() - interval '10 minutes'), "
+        "('bob', 'VPN', 'read', 'GRANTED', 'carol', 'run-c', NULL, NULL, false, "
+        "now() - interval '3 days', now() - interval '3 days')",
+    )
+    await run(
+        db,
+        "INSERT INTO access_grants (run_id, requester_id, system, role, granted_at, expires_at, revoked_at) VALUES "
+        "('run-a', 'alice', 'Jira', 'read', now() - interval '30 minutes' + interval '5 seconds', "
+        "now() - interval '5 minutes', now() - interval '4 minutes'), "
+        "('run-a', 'mallory', 'Jira', 'admin', now() - interval '1 minute', NULL, NULL)",
+    )
+    rows = sorted(await PostgresInsights(db).access_requests(since()), key=lambda row: row["created_at"])
+    assert [(row["system"], row["risk"], row["approver_group"], row["status"], row["decided_by"]) for row in rows] == [
+        ("Jira", "low", "policy", "GRANTED", "policy"),
+        ("Production database", "medium", "managers", "DENIED", "carol"),
+    ]
+    jira, denied = rows
+    assert (jira["granted_at"] - jira["created_at"]).total_seconds() == pytest.approx(5, abs=1)
+    assert jira["expires_at"] < jira["revoked_at"] and jira["role"] == "read" and jira["requester_id"] == "alice"
+    assert denied["granted_at"] is None and denied["decided_at"] - denied["created_at"] == timedelta(minutes=10)
+
+
+async def test_impact_counts_people_and_the_synthetic_share_of_the_window(db) -> None:
+    async with db.connection() as conn:
+        (people,) = await (await conn.execute("SELECT count(*) FROM directory_users WHERE active")).fetchone()
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "seed-1", "synthetic": True}, "5 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "real-1"}, "4 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "seed-0", "synthetic": True}, "3 days")
+    await run(
+        db,
+        "INSERT INTO tickets (ticket_id, title, description, requester_id) VALUES "
+        "('5eed5eed-0000-4000-8000-000000000001', 'Synthetic', 'd', 'alice'), "
+        "('00000000-0000-4000-8000-000000000002', 'Real', 'd', 'alice')",
+    )
+    await run(
+        db,
+        "INSERT INTO approvals (approval_id, requester_id, system, role, status) VALUES "
+        "('5eed5eed-0000-4000-8000-000000000003', 'alice', 'Jira', 'read', 'DENIED')",
+    )
+    await run(
+        db,
+        "INSERT INTO access_grants (grant_id, run_id, requester_id, system, role) VALUES "
+        "('5eed5eed-0000-4000-8000-000000000004', 'seed-run', 'alice', 'Jira', 'read'), "
+        "('00000000-0000-4000-8000-000000000005', 'real-run', 'alice', 'Jira', 'read')",
+    )
+    await run(
+        db,
+        "INSERT INTO incidents (incident_id, title, embedding) VALUES "
+        "('5eed5eed-0000-4000-8000-000000000006', 'VPN down', %s::vector)",
+        str(vector(1)),
+    )
+    insights = PostgresInsights(db)
+    assert await insights.headcount() == people
+    assert await insights.synthetic_rows(since()) == {"synthetic": 5, "total": 8}

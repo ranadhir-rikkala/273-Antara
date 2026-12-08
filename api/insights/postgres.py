@@ -1,10 +1,16 @@
 from datetime import datetime, timedelta
 from typing import Any
 
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+
+from api.insights.services import OUTCOMES
+from common.names import Synthetic
 
 BUCKET = "date_bin(%s::interval, created_at, timestamptz '2000-01-01 00:00:00+00')"
 MATCH_WINDOW = "3 minutes"
+OUTCOME_ACTIONS = [f"harness.{event}" for event in OUTCOMES]
+MARKED = "count(*) FILTER (WHERE starts_with({key}::text, %(prefix)s)), count(*) FROM {table} WHERE {at} >= %(since)s"
 
 
 def _named(keys: tuple[str, ...], rows: list[tuple]) -> list[dict[str, Any]]:
@@ -15,14 +21,14 @@ class PostgresInsights:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
 
-    async def _rows(self, sql: str, params: tuple = ()) -> list[tuple]:
+    async def _rows(self, sql: str, params: tuple | dict = ()) -> list[tuple]:
         async with self._pool.connection() as conn:
             return await (await conn.execute(sql, params)).fetchall()
 
     async def _counts(self, sql: str, params: tuple = ()) -> dict[str, int]:
         return {key: count for key, count in await self._rows(sql, params)}
 
-    async def _one(self, sql: str, params: tuple = ()) -> tuple:
+    async def _one(self, sql: str, params: tuple | dict = ()) -> tuple:
         return (await self._rows(sql, params))[0]
 
     async def outcomes(self, since: datetime, step: timedelta) -> list[dict[str, Any]]:
@@ -213,6 +219,78 @@ class PostgresInsights:
         return await self._counts(
             "SELECT actor_id, count(*) FROM audit_log WHERE created_at >= %s GROUP BY 1", (since,)
         )
+
+    async def question_runs(self, since: datetime) -> list[dict[str, Any]]:
+        rows = await self._rows(
+            "SELECT r.run_id, r.at, r.event, EXISTS (SELECT 1 FROM tickets t WHERE t.handoff_run_id = r.run_id) "
+            "FROM (SELECT DISTINCT ON (coalesce(detail->>'run_id', audit_id::text)) "
+            "coalesce(detail->>'run_id', audit_id::text) AS run_id, created_at AS at, substr(action, 9) AS event "
+            "FROM audit_log WHERE action = ANY(%s) AND created_at >= %s "
+            "ORDER BY coalesce(detail->>'run_id', audit_id::text), created_at) r",
+            (OUTCOME_ACTIONS, since),
+        )
+        return _named(("run_id", "at", "event", "handed_off"), rows)
+
+    async def asks(self, since: datetime) -> list[dict[str, Any]]:
+        rows = await self._rows(
+            "SELECT actor_id, created_at, detail->>'query' FROM audit_log "
+            "WHERE action = 'agent.retrieve' AND created_at >= %s",
+            (since,),
+        )
+        return _named(("actor_id", "at", "query"), rows)
+
+    async def ticket_lifecycles(self, since: datetime) -> list[dict[str, Any]]:
+        rows = await self._rows(
+            "SELECT requester_id, title, created_at, CASE WHEN status = 'RESOLVED' THEN updated_at END, "
+            "handoff_run_id IS NOT NULL FROM tickets "
+            "WHERE created_at >= %s OR (status = 'RESOLVED' AND updated_at >= %s)",
+            (since, since),
+        )
+        return _named(("requester_id", "title", "created_at", "resolved_at", "handoff"), rows)
+
+    async def access_requests(self, since: datetime) -> list[dict[str, Any]]:
+        rows = await self._rows(
+            "SELECT a.requester_id, a.system, a.role, a.risk, a.approver_group, a.status, a.decided_by, a.escalated, "
+            "a.created_at, a.decided_at, g.granted_at, g.expires_at, g.revoked_at FROM approvals a "
+            "LEFT JOIN LATERAL (SELECT granted_at, expires_at, revoked_at FROM access_grants "
+            "WHERE run_id = a.run_id AND requester_id = a.requester_id ORDER BY granted_at LIMIT 1) g ON true "
+            "WHERE a.created_at >= %s",
+            (since,),
+        )
+        keys = (
+            "requester_id",
+            "system",
+            "role",
+            "risk",
+            "approver_group",
+            "status",
+            "decided_by",
+            "escalated",
+            "created_at",
+            "decided_at",
+            "granted_at",
+            "expires_at",
+            "revoked_at",
+        )
+        return _named(keys, rows)
+
+    async def headcount(self) -> int:
+        (count,) = await self._one("SELECT count(*) FROM directory_users WHERE active")
+        return count
+
+    async def synthetic_rows(self, since: datetime) -> dict[str, int]:
+        parts = [
+            "SELECT count(*) FILTER (WHERE detail @> %(flag)s), count(*) FROM audit_log WHERE created_at >= %(since)s",
+            "SELECT " + MARKED.format(key="ticket_id", table="tickets", at="created_at"),
+            "SELECT " + MARKED.format(key="approval_id", table="approvals", at="created_at"),
+            "SELECT " + MARKED.format(key="grant_id", table="access_grants", at="granted_at"),
+            "SELECT " + MARKED.format(key="incident_id", table="incidents", at="created_at"),
+        ]
+        marked, total = await self._one(
+            f"SELECT coalesce(sum(m), 0)::int, coalesce(sum(t), 0)::int FROM ({' UNION ALL '.join(parts)}) c (m, t)",
+            {"flag": Jsonb({Synthetic.FLAG: True}), "prefix": Synthetic.UUID_PREFIX, "since": since},
+        )
+        return {"synthetic": marked, "total": total}
 
     async def ops_events(self, since: datetime, limit: int) -> list[dict[str, Any]]:
         rows = await self._rows(

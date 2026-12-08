@@ -1,6 +1,12 @@
 POLICY_APPROVER = "policy"
 
 
+class Synthetic:
+    UUID_PREFIX = "5eed5eed"
+    KEY_PREFIX = "seed-"
+    FLAG = "synthetic"
+
+
 class Workflows:
     INGEST = "IngestWorkflow"
     AGENT_RUN = "AgentRunWorkflow"
