@@ -63,6 +63,7 @@ source = ["agent", "api", "ingest", "reconciler", "gateway", "common"]
 include = [
     "*/services.py",
     "api/ops/services.py",
+    "api/insights/impact.py",
     "agent/tools.py",
     "agent/triage.py",
     "agent/summary.py",
