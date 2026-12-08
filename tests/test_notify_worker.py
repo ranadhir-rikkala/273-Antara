@@ -70,4 +70,5 @@ def test_only_configured_channels_are_built_and_the_preview_is_always_there() ->
     )
     assert set(everything.channels()) == {"preview", "slack", "teams", "email", "webhook"}
     assert everything.env()["SMTP_PORT"] == "587"
-    assert everything.described()["slack"]["rooms"] == ["security", "ops", "people"]
+    assert everything.described()["slack"]["rooms"] == ["ops"]
+    assert ChannelSettings(slack_channel_people="C0PEOPLE").env().get("SLACK_CHANNEL_PEOPLE") is None

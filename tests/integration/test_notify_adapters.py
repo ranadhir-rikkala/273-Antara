@@ -15,7 +15,7 @@ from notify.postgres import PostgresDeliveryQueue, PostgresOutbox, PostgresOutbo
 pytestmark = pytest.mark.integration
 
 BASE = "https://antara.example"
-SLACK_ROOMS = ChannelStatus(slack_rooms=frozenset({"security", "ops", "people"}))
+SLACK_ROOMS = ChannelStatus(slack_rooms=frozenset({"security", "ops"}))
 PEOPLE = (("t-lead1", ["t-leads"]), ("t-lead2", ["t-leads"]), ("t-ann", ["t-staff"]))
 
 

@@ -25,8 +25,8 @@ EVERYTHING = ChannelStatus(
     teams_dm=True,
     email=True,
     webhook=True,
-    slack_rooms=frozenset({"security", "ops", "people"}),
-    teams_rooms=frozenset({"security", "ops", "people"}),
+    slack_rooms=frozenset({"security", "ops"}),
+    teams_rooms=frozenset({"security", "ops"}),
 )
 
 
@@ -48,6 +48,7 @@ def channels(routes: list[Route]) -> list[tuple[str, str]]:
         ("approval", "Your read access to Jira was approved", "#requests", "access_update"),
         ("role", "carol asks to add operators to Alice", "#people", "role_change"),
         ("incident", "VPN is down", "#operations", "incident"),
+        ("access", "Your write access to Payroll database was removed", "#catalog", "access_update"),
         ("access_update", "Anything", "", "access_update"),
     ],
 )
@@ -113,15 +114,41 @@ def test_with_nothing_connected_an_approval_is_previewed_as_a_direct_message_and
     assert [route.intent for route in routes] == ["dm", "email"]
 
 
-def test_with_everything_connected_an_approval_reaches_slack_teams_email_and_the_webhook() -> None:
+def test_with_everything_connected_an_approval_reaches_only_the_approver() -> None:
     routes = routing.route(notice(), routing.APPROVAL_WAITING, DAVE, {}, EVERYTHING)
     assert channels(routes) == [
         ("slack", "dave@northwind.example"),
         ("teams", "dave@northwind.example"),
         ("email", "dave@northwind.example"),
+    ]
+
+
+def test_an_incident_reaches_the_ops_room_and_the_signed_webhook_once() -> None:
+    routes = routing.route(notice("incident", "VPN is down", "#operations"), routing.INCIDENT, DAVE, {}, EVERYTHING)
+    assert channels(routes) == [
+        ("slack", "dave@northwind.example"),
+        ("teams", "dave@northwind.example"),
+        ("slack", "#ops"),
+        ("teams", "#ops"),
         ("webhook", "events"),
     ]
-    assert routes[-1].dedupe_key.startswith("b:")
+    assert [route.dedupe_key[:2] for route in routes] == ["n:", "n:", "b:", "b:", "b:"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "title", "link"),
+    [
+        ("access", "Your write access to Payroll database was removed", "#catalog"),
+        ("approval", "Your read access to Jira was approved", "#requests"),
+        ("role", "Alice: add operators was approved", "#people"),
+        ("role", "carol asks to add operators to Alice", "#people"),
+    ],
+)
+def test_access_and_role_details_reach_only_the_person_they_name(kind: str, title: str, link: str) -> None:
+    held = notice(kind, title, link)
+    routes = routing.route(held, routing.classify(held), DAVE, {}, EVERYTHING)
+    assert channels(routes) == [("slack", "dave@northwind.example"), ("teams", "dave@northwind.example")]
+    assert {route.intent for route in routes} == {"dm"}
 
 
 def test_a_security_escalation_reaches_the_security_room_and_cannot_be_switched_off() -> None:
@@ -164,9 +191,13 @@ def test_a_room_only_slack_reaches_goes_to_slack_alone() -> None:
 def test_people_who_left_or_have_no_address_get_nothing_personal() -> None:
     gone = Person("dave", "Dave", "dave@northwind.example", active=False)
     unknown = Person("zed", "Zed")
+    outage = notice("incident", "VPN is down", "#operations")
     for person in (gone, unknown, None):
-        assert routing.route(notice(), routing.APPROVAL_WAITING, person, {}, EVERYTHING) == [
-            Route("webhook", "events", routing.broadcast_key(notice()), "webhook", "event")
+        assert routing.route(notice(), routing.APPROVAL_WAITING, person, {}, EVERYTHING) == []
+        assert channels(routing.route(outage, routing.INCIDENT, person, {}, EVERYTHING)) == [
+            ("slack", "#ops"),
+            ("teams", "#ops"),
+            ("webhook", "events"),
         ]
 
 

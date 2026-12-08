@@ -34,14 +34,13 @@ NAMES = {
     WEBHOOK: "Signed webhook",
     PREVIEW: "Preview sink",
 }
-ROOM_NAMES = {"security": "Security leads", "ops": "Operations", "people": "People operations"}
+ROOM_NAMES = {"security": "Security leads", "ops": "Operations"}
 CHANNEL_LABELS = {CHAT: "Slack or Teams", EMAIL: "Email"}
 EXAMPLES = {
     "SLACK_WEBHOOK_URL": "'https://hooks.slack.com/services/T0000/B0000/XXXXXXXX'",
     "SLACK_BOT_TOKEN": "'xoxb-0000-0000-XXXXXXXX'",
     "SLACK_CHANNEL_SECURITY": "'C0SECURITY1'",
     "SLACK_CHANNEL_OPS": "'C0ITOPS0001'",
-    "SLACK_CHANNEL_PEOPLE": "'C0PEOPLE001'",
     "TEAMS_WEBHOOK_URL": "'https://.../workflows/<channel-id>/triggers/manual/paths/invoke?...'",
     "TEAMS_WEBHOOK_URL_SECURITY": "'https://.../workflows/<security-id>/triggers/manual/paths/invoke?...'",
     "TEAMS_DM_WEBHOOK_URL": "'https://.../workflows/<direct-id>/triggers/manual/paths/invoke?...'",
@@ -59,27 +58,14 @@ KEYS = {
         "SLACK_BOT_TOKEN",
         "SLACK_CHANNEL_SECURITY",
         "SLACK_CHANNEL_OPS",
-        "SLACK_CHANNEL_PEOPLE",
     ),
-    TEAMS: (
-        "TEAMS_WEBHOOK_URL",
-        "TEAMS_WEBHOOK_URL_SECURITY",
-        "TEAMS_WEBHOOK_URL_OPS",
-        "TEAMS_WEBHOOK_URL_PEOPLE",
-        "TEAMS_DM_WEBHOOK_URL",
-    ),
+    TEAMS: ("TEAMS_WEBHOOK_URL", "TEAMS_WEBHOOK_URL_SECURITY", "TEAMS_WEBHOOK_URL_OPS", "TEAMS_DM_WEBHOOK_URL"),
     EMAIL: ("SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM"),
     WEBHOOK: ("WEBHOOK_URL", "WEBHOOK_SECRET"),
     PREVIEW: (),
 }
 COMMAND_KEYS = {
-    SLACK: (
-        "SLACK_BOT_TOKEN",
-        "SLACK_WEBHOOK_URL",
-        "SLACK_CHANNEL_SECURITY",
-        "SLACK_CHANNEL_OPS",
-        "SLACK_CHANNEL_PEOPLE",
-    ),
+    SLACK: ("SLACK_BOT_TOKEN", "SLACK_WEBHOOK_URL", "SLACK_CHANNEL_SECURITY", "SLACK_CHANNEL_OPS"),
     TEAMS: ("TEAMS_WEBHOOK_URL", "TEAMS_WEBHOOK_URL_SECURITY", "TEAMS_DM_WEBHOOK_URL"),
     EMAIL: KEYS[EMAIL],
     WEBHOOK: KEYS[WEBHOOK],
@@ -99,9 +85,10 @@ STEPS: dict[str, tuple[tuple[str, str], ...]] = {
             "workspace.",
         ),
         (
-            "Rooms only: add an incoming webhook",
-            "Under Features, open Incoming Webhooks, switch it on and choose Add New Webhook to Workspace. Pick the "
-            "channel, for example #it-ops, and copy the URL into SLACK_WEBHOOK_URL. Every room posts there.",
+            "Incidents only: add an incoming webhook",
+            "Under Features, open Incoming Webhooks, switch it on and choose Add New Webhook to Workspace. Pick "
+            "#it-ops and copy the URL into SLACK_WEBHOOK_URL. Incidents post there; escalations never do, because "
+            "they name other people's access.",
         ),
         (
             "Direct messages: add a bot token",
@@ -111,16 +98,18 @@ STEPS: dict[str, tuple[tuple[str, str], ...]] = {
         ),
         (
             "Give each room its own channel",
-            "With the bot token, invite the app (/invite @Antara) to #security, #it-ops and #people-ops, then copy "
-            "each channel ID from its details into SLACK_CHANNEL_SECURITY, SLACK_CHANNEL_OPS and SLACK_CHANNEL_PEOPLE.",
+            "Make #security a private channel only security leads belong to. With the bot token, invite the app "
+            "(/invite @Antara) to #security and #it-ops, then copy each channel ID from its details into "
+            "SLACK_CHANNEL_SECURITY and SLACK_CHANNEL_OPS. Escalations reach a room only through "
+            "SLACK_CHANNEL_SECURITY.",
         ),
         STORE_STEP,
     ),
     TEAMS: (
         (
             "Open the channel's workflows",
-            "In Teams, open the channel that should hear about incidents and escalations, for example IT Ops, choose "
-            "More options (...) next to it, then Workflows.",
+            "In Teams, open the channel that should hear about incidents, for example IT Ops, choose More options "
+            "(...) next to it, then Workflows.",
         ),
         (
             "Use the webhook template",
@@ -129,8 +118,9 @@ STEPS: dict[str, tuple[tuple[str, str], ...]] = {
         ),
         (
             "Copy the workflow URL",
-            "Copy the URL into TEAMS_WEBHOOK_URL; every room posts there. To give a room its own channel, repeat "
-            "in that channel and use TEAMS_WEBHOOK_URL_SECURITY, TEAMS_WEBHOOK_URL_OPS or TEAMS_WEBHOOK_URL_PEOPLE.",
+            "Copy the URL into TEAMS_WEBHOOK_URL; incidents post there. Escalations name other people's access, so "
+            "they reach a room only through TEAMS_WEBHOOK_URL_SECURITY: repeat these steps in a private channel only "
+            "security leads belong to. TEAMS_WEBHOOK_URL_OPS overrides the incident channel.",
         ),
         (
             "Optional: direct messages",
@@ -167,7 +157,7 @@ STEPS: dict[str, tuple[tuple[str, str], ...]] = {
         (
             "Point it at your receiver",
             "Any HTTPS endpoint that accepts a JSON POST: a SIEM, an ITSM tool or your own service. Put it in "
-            "WEBHOOK_URL.",
+            "WEBHOOK_URL. It hears about incidents only; approvals and access changes go to the people they name.",
         ),
         (
             "Share a signing secret",
@@ -233,7 +223,7 @@ def _reach(channel: str, described: dict[str, Any]) -> list[str]:
     if channel == EMAIL and described.get("configured"):
         reach.append("Each person's directory address")
     if channel == WEBHOOK and described.get("configured"):
-        reach.append("Every event, signed")
+        reach.append("Incidents, signed")
     return reach + [f"#{room}" for room in described.get("rooms", [])]
 
 
@@ -264,6 +254,7 @@ def _routing() -> list[dict[str, Any]]:
             "chat": category.chat,
             "email": category.email,
             "room": category.room,
+            "webhook": category.shareable,
         }
         for category in routing.CATEGORIES
     ]

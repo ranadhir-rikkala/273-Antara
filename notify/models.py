@@ -12,7 +12,8 @@ TRANSPORTS = (SLACK, TEAMS, EMAIL, WEBHOOK, PREVIEW)
 CHAT = "chat"
 PERSONAL_CHANNELS = (CHAT, EMAIL)
 
-ROOMS = ("security", "ops", "people")
+ROOMS = ("security", "ops")
+APPROVER_ROOMS = frozenset({"security"})
 
 PENDING = "PENDING"
 SENT = "SENT"
@@ -52,6 +53,7 @@ class Category:
     email: bool
     room: str | None = None
     mandatory: bool = False
+    shareable: bool = False
 
 
 @dataclass(frozen=True)

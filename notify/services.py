@@ -6,6 +6,7 @@ from typing import Any
 
 from notify import render, routing
 from notify.models import (
+    APPROVER_ROOMS,
     EMAIL,
     FAILED,
     RETRIED,
@@ -167,7 +168,7 @@ def _slack(env: Mapping[str, str]) -> dict[str, Any]:
     return {
         "configured": bool(hook or bot),
         "dm": bool(bot),
-        "rooms": [room for room in ROOMS if hook or (bot and rooms[room])],
+        "rooms": [room for room in ROOMS if (bot and rooms[room]) or (hook and room not in APPROVER_ROOMS)],
         "hints": hints,
     }
 
@@ -181,7 +182,7 @@ def _teams(env: Mapping[str, str]) -> dict[str, Any]:
     return {
         "configured": bool(default or dm or any(rooms.values())),
         "dm": bool(dm),
-        "rooms": [room for room in ROOMS if default or rooms[room]],
+        "rooms": [room for room in ROOMS if rooms[room] or (default and room not in APPROVER_ROOMS)],
         "hints": hints,
     }
 

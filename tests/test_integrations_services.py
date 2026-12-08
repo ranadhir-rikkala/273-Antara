@@ -67,7 +67,14 @@ async def test_the_overview_shows_each_channel_its_reach_setup_and_last_day() ->
     assert cards["preview"]["reach"] == ["Everything that is not connected"]
     assert "SMTP_PASSWORD" in view["command"] and "WEBHOOK_SECRET" in view["command"]
     assert [row["key"] for row in view["routing"] if row["mandatory"]] == ["security_escalation"]
-    assert view["rooms"]["people"] == "People operations"
+    assert [row["key"] for row in view["routing"] if row["webhook"]] == ["incident"]
+    assert [(row["key"], row["room"]) for row in view["routing"] if row["room"]] == [
+        ("security_escalation", "security"),
+        ("incident", "ops"),
+    ]
+    assert view["rooms"] == {"security": "Security leads", "ops": "Operations"}
+    assert "PEOPLE" not in view["command"]
+    assert "private channel only security leads belong to" in str(slack["steps"])
 
 
 async def test_without_a_running_dispatcher_nothing_counts_as_connected() -> None:
@@ -82,7 +89,7 @@ async def test_connected_email_and_webhook_say_what_they_reach() -> None:
     view = await services.overview(ERIN, FakeDispatchers([{"channels": channels}]), FakeDeliveryLog())
     cards = {card["key"]: card for card in view["channels"]}
     assert cards["email"]["reach"] == ["Each person's directory address"]
-    assert cards["webhook"]["reach"] == ["Every event, signed"]
+    assert cards["webhook"]["reach"] == ["Incidents, signed"]
 
 
 @pytest.mark.parametrize("call", ["overview", "deliveries", "previews", "redrive", "send_test"])

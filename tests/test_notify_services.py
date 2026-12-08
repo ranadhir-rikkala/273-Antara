@@ -12,7 +12,7 @@ LEADS = (
     Person("dave", "Dave Okafor", "dave@northwind.example"),
     Person("priya", "Priya Nair", "priya@northwind.example"),
 )
-SLACK_ROOMS = ChannelStatus(slack_rooms=frozenset({"security", "ops", "people"}))
+SLACK_ROOMS = ChannelStatus(slack_rooms=frozenset({"security", "ops"}))
 POLICY = services.RetryPolicy(base_seconds=10, cap_seconds=60, max_attempts=3)
 
 
@@ -158,12 +158,12 @@ def test_nothing_configured_describes_every_channel_as_off() -> None:
     assert all(entry["hints"] == [] for entry in described.values())
 
 
-def test_a_slack_webhook_reaches_every_room_and_a_bot_adds_direct_messages() -> None:
+def test_a_slack_webhook_reaches_the_ops_room_and_only_a_named_channel_reaches_security() -> None:
     hook = services.describe({"SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T/B/abcdefgh1234"})
     assert hook["slack"] == {
         "configured": True,
         "dm": False,
-        "rooms": ["security", "ops", "people"],
+        "rooms": ["ops"],
         "hints": ["Incoming webhook https://hooks.slack.com/…1234"],
     }
     bot = services.describe({"SLACK_BOT_TOKEN": "xoxb-1-2-abcdefghwxyz", "SLACK_CHANNEL_SECURITY": "C0SEC"})
@@ -171,7 +171,7 @@ def test_a_slack_webhook_reaches_every_room_and_a_bot_adds_direct_messages() -> 
     assert bot["slack"]["hints"] == ["Bot token xoxb-…wxyz", "#security posts to C0SEC"]
 
 
-def test_teams_rooms_use_their_own_workflow_or_the_default_one() -> None:
+def test_teams_rooms_use_their_own_workflow_and_only_ops_falls_back_to_the_default() -> None:
     only_security = services.describe({"TEAMS_WEBHOOK_URL_SECURITY": "https://flow.example/workflows/abcdefgh9876"})
     assert only_security["teams"]["rooms"] == ["security"]
     assert only_security["teams"]["hints"] == ["#security workflow https://flow.example/…9876"]
@@ -181,7 +181,7 @@ def test_teams_rooms_use_their_own_workflow_or_the_default_one() -> None:
             "TEAMS_DM_WEBHOOK_URL": "https://flow.example/d/abcdefgh2222",
         }
     )
-    assert (everything["teams"]["dm"], everything["teams"]["rooms"]) == (True, ["security", "ops", "people"])
+    assert (everything["teams"]["dm"], everything["teams"]["rooms"]) == (True, ["ops"])
     assert everything["teams"]["hints"][-1] == "Direct-message workflow https://flow.example/…2222"
 
 

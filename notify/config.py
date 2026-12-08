@@ -15,11 +15,9 @@ class ChannelSettings(BaseSettings):
     slack_bot_token: str = ""
     slack_channel_security: str = ""
     slack_channel_ops: str = ""
-    slack_channel_people: str = ""
     teams_webhook_url: str = ""
     teams_webhook_url_security: str = ""
     teams_webhook_url_ops: str = ""
-    teams_webhook_url_people: str = ""
     teams_dm_webhook_url: str = ""
     smtp_host: str = ""
     smtp_port: int = 587

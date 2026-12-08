@@ -39,16 +39,22 @@ SECURITY_ESCALATION = Category(
     mandatory=True,
 )
 INCIDENT = Category(
-    "incident", "Incident", "Several people reported the same problem, so an incident was opened", True, False, "ops"
+    "incident",
+    "Incident",
+    "Several people reported the same problem, so an incident was opened",
+    True,
+    False,
+    "ops",
+    shareable=True,
 )
 ACCESS_UPDATE = Category(
-    "access_update", "Your access", "Your access was granted, denied, escalated or expired", True, False
+    "access_update", "Your access", "Your access was granted, denied, escalated, expired or removed", True, False
 )
-ROLE_CHANGE = Category("role_change", "Role change", "A role change was asked for or decided", True, False, "people")
+ROLE_CHANGE = Category("role_change", "Role change", "A role change was asked for or decided", True, False)
 PROBE = Category("test", "Connection test", "A test message sent from the Integrations page", True, True)
 CATEGORIES = (APPROVAL_WAITING, SECURITY_ESCALATION, INCIDENT, ACCESS_UPDATE, ROLE_CHANGE)
 BY_KEY = {category.key: category for category in CATEGORIES}
-KIND_CATEGORIES = {"role": ROLE_CHANGE, "incident": INCIDENT}
+KIND_CATEGORIES = {"role": ROLE_CHANGE, "incident": INCIDENT, "access": ACCESS_UPDATE}
 
 
 def classify(notice: Notice) -> Category | None:
@@ -116,7 +122,7 @@ def route(
     shared = broadcast_key(notice)
     if category.room:
         routes += room_routes(category.room, status, shared)
-    if status.webhook:
+    if status.webhook and category.shareable:
         routes.append(Route(WEBHOOK, WEBHOOK_TARGET, shared, "webhook", "event"))
     return routes
 
