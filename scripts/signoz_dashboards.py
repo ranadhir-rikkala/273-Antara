@@ -597,12 +597,67 @@ def operations_dashboard() -> dict:
     )
 
 
-def kubernetes_dashboard() -> dict:
+def node_section(label: str, node: str, note: str) -> tuple[str, list]:
+    on_node = f"k8s.node.name = '{node}'"
+    return (
+        f"{label} · {node}" + (f" · {note}" if note else ""),
+        [
+            (
+                panel(
+                    f"{label} ready",
+                    "value",
+                    metric("k8s.node.condition_ready", "latest", "sum", on_node),
+                    f"1 when {node} reports Ready, 0 when it is down",
+                ),
+                2,
+                4,
+            ),
+            (
+                panel(
+                    f"{label} Antara pods",
+                    "value",
+                    metric("k8s.pod.phase", "latest", "count", f"{NS} AND {on_node}"),
+                    "Antara pods on this node; a drained node keeps only its log collector",
+                ),
+                2,
+                4,
+            ),
+            (
+                panel(
+                    f"{label} CPU cores",
+                    "value",
+                    metric("k8s.node.cpu.usage", "avg", "sum", on_node),
+                    "CPU cores in use on this node",
+                ),
+                2,
+                4,
+            ),
+            (
+                panel(
+                    f"{label} Antara pods over time",
+                    "graph",
+                    metric("k8s.pod.phase", "latest", "count", f"{NS} AND {on_node}", legend=label),
+                    "Falls when the node is drained and its pods move to the other nodes",
+                ),
+                6,
+                4,
+            ),
+        ],
+    )
+
+
+def kubernetes_dashboard(nodes: list[tuple[str, str, str]] = ()) -> dict:
+    sections = K8S_SECTIONS[:1] + [node_section(*node) for node in nodes] + K8S_SECTIONS[1:]
     return build(
         K8S,
         "Nodes, pods and containers of the antara namespace: health, CPU, memory, network and restarts.",
-        K8S_SECTIONS,
+        sections,
     )
+
+
+def parse_node(text: str) -> tuple[str, str, str]:
+    label, node, *note = text.split("=", 2)
+    return label, node, note[0] if note else ""
 
 
 def upsert(signoz: Signoz, board: dict) -> str:
@@ -621,9 +676,12 @@ def main() -> None:
     parser.add_argument("--email", default=os.environ.get("SIGNOZ_EMAIL", "admin@antara.local"))
     parser.add_argument("--password", default=os.environ.get("SIGNOZ_PASSWORD", "Antara-Observe-2026!"))
     parser.add_argument("--kubernetes", action="store_true", help="also create the pods and containers dashboard")
+    parser.add_argument(
+        "--node", action="append", default=[], type=parse_node, help="LABEL=NODE[=NOTE]: a section for one node"
+    )
     args = parser.parse_args()
     signoz = Signoz(args.signoz, args.email, args.password)
-    boards = [operations_dashboard()] + ([kubernetes_dashboard()] if args.kubernetes else [])
+    boards = [operations_dashboard()] + ([kubernetes_dashboard(args.node)] if args.kubernetes else [])
     for board in boards:
         board_id = upsert(signoz, board)
         print(f"SigNoz dashboard '{board['spec']['display']['name']}': {args.signoz.rstrip('/')}/dashboard/{board_id}")

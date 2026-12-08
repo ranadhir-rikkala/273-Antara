@@ -107,7 +107,12 @@ echo "==> SigNoz dashboards"
 kubectl -n antara port-forward pod/signoz-0 28080:8080 >/dev/null 2>&1 &
 forward=$!
 for _ in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:28080/signoz/api/v1/health && break; sleep 2; done
-python3 scripts/signoz_dashboards.py --signoz http://127.0.0.1:28080/signoz --kubernetes
+node_of() { kubectl -n antara get pod "$1" -o jsonpath='{.spec.nodeName}'; }
+zone_of() { kubectl get node "$1" -o jsonpath='{.metadata.labels.topology\.kubernetes\.io/zone}'; }
+node1=$(node_of app-db-0) node2=$(node_of app-db-standby-0)
+python3 scripts/signoz_dashboards.py --signoz http://127.0.0.1:28080/signoz --kubernetes \
+  --node "Node 1=$node1=$(zone_of "$node1"), primary databases" \
+  --node "Node 2=$node2=$(zone_of "$node2"), standby databases"
 kill "$forward"
 
 echo "==> Answering every suggested question in the background"
