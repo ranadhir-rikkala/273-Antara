@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from typing import Any
 
-from api.directory.ports import Directory, RoleChanges
+from api.directory.ports import Directory, Notifier, RoleChanges
 from common.models import DirectoryEntry, RoleChange, UserContext
 
 KNOWN_GROUPS = ("employees", "contractors", "service-desk", "managers", "security-leads", "operators")
@@ -9,6 +9,32 @@ IDENTITY_ADMINS = "security-leads"
 MANAGERS = "managers"
 MIN_REASON = 10
 RECENT_CHANGES = 50
+ROLE_NOTICE = "role"
+PEOPLE_LINK = "#people"
+ROLE_LABELS = {
+    "employees": "Employee",
+    "contractors": "Contractor",
+    "service-desk": "Service desk",
+    "managers": "Manager",
+    "security-leads": "Security lead",
+    "operators": "Operator",
+}
+
+
+def _labels(groups: list[str]) -> str:
+    return ", ".join(ROLE_LABELS.get(group, group) for group in groups)
+
+
+def _asks_to(name: str, add: list[str], remove: list[str]) -> str:
+    parts = [f"make {name} {_labels(add)}"] if add else []
+    parts += [f"remove {_labels(remove)} from {name}"] if remove else []
+    return " and ".join(parts)
+
+
+def _summary(add: list[str], remove: list[str]) -> str:
+    parts = [f"make {_labels(add)}"] if add else []
+    parts += [f"remove {_labels(remove)}"] if remove else []
+    return " and ".join(parts)
 
 
 class AccountDisabledError(Exception):
@@ -65,6 +91,7 @@ async def request_role_change(
     actor: UserContext,
     directory: Directory,
     changes: RoleChanges,
+    notifier: Notifier,
     user_id: str,
     add: list[str],
     remove: list[str],
@@ -79,11 +106,24 @@ async def request_role_change(
     _check(target, add, remove, reason)
     if await changes.pending_for(user_id):
         raise RoleChangeError(f"A role change for {target.display_name} is already waiting for a decision")
-    return await changes.create(user_id, add, remove, reason.strip(), actor.user_id)
+    change_id = await changes.create(user_id, add, remove, reason.strip(), actor.user_id)
+    await notifier.notify_group(
+        IDENTITY_ADMINS,
+        ROLE_NOTICE,
+        f"{actor.user_id} asks to {_asks_to(target.display_name, add, remove)}",
+        reason.strip(),
+        PEOPLE_LINK,
+    )
+    return change_id
 
 
 async def decide_role_change(
-    actor: UserContext, directory: Directory, changes: RoleChanges, change_id: str, approve: bool
+    actor: UserContext,
+    directory: Directory,
+    changes: RoleChanges,
+    notifier: Notifier,
+    change_id: str,
+    approve: bool,
 ) -> str:
     change = await changes.get(change_id)
     if change is None:
@@ -94,13 +134,19 @@ async def decide_role_change(
         raise RoleChangeForbiddenError(
             "A security lead who neither asked for this change nor is its subject must decide it"
         )
-    groups = None
-    if approve:
-        target = await directory.get(change.user_id)
-        groups = sorted((set(target.groups) | set(change.add)) - set(change.remove))
+    target = await directory.get(change.user_id)
+    groups = sorted((set(target.groups) | set(change.add)) - set(change.remove)) if approve else None
     if not await changes.complete(change_id, actor.user_id, approve, groups):
         raise RoleChangeError("That role change was already decided")
-    return "APPROVED" if approve else "REJECTED"
+    verdict = "approved" if approve else "rejected"
+    await notifier.notify(
+        tuple(dict.fromkeys((change.user_id, change.requested_by))),
+        ROLE_NOTICE,
+        f"{target.display_name}: {_summary(change.add, change.remove)} was {verdict}",
+        f"{actor.user_id} {verdict} it.",
+        PEOPLE_LINK,
+    )
+    return verdict.upper()
 
 
 def _sees(actor: UserContext, change: RoleChange) -> bool:

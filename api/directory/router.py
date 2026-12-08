@@ -5,10 +5,11 @@ from pydantic import BaseModel, Field
 
 from api.auth import current_user
 from api.directory import services
-from api.directory.ports import Directory, RoleChanges
+from api.directory.ports import Directory, Notifier, RoleChanges
 from api.directory.postgres import PostgresDirectory, PostgresRoleChanges
 from common.db import pool
 from common.models import UserContext
+from common.notifications import PostgresNotifier
 
 router = APIRouter(prefix="/directory")
 
@@ -29,6 +30,10 @@ async def people() -> Directory:
 
 async def role_changes() -> RoleChanges:
     return PostgresRoleChanges(await pool())
+
+
+async def notifier() -> Notifier:
+    return PostgresNotifier(await pool())
 
 
 async def _act(call: Any) -> Any:
@@ -58,9 +63,10 @@ async def request_role_change(
     user: UserContext = Depends(current_user),
     directory: Directory = Depends(people),
     changes: RoleChanges = Depends(role_changes),
+    notices: Notifier = Depends(notifier),
 ) -> dict[str, str]:
     change_id = await _act(
-        services.request_role_change(user, directory, changes, user_id, body.add, body.remove, body.reason)
+        services.request_role_change(user, directory, changes, notices, user_id, body.add, body.remove, body.reason)
     )
     return {"change_id": change_id}
 
@@ -72,5 +78,8 @@ async def decide_role_change(
     user: UserContext = Depends(current_user),
     directory: Directory = Depends(people),
     changes: RoleChanges = Depends(role_changes),
+    notices: Notifier = Depends(notifier),
 ) -> dict[str, str]:
-    return {"status": await _act(services.decide_role_change(user, directory, changes, change_id, body.approve))}
+    return {
+        "status": await _act(services.decide_role_change(user, directory, changes, notices, change_id, body.approve))
+    }

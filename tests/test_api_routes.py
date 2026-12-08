@@ -452,6 +452,7 @@ def directory(client: httpx.AsyncClient) -> FakeRoleChanges:
     api_app.app.dependency_overrides[auth.directory_lookup] = lambda: people
     api_app.app.dependency_overrides[directory_router.people] = lambda: people
     api_app.app.dependency_overrides[directory_router.role_changes] = lambda: changes
+    api_app.app.dependency_overrides[directory_router.notifier] = FakeNotifier
     return changes
 
 

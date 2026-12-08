@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Protocol
 
 from common.models import DirectoryEntry, RoleChange
@@ -19,3 +20,9 @@ class RoleChanges(Protocol):
     async def recent(self, limit: int) -> list[RoleChange]: ...
 
     async def complete(self, change_id: str, decided_by: str, approved: bool, groups: list[str] | None) -> bool: ...
+
+
+class Notifier(Protocol):
+    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None: ...
+
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None: ...
