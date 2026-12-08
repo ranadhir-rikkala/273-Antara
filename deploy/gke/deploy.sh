@@ -81,6 +81,7 @@ echo "==> Thread-capped model tags (chat 6 threads, embeddings 2), checked again
 for pod in $(kubectl -n antara get pods -l app=ollama -o jsonpath='{.items[*].metadata.name}'); do
   for spec in $CAPPED; do
     IFS== read -r name base threads <<<"$spec"
+    kubectl -n antara exec "$pod" -- ollama list | grep -q "^$name" && continue
     kubectl -n antara exec "$pod" -- sh -c "printf 'FROM $base\nPARAMETER num_thread $threads\n' > /tmp/$threads.mf && ollama create $name -f /tmp/$threads.mf" >/dev/null
   done
   kubectl -n antara exec "$pod" -- ollama list | grep antara
@@ -101,6 +102,13 @@ KUBECONFIG="$KUBECONFIG" scripts/migrate.sh k3s
 
 echo "==> Loading the demo documents"
 ANTARA_URL="https://$HOST" scripts/seed.sh
+
+echo "==> SigNoz dashboards"
+kubectl -n antara port-forward pod/signoz-0 28080:8080 >/dev/null 2>&1 &
+forward=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:28080/signoz/api/v1/health && break; sleep 2; done
+python3 scripts/signoz_dashboards.py --signoz http://127.0.0.1:28080/signoz --kubernetes
+kill "$forward"
 
 echo "==> Answering every suggested question in the background"
 kubectl -n antara create job --from=cronjob/answer-keeper "answer-keeper-$(date +%s)" >/dev/null
