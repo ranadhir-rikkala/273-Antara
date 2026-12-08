@@ -3,12 +3,14 @@ import { duration, percent } from "@/components/insights/format";
 import { Change, Pane, Standalone } from "./impact";
 import { hours, metric, money, shown, span, windowName, type Impact, type Metric } from "./impact-data";
 
+const INK = "var(--background)";
+
 function sources(data: Impact): Part[] {
   const { hours: split } = data.savings;
   return [
-    { key: "tickets", label: "tickets avoided", value: split.tickets, color: COLORS[0] },
-    { key: "approvals", label: "approvals by policy", value: split.approvals, color: COLORS[1] },
-    { key: "provisioning", label: "access set up for people", value: split.provisioning, color: COLORS[2] },
+    { key: "tickets", label: "tickets avoided", value: split.tickets, color: COLORS[0], ink: INK },
+    { key: "approvals", label: "approvals by policy", value: split.approvals, color: COLORS[1], ink: INK },
+    { key: "provisioning", label: "access set up for people", value: split.provisioning, color: COLORS[2], ink: INK },
   ];
 }
 
