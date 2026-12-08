@@ -92,5 +92,5 @@ def route_access(
     if requester is not None and _may_approve(requester, manager):
         note = f"Routed to {manager.display_name}, {_name(requester)}'s manager."
         return ApprovalRoute(manager.user_id, MANAGERS, risk, resource_id, target, False, note)
-    note = f"{_name(requester)} has no manager who can approve, so any manager may decide."
-    return ApprovalRoute(None, MANAGERS, risk, resource_id, target, False, note)
+    note = f"{_name(requester)} has no manager who can approve, so a security lead decides."
+    return ApprovalRoute(None, SECURITY_LEADS, risk, resource_id, target, False, note)

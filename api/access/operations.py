@@ -14,7 +14,6 @@ from api import services as desk
 from api.access import services
 from api.access.postgres import PostgresAccessGrants
 from api.catalog import services as catalog
-from api.catalog.postgres import PostgresGrants
 from api.directory.postgres import PostgresDirectory
 from api.postgres import PostgresApprovalInbox
 from common.models import AgentRunRequest, ApprovalDecision, DirectoryEntry, Resource, UserContext
@@ -47,7 +46,6 @@ class AccessOperations:
         self._people = PostgresDirectory(db)
         self._resources = PostgresResources(db)
         self._grants = PostgresAccessGrants(db)
-        self._owners = PostgresGrants(db)
         self._inbox = PostgresApprovalInbox(db)
         self._notifier = PostgresNotifier(db)
         self._audit = PostgresAuditLog(db)
@@ -84,8 +82,7 @@ class AccessOperations:
         return await self._end(actor, grant, reason.strip())
 
     async def verify(self, actor: UserContext, grant_id: str) -> dict[str, Any]:
-        with translated():
-            await catalog.check_verify(actor, self._owners, grant_id)
+        await services.verification(actor, grant_id, self._people, self._resources, self._grants)
         handle = await self._client.start_workflow(
             Workflows.VERIFY_ACCESS, grant_id, id=f"verify-{grant_id}-{uuid.uuid4().hex[:8]}", task_queue=TOOLS
         )

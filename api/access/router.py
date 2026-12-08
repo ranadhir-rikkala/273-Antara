@@ -86,3 +86,10 @@ async def remove(
     ops: AccessOperations = Depends(operations),
 ) -> dict[str, Any]:
     return await answered(ops.revoke(user, grant_id, body.reason))
+
+
+@router.post("/grants/{grant_id}/verify")
+async def verify(
+    grant_id: str, user: UserContext = Depends(current_user), ops: AccessOperations = Depends(operations)
+) -> dict[str, Any]:
+    return await answered(ops.verify(user, grant_id))

@@ -22,9 +22,9 @@ async def test_each_resource_says_who_would_approve_each_kind_of_access() -> Non
     assert view["can_request"] is True
 
 
-async def test_someone_outside_the_directory_goes_to_any_manager_and_contractors_cannot_ask() -> None:
+async def test_someone_without_a_manager_goes_to_a_security_lead_and_contractors_cannot_ask() -> None:
     view = await services.catalog_view(UserContext("zed", ["contractors"]), FakeDirectory(), FakeResources())
-    assert by_id(view)["prod-db"]["paths"]["write"] == "Any manager approves"
+    assert by_id(view)["prod-db"]["paths"]["write"] == "A security lead approves"
     assert view["can_request"] is False
 
 
@@ -105,19 +105,16 @@ async def test_people_see_their_own_live_grants() -> None:
 
 @pytest.mark.parametrize(
     "user",
-    [
-        ALICE,
-        UserContext("carol", ["managers"]),
-        UserContext("priya", ["security-leads"]),
-        UserContext("uma", ["auditors"]),
-    ],
+    [ALICE, UserContext("priya", ["security-leads"]), UserContext("uma", ["auditors"])],
 )
-async def test_the_owner_managers_security_and_auditors_may_verify_a_grant(user: UserContext) -> None:
+async def test_the_holder_security_and_auditors_may_verify_a_grant_here(user: UserContext) -> None:
     await services.check_verify(user, FakeGrants(), "g-1")
 
 
 async def test_others_may_not_verify_and_unknown_grants_are_not_found() -> None:
     with pytest.raises(services.CatalogForbiddenError):
         await services.check_verify(BOB, FakeGrants(), "g-1")
+    with pytest.raises(services.CatalogForbiddenError):
+        await services.check_verify(UserContext("sofia", ["managers"]), FakeGrants(), "g-1")
     with pytest.raises(services.CatalogNotFoundError):
         await services.check_verify(ALICE, FakeGrants(), "g-404")

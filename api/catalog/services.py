@@ -9,7 +9,7 @@ from common.models import AgentRunRequest, ApprovalRoute, DirectoryEntry, Resour
 ROLES = ("read", "write")
 MIN_REASON = 10
 ACCESS_TOOL = "request_access"
-OVERSEERS = frozenset({"managers", "security-leads", "auditors"})
+OVERSEERS = frozenset({"security-leads", "auditors"})
 
 
 class CatalogError(Exception):
@@ -27,11 +27,9 @@ class CatalogNotFoundError(CatalogError):
 def approval_path(route: ApprovalRoute, manager: DirectoryEntry | None) -> str:
     if route.auto_approve:
         return "Approved at once by policy"
-    if route.approver_group == routing.SECURITY_LEADS:
-        return "A security lead approves"
     if route.approver_id and manager:
         return f"{manager.display_name}, your manager, approves"
-    return "Any manager approves"
+    return "A security lead approves"
 
 
 async def _owner_name(people: People, resource: Resource) -> str | None:
@@ -91,4 +89,4 @@ async def check_verify(user: UserContext, grants: Grants, grant_id: str) -> None
     if owner is None:
         raise CatalogNotFoundError("That grant does not exist")
     if owner != user.user_id and not OVERSEERS.intersection(user.groups):
-        raise CatalogForbiddenError("Only the person, a manager, a security lead or an auditor can check a grant")
+        raise CatalogForbiddenError("Only the person, a security lead or an auditor can check a grant here")

@@ -13,6 +13,7 @@ DESK = "service-desk"
 MANAGERS = "managers"
 MIN_REASON = 5
 CONSOLE = "https://console.cloud.google.com"
+SETTLED = frozenset({"APPROVED", "GRANTED"})
 
 
 class AccessError(Exception):
@@ -157,6 +158,18 @@ async def revocation(
     return _decorate(grant, catalog_by_name, directory)
 
 
+async def verification(actor: UserContext, grant_id: str, people: People, resources: Resources, grants: Grants) -> Row:
+    grant = await grants.find(grant_id)
+    if grant is None:
+        raise AccessNotFoundError("That access grant does not exist")
+    directory, catalog_by_name = await _context(people, resources)
+    holder = grant["requester_id"]
+    sees = actor.user_id == holder or bool(OVERSEERS.intersection(actor.groups))
+    if not sees and not owns(actor, catalog_by_name.get(grant["system"])) and not manages(actor, holder, directory):
+        raise AccessForbiddenError("Only the person, their managers, the owner or an overseer can check this access")
+    return _decorate(grant, catalog_by_name, directory)
+
+
 async def on_behalf(
     actor: UserContext, person_id: str, resource_id: str, role: str, reason: str, people: People, resources: Resources
 ) -> AgentRunRequest:
@@ -191,6 +204,8 @@ async def change(
 def settlement(actor: UserContext, approval: Mapping[str, Any] | None) -> str:
     if approval is None:
         return "started"
+    if approval["status"] in SETTLED:
+        return "approved"
     if approval["status"] != "PENDING":
         return str(approval["status"]).lower()
     if approval["requester_id"] != actor.user_id and can_decide(actor, approval):

@@ -71,23 +71,27 @@ def test_everything_else_goes_to_the_requesters_own_manager() -> None:
         DirectoryEntry("carol", "Carol", groups=["managers"], active=False),
     ],
 )
-def test_without_a_manager_who_can_decide_any_manager_may(manager: DirectoryEntry | None) -> None:
+def test_without_a_manager_who_can_decide_a_security_lead_does_never_any_manager(
+    manager: DirectoryEntry | None,
+) -> None:
     route = routing.route_access(ALICE, manager, None, "read")
     assert (route.approver_group, route.approver_id, route.risk, route.resource_id) == (
-        "managers",
+        "security-leads",
         None,
         "medium",
         None,
     )
+    assert route.note == "Alice has no manager who can approve, so a security lead decides."
 
 
 def test_nobody_is_routed_to_approve_their_own_request() -> None:
     selfish = DirectoryEntry("carol", "Carol", manager_id="carol", groups=["managers"])
-    assert routing.route_access(selfish, selfish, PROD_DB, "read").approver_id is None
+    route = routing.route_access(selfish, selfish, PROD_DB, "read")
+    assert (route.approver_id, route.approver_group) == (None, "security-leads")
 
 
-def test_an_unknown_requester_goes_to_any_manager() -> None:
-    assert routing.route_access(None, None, PROD_DB, "read").approver_id is None
+def test_an_unknown_requester_goes_to_a_security_lead() -> None:
+    assert routing.route_access(None, None, PROD_DB, "read").approver_group == "security-leads"
 
 
 LEDGER = Resource(

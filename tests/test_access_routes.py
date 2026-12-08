@@ -56,10 +56,13 @@ async def test_requests_changes_and_removals_go_through_the_operations(client: h
     assert changed.json()["replaces"] == "g-1"
     removed = await client.post("/access/grants/g-1/revoke", json=REASON, headers=DAVE)
     assert removed.json()["status"] == "revoked"
-    assert client.ops.calls[-3:] == [
+    checked = await client.post("/access/grants/g-1/verify", headers=DAVE)
+    assert checked.json()["live"] is True
+    assert client.ops.calls[-4:] == [
         ("request", "dave", "alice", "finance-ledger", "read", "Quarter close"),
         ("change", "g-1", "write", "Left the finance project"),
         ("revoke", "g-1", "Left the finance project"),
+        ("verify", "g-1"),
     ]
 
 

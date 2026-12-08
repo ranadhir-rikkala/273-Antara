@@ -265,6 +265,7 @@ def test_after_starting_a_request_the_caller_approves_it_only_when_it_was_routed
     assert services.settlement(GRACE, pending) == "pending"
     assert services.settlement(ALICE, pending) == "pending"
     assert services.settlement(CAROL, {**pending, "status": "APPROVED"}) == "approved"
+    assert services.settlement(CAROL, {**pending, "status": "GRANTED"}) == "approved"
     assert services.settlement(CAROL, {**pending, "status": "DENIED"}) == "denied"
     assert services.settlement(CAROL, None) == "started"
 
@@ -294,3 +295,13 @@ async def test_the_service_desk_files_requests_for_people_and_sees_their_access_
         await services.change(KIM, "g-alice-reports", "write", REASON, people, resources, grants)
     with pytest.raises(services.AccessForbiddenError):
         await services.resource_access(KIM, "finance-reports", people, resources, grants)
+
+
+async def test_verifying_a_grant_follows_the_same_rules_as_seeing_it() -> None:
+    for actor in (ALICE, CAROL, MAYA, DAVE, UMA, GRACE):
+        assert (await services.verification(actor, "g-alice-reports", *ports()))["grant_id"] == "g-alice-reports"
+    for actor in (LEO, SOFIA, KIM):
+        with pytest.raises(services.AccessForbiddenError):
+            await services.verification(actor, "g-alice-reports", *ports())
+    with pytest.raises(services.AccessNotFoundError):
+        await services.verification(DAVE, "g-none", *ports())
