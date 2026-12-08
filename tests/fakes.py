@@ -768,3 +768,72 @@ class FakeChannel:
             raise self.failures.pop(0)
         self.sent.append(message)
         return ChannelReceipt({"ok": True, "target": message.target})
+
+
+class FakeDeliveryLog:
+    def __init__(
+        self,
+        rows: Sequence[dict[str, Any]] = (),
+        stats: dict[str, dict[str, Any]] | None = None,
+        failed: Sequence[int] = (),
+    ) -> None:
+        self.rows = [dict(row) for row in rows]
+        self.counts = stats or {}
+        self.failed = set(failed)
+        self.enqueued: list[Delivery] = []
+        self.asked: list[tuple[Any, ...]] = []
+
+    async def recent(self, status: str | None, channel: str | None, limit: int) -> list[dict[str, Any]]:
+        self.asked.append((status, channel, limit))
+        return [
+            row
+            for row in self.rows
+            if (status is None or row["status"] == status) and (channel is None or row["channel"] == channel)
+        ][:limit]
+
+    async def stats(self, hours: int) -> dict[str, dict[str, Any]]:
+        self.asked.append(("stats", hours))
+        return self.counts
+
+    async def previews(self, limit: int) -> list[dict[str, Any]]:
+        self.asked.append(("previews", limit))
+        return [row for row in self.rows if row["channel"] == "preview"][:limit]
+
+    async def enqueue(self, delivery: Delivery) -> int:
+        self.enqueued.append(delivery)
+        return 100 + len(self.enqueued)
+
+    async def redrive(self, delivery_id: int) -> bool:
+        if delivery_id not in self.failed:
+            return False
+        self.failed.discard(delivery_id)
+        return True
+
+
+class FakeDispatchers:
+    def __init__(self, live: Sequence[dict[str, Any]] = ()) -> None:
+        self.replicas = [dict(replica) for replica in live]
+
+    async def live(self, within_seconds: int) -> list[dict[str, Any]]:
+        return [dict(replica) for replica in self.replicas]
+
+
+class FakePreferenceStore:
+    def __init__(self, saved: dict[str, Preferences] | None = None) -> None:
+        self.saved = saved or {}
+
+    async def get(self, user_id: str) -> Preferences:
+        return dict(self.saved.get(user_id, {}))
+
+    async def put(self, user_id: str, changes: Sequence[tuple[str, str, bool]]) -> None:
+        mine = self.saved.setdefault(user_id, {})
+        for category, channel, enabled in changes:
+            mine[(category, channel)] = enabled
+
+
+class FakeContacts:
+    def __init__(self, people: Sequence[Person] = ()) -> None:
+        self.people = {person.user_id: person for person in people}
+
+    async def contact(self, user_id: str) -> Person | None:
+        return self.people.get(user_id)

@@ -23,6 +23,8 @@ LOGIC = [
     "api/catalog/services.py",
     "api/directory/ports.py",
     "api/directory/services.py",
+    "api/integrations/ports.py",
+    "api/integrations/services.py",
     "api/ops/ports.py",
     "api/ops/services.py",
     "common/passwords.py",
