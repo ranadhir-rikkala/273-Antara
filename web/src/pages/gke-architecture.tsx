@@ -1,10 +1,10 @@
 import {
-  ActivityIcon, ArrowRightIcon, BoxIcon, CloudIcon, CpuIcon, ExternalLinkIcon, GaugeIcon, GlobeIcon, HardDriveIcon,
+  ActivityIcon, BoxIcon, CloudIcon, CpuIcon, ExternalLinkIcon, GaugeIcon, GlobeIcon, HardDriveIcon,
   LayersIcon, LockIcon, type LucideIcon, MonitorIcon, RefreshCwIcon, RotateCwIcon, ScalingIcon, ServerIcon, ShieldCheckIcon, ShieldHalfIcon,
   SirenIcon, SplitIcon, TimerResetIcon, WorkflowIcon, WrenchIcon, ZapIcon,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { switchTo, usePeerHealth } from "@/components/deployment-switch";
+import { usePeerHealth } from "@/components/deployment-switch";
 import { LoadTestReplay } from "@/components/replay";
 import { api } from "@/lib/api";
 import { LOGOS, type LogoName } from "@/lib/logos";
@@ -132,7 +132,7 @@ function EdgeBox({ title, detail, children }: { title: string; detail: string; c
 }
 
 export function GkeArchitecturePage() {
-  const { config, has, identity } = useSession();
+  const { config, has } = useSession();
   const operator = has("operators");
   const live = usePolled(operator ? () => api<OpsLive>("/ops/state") : null).data ?? undefined;
   const peer = config?.peer;
@@ -151,8 +151,7 @@ export function GkeArchitecturePage() {
   ];
   const workers: Service[] = [
     { name: "Agent workers", detail: `chat runs${backlog("agent") !== undefined ? ` · backlog ${backlog("agent")}` : ""}`, logo: "python", replicas: "2→4", pods: /^agent-/, scales: "KEDA", href: temporal },
-    { name: "Ingest · CPU lane", detail: `embed + index${backlog("ingest-cpu") !== undefined ? ` · backlog ${backlog("ingest-cpu")}` : ""}`, icon: LayersIcon, tint: "#257de0", replicas: "2→4", pods: /^ingest-cpu-/, scales: "KEDA", href: temporal },
-    { name: "Ingest · GPU lane", detail: "20 s fallback to CPU", icon: CpuIcon, tint: "#00b894", replicas: "×2", pods: /^ingest-gpu-/, href: temporal },
+    { name: "Ingest", detail: `embed + index${backlog("ingest-gpu") !== undefined ? ` · backlog ${backlog("ingest-gpu")}` : ""}`, icon: LayersIcon, tint: "#00b894", replicas: "×2", pods: /^ingest-gpu-/, href: temporal },
     { name: "Tool workers", detail: "effectively-once side effects", icon: WrenchIcon, tint: "#f47230", replicas: "2→3", pods: /^tools-/, scales: "KEDA", href: temporal },
     { name: "Reconciler", detail: "repairs stuck or corrupt docs", icon: RefreshCwIcon, tint: "#008a17", replicas: "×2", pods: /^reconciler-/, href: temporal },
   ];
@@ -284,7 +283,7 @@ export function GkeArchitecturePage() {
           </div>
         </div>
 
-        <FlowDown label="if GKE fails: one click" color="var(--waiting)" />
+        <FlowDown color="var(--waiting)" />
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-4 md:p-5" style={{ background: "color-mix(in oklab, var(--waiting) 7%, var(--card))" }}>
           <div className="flex items-center gap-3">
             <Tile tint="#A86F1D"><ServerIcon className="size-4" /></Tile>
@@ -293,17 +292,11 @@ export function GkeArchitecturePage() {
               <div className="text-faint text-xs">project antara-273-demo · t2a-standard-4 server + c4a-standard-16 worker · 34 pods · its own data</div>
             </div>
           </div>
-          {peer ? (
-            <button
-              type="button"
-              onClick={() => switchTo(peer.url, identity?.user)}
-              className="bg-foreground text-background flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium shadow-sm transition-opacity hover:opacity-90"
-            >
+          {peer && (
+            <span className="text-muted-foreground flex items-center gap-2 text-xs">
               <i className={cn("size-2 rounded-full", health === "up" ? "bg-signal" : health === "down" ? "bg-destructive" : "bg-faint")} />
-              Switch to {peer.name} <ArrowRightIcon className="size-4" />
-            </button>
-          ) : (
-            <span className="text-faint text-xs">No standby configured here</span>
+              {health === "up" ? "standby healthy" : health === "down" ? "standby unreachable" : "checking standby"}
+            </span>
           )}
         </div>
       </section>
