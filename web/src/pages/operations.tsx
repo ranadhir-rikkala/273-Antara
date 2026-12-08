@@ -38,7 +38,7 @@ export function OperationsPage() {
   }
   return (
     <Page>
-      <PageHeader title="Operations">
+      <PageHeader eyebrow="Teams" title="Operations">
         {config?.signoz_url && (
           <Button asChild variant="outline">
             <a href="/ops" target="_blank" rel="noopener">

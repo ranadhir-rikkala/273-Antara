@@ -164,7 +164,7 @@ export function ArchitecturePage() {
     <Page className="max-w-6xl">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <div className="max-w-2xl">
-          <h1 className="font-wordmark text-[clamp(1.7rem,4vw,2.4rem)] leading-tight font-[700] tracking-wide">Architecture</h1>
+          <h1 className="font-display text-[clamp(1.7rem,4vw,2.4rem)] leading-tight font-[560] tracking-[-0.015em]">Architecture</h1>
           <p className="text-muted-foreground mt-2 text-[0.95rem] leading-relaxed">
             Two Google Cloud Compute Engine VMs in us-central1 form one k3s cluster. Every stateless service runs twice, one pod on each machine, and the
             databases and object store stream to a standby on the other machine.

@@ -34,7 +34,7 @@ export function ApprovalsPage() {
   const { data: items, error } = useApprovals();
   return (
     <Page>
-      <PageHeader title="Approvals" />
+      <PageHeader eyebrow="Teams" title="Approvals" />
       <ErrorText>{error}</ErrorText>
       {items && !items.length ? (
         <Empty title="Nothing is waiting for you">New access requests for your team appear here.</Empty>

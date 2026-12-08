@@ -40,7 +40,7 @@ export function DocumentsPage() {
 
   return (
     <Page>
-      <PageHeader title="Documents">
+      <PageHeader eyebrow="Workspace" title="Documents">
         <Button id="upload-open" onClick={() => setUploading(true)} className="rounded-full">
           <UploadIcon /> Upload
         </Button>

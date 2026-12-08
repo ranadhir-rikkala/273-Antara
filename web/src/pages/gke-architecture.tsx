@@ -180,7 +180,7 @@ export function GkeArchitecturePage() {
             <GkeMark size={56} />
             <div>
               <p className="text-muted-foreground text-xs font-medium tracking-[0.18em] uppercase">Architecture</p>
-              <h1 className="font-wordmark mt-1 text-2xl leading-tight font-semibold tracking-tight md:text-[2rem]">Antara on Google Kubernetes Engine</h1>
+              <h1 className="font-display mt-1 text-[1.75rem] leading-tight font-[560] tracking-[-0.015em] md:text-[2.25rem]">Antara on Google Kubernetes Engine</h1>
               <p className="text-muted-foreground mt-2 max-w-2xl text-sm leading-relaxed">
                 A private IT and security helpdesk on a distributed RAG pipeline. Regional control plane, Arm node pools that scale themselves,
                 durable Temporal workflows, and models that never leave the cluster.

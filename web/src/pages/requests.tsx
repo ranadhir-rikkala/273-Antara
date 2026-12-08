@@ -27,7 +27,7 @@ export function RequestsPage() {
 
   return (
     <Page>
-      <PageHeader title="My requests">
+      <PageHeader eyebrow="Workspace" title="My requests">
         <Filter value={show} onChange={setShow} options={[["all", "All"], ["open", "Open"]]} />
       </PageHeader>
       <ErrorText>{error}</ErrorText>
