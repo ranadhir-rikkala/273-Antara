@@ -4,6 +4,7 @@ resources:
   - namespace.yaml
   - config.yaml
   - rbac.yaml
+  - workspace.yaml
   - data.yaml
   - temporal.yaml
   - gpu.yaml
@@ -35,3 +36,4 @@ configMapGenerator:
       - ../sql/013_routing.sql
       - ../sql/014_northwind.sql
       - ../sql/017_request_policy.sql
+      - ../sql/018_kubernetes_workspace.sql

@@ -8,7 +8,7 @@ pytestmark = pytest.mark.integration
 
 async def test_the_resource_catalog_is_seeded_with_cloud_vm_and_saas_entries(db) -> None:
     resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
-    assert {"prod-db", "payroll-db", "gcp-antara-prod", "gke-antara", "vm-bastion", "jira"} <= set(resources)
+    assert {"prod-db", "payroll-db", "gcp-antara-prod", "k8s-northwind-apps", "vm-bastion", "jira"} <= set(resources)
     assert {resource.kind for resource in resources.values()} >= {"cloud", "vm", "kubernetes", "saas", "database"}
     jira, bastion = resources["jira"], resources["vm-bastion"]
     assert (jira.risk, jira.auto_approve_read, "jira" in jira.aliases) == ("low", True, True)
@@ -62,3 +62,15 @@ async def test_each_resource_names_its_owner_and_who_may_ask_for_it(db) -> None:
     assert resources["jira"].read_audience == ("everyone",)
     assert all(resource.owner_id for resource in resources.values())
     assert not any(resource.owner_group == "managers" for resource in resources.values())
+
+
+async def test_kubernetes_grants_land_in_the_app_namespace_never_in_antaras_own(db) -> None:
+    resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
+    cluster = resources["k8s-northwind-apps"]
+    assert (cluster.connector, cluster.locator, cluster.name) == (
+        "kubernetes",
+        "northwind-apps",
+        "Kubernetes namespace northwind-apps",
+    )
+    assert "gke-antara" not in resources
+    assert not any(r.connector == "kubernetes" and r.locator in ("", "antara") for r in resources.values())

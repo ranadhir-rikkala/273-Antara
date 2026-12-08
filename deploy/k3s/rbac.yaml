@@ -74,15 +74,6 @@ rules:
     verbs: [bind]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: antara-access-grantor
-  namespace: antara
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: antara-access-grantor}
-subjects:
-  - {kind: ServiceAccount, name: antara-tools, namespace: antara}
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: antara-access-checker
