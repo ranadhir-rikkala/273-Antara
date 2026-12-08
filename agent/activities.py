@@ -99,6 +99,12 @@ async def revoke_access(grant_id: str) -> bool:
     return revoked
 
 
+@activity.defn(name=Activities.CHECK_ELIGIBILITY)
+async def check_eligibility(request: ApprovalOpenRequest) -> str:
+    db = await pool()
+    return await services.check_eligibility(request, PostgresDirectory(db), PostgresResources(db))
+
+
 @activity.defn(name=Activities.VERIFY_ACCESS)
 async def verify_access(grant_id: str) -> dict[str, Any] | None:
     return await services.verify_access(grant_id, live_connectors(), PostgresGrantRecords(await pool()))

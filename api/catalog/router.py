@@ -60,10 +60,11 @@ async def request_access(
     body: AccessAsk,
     user: UserContext = Depends(current_user),
     catalog: Resources = Depends(resources),
+    directory: People = Depends(people),
     client: Client = Depends(temporal),
 ) -> dict[str, str]:
     try:
-        run = await services.access_request(user, catalog, resource_id, body.role, body.reason)
+        run = await services.access_request(user, directory, catalog, resource_id, body.role, body.reason)
     except services.CatalogForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
     except services.CatalogNotFoundError as error:

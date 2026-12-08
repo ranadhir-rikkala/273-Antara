@@ -183,6 +183,18 @@ async def test_the_grantor_token_is_signed_for_the_token_endpoint_and_cached() -
     )
 
 
+async def test_the_vm_check_reads_the_live_instance_policy_as_the_grantor() -> None:
+    google = FakeGoogle()
+    vm = connector("compute", google)
+    assert await vm.check(grant("compute", "demo/us-central1-a/runner")) is False
+    await vm.grant(grant("compute", "demo/us-central1-a/runner"))
+    assert await vm.check(grant("compute", "demo/us-central1-a/runner")) is True
+    assert await vm.check(grant("compute", "demo/us-central1-a/runner", "write")) is False
+    assert ("GET", f"{INSTANCE}/getIamPolicy") in google.calls
+    assert not any(url.endswith(("testIamPermissions", ":generateAccessToken")) for _, url in google.calls)
+    assert set(google.tokens) == {"Bearer grantor-token"}
+
+
 def test_principals_become_iam_members_and_bare_logins_are_refused() -> None:
     assert gcp.member(PRINCIPAL) == f"serviceAccount:{PRINCIPAL}"
     assert gcp.member("maya@northwind.example") == "user:maya@northwind.example"

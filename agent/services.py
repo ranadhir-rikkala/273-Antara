@@ -65,6 +65,7 @@ SYSTEM_PROMPT = (
 
 INCIDENT_TITLE_LENGTH = 120
 APPROVAL_NOTICE = "approval"
+REQUEST_ACCESS = "request_access"
 APPROVALS_LINK = "#approvals"
 REQUESTS_LINK = "#requests"
 UNSAFE_ANSWER = "I can't help with that safely. Please contact the IT helpdesk directly."
@@ -344,6 +345,17 @@ async def _tell_approvers(route: ApprovalRoute, notifier: Notifier, title: str, 
         await notifier.notify_group(route.approver_group, APPROVAL_NOTICE, title, body, APPROVALS_LINK)
 
 
+async def check_eligibility(request: ApprovalOpenRequest, people: People, resources: Resources) -> str:
+    if request.call.name != REQUEST_ACCESS:
+        return ""
+    resource = routing.match_resource(str(request.call.arguments.get("system") or ""), await resources.all())
+    role = str(request.call.arguments.get("role") or "read")
+    if resource is None or routing.eligible(await people.get(request.user.user_id), resource, role):
+        return ""
+    owner = await people.get(resource.owner_id) if resource.owner_id else None
+    return routing.refusal(resource, role, owner)
+
+
 async def open_approval(
     request: ApprovalOpenRequest,
     store: ApprovalStore,
@@ -433,8 +445,9 @@ async def deprovision_access(
     if other:
         await audit.record("system", "access.kept", {"grant_id": grant_id, "still_needed_by": other})
         return
-    await connector.revoke(provisioning)
-    await audit.record("system", "access.deprovisioned", {"grant_id": grant_id, "connector": provisioning.connector})
+    if await connector.revoke(provisioning):
+        detail = {"grant_id": grant_id, "connector": provisioning.connector}
+        await audit.record("system", "access.deprovisioned", detail)
 
 
 async def verify_access(

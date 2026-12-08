@@ -35,3 +35,4 @@ configMapGenerator:
       - ../sql/013_routing.sql
       - ../sql/014_northwind.sql
       - ../sql/016_channels.sql
+      - ../sql/017_request_policy.sql

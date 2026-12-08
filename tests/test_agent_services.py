@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from agent import services
@@ -229,6 +231,27 @@ async def test_an_approval_is_routed_to_the_requesters_manager_who_is_told() -> 
         (("carol",), "approval", "Alice asks for write access to Production database", route.note, "#approvals")
     ]
     assert audit.entries[-1][2]["approver"] == "carol"
+
+
+async def test_a_request_outside_the_resources_audience_is_refused_before_any_approval() -> None:
+    finance_only = Resource(
+        "prod-db",
+        "Production database",
+        "database",
+        "medium",
+        ("production database",),
+        owner_id="carol",
+        read_audience=("dept:Platform",),
+        write_audience=("group:operators",),
+    )
+    people, resources = FakeDirectory(), FakeResources([finance_only])
+    refusal = await services.check_eligibility(_access("the production database", "write"), people, resources)
+    assert refusal == ("Production database write access is for operators. Ask Carol if you need an exception.")
+    erin = replace(_access("the production database", "write"), user=UserContext("erin", ["employees", "operators"]))
+    assert await services.check_eligibility(erin, people, resources) == ""
+    assert await services.check_eligibility(_access("the coffee machine"), people, resources) == ""
+    other = replace(_access("prod-db"), call=ToolCall("create_ticket", {"title": "x"}, False))
+    assert await services.check_eligibility(other, people, resources) == ""
 
 
 async def test_a_high_risk_request_tells_the_security_leads() -> None:
@@ -701,6 +724,8 @@ class FakeConnector:
         return f"binding-{provisioning.grant_id}"
 
     async def revoke(self, provisioning: Provisioning) -> bool:
+        if provisioning in self.revoked:
+            return False
         self.revoked.append(provisioning)
         return True
 
@@ -771,6 +796,15 @@ async def test_ending_access_removes_exactly_what_was_granted() -> None:
     await services.deprovision_access("g-unknown", {"gcs": connector}, records, audit)
     assert connector.revoked == [ALICE_GRANT]
     assert audit.entries[-1] == ("system", "access.deprovisioned", {"grant_id": "g-1", "connector": "gcs"})
+
+
+async def test_ending_access_twice_removes_and_audits_it_once() -> None:
+    connector, records, audit = FakeConnector(), FakeGrantRecords(), FakeAudit()
+    await provision(GRANTED, connector, records, audit)
+    records.end("g-1")
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    await services.deprovision_access("g-1", {"gcs": connector}, records, audit)
+    assert [entry[1] for entry in audit.entries].count("access.deprovisioned") == 1
 
 
 async def test_a_binding_another_live_grant_still_needs_is_kept() -> None:

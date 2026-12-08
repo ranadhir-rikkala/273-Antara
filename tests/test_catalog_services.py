@@ -1,8 +1,8 @@
 import pytest
 
 from api.catalog import services
-from common.models import UserContext
-from tests.fakes import FakeDirectory, FakeResources
+from common.models import Resource, UserContext
+from tests.fakes import DEMO_RESOURCES, FakeDirectory, FakeResources
 
 ALICE = UserContext("alice", ["employees"])
 BOB = UserContext("bob", ["contractors"])
@@ -29,7 +29,7 @@ async def test_someone_outside_the_directory_goes_to_any_manager_and_contractors
 
 
 async def test_a_catalog_request_becomes_an_agent_run_with_the_tool_call_preset() -> None:
-    run = await services.access_request(ALICE, FakeResources(), "payroll-db", "read", REASON)
+    run = await services.access_request(ALICE, FakeDirectory(), FakeResources(), "payroll-db", "read", REASON)
     assert run.question == "Request read access to Payroll database"
     assert (run.user, run.preset.name, run.preset.requires_approval) == (ALICE, "request_access", True)
     assert run.preset.arguments == {
@@ -37,6 +37,38 @@ async def test_a_catalog_request_becomes_an_agent_run_with_the_tool_call_preset(
         "role": "read",
         "reason": "Sprint planning for the finance team",
     }
+
+
+LEDGER = Resource(
+    "finance-ledger",
+    "Finance ledger",
+    "data",
+    "high",
+    owner_id="dave",
+    read_audience=("dept:Finance",),
+    write_audience=("dept:Finance",),
+)
+CLUSTER = Resource("gke-antara", "Kubernetes", "kubernetes", "medium", write_audience=("group:operators",))
+ERIN = UserContext("erin", ["employees", "operators"])
+
+
+async def test_people_only_see_and_ask_for_what_their_department_or_role_may_request() -> None:
+    resources = FakeResources([*DEMO_RESOURCES, LEDGER, CLUSTER])
+    erin = by_id(await services.catalog_view(ERIN, FakeDirectory(), resources))
+    assert "finance-ledger" not in erin
+    assert (erin["gke-antara"]["eligible_roles"], erin["jira"]["eligible_roles"]) == (
+        ["read", "write"],
+        ["read", "write"],
+    )
+    alice = by_id(await services.catalog_view(ALICE, FakeDirectory(), resources))
+    assert alice["finance-ledger"]["eligible_roles"] == ["read", "write"]
+    assert alice["finance-ledger"]["audience"] == {"read": "the Finance department", "write": "the Finance department"}
+    assert alice["gke-antara"]["eligible_roles"] == ["read"]
+    assert alice["finance-ledger"]["owner"] == "Dave"
+    with pytest.raises(services.CatalogForbiddenError, match="is for the Finance department. Ask Dave"):
+        await services.access_request(ERIN, FakeDirectory(), resources, "finance-ledger", "read", REASON)
+    with pytest.raises(services.CatalogForbiddenError, match="is for operators. Ask its owner"):
+        await services.access_request(ALICE, FakeDirectory(), resources, "gke-antara", "write", REASON)
 
 
 @pytest.mark.parametrize(
@@ -50,7 +82,7 @@ async def test_a_catalog_request_becomes_an_agent_run_with_the_tool_call_preset(
 )
 async def test_bad_catalog_requests_are_refused(user, resource_id, role, reason, error) -> None:
     with pytest.raises(error):
-        await services.access_request(user, FakeResources(), resource_id, role, reason)
+        await services.access_request(user, FakeDirectory(), FakeResources(), resource_id, role, reason)
 
 
 GRANTS = [

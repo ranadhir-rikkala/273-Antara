@@ -131,3 +131,5 @@ async def test_approval_inbox_lists_and_records_decisions(db) -> None:
             await conn.execute("SELECT decision_note FROM approvals WHERE approval_id::text = %s", (approval_id,))
         ).fetchone()
     assert note == ("Read only, please",)
+    assert (await inbox.for_run("run-9"))["status"] == "APPROVED"
+    assert await inbox.for_run("run-none") is None

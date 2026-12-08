@@ -9,6 +9,7 @@ class Workflows:
     INCIDENT_REPORT = "IncidentReportWorkflow"
     ACCESS_LEASE = "AccessLeaseWorkflow"
     VERIFY_ACCESS = "VerifyAccessWorkflow"
+    REVOKE_ACCESS = "RevokeAccessWorkflow"
 
 
 class Activities:
@@ -33,6 +34,7 @@ class Activities:
     FIND_INCONSISTENT = "find_inconsistent_versions"
     REVOKE_ACCESS = "revoke_access"
     VERIFY_ACCESS = "verify_access"
+    CHECK_ELIGIBILITY = "check_eligibility"
 
 
 class Signals:

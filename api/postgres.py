@@ -215,6 +215,16 @@ class PostgresApprovalInbox:
             ).fetchall()
         return [_approval(row) for row in rows]
 
+    async def for_run(self, run_id: str) -> dict[str, Any] | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
+                    (run_id,),
+                )
+            ).fetchone()
+        return _approval(row) if row else None
+
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[_DecisionWorkspace]:
         async with self._pool.connection() as conn, conn.transaction():

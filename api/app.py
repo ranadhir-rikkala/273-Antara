@@ -19,6 +19,7 @@ from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from api import services
+from api.access.router import router as access_router
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
 from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
 from api.catalog.router import router as catalog_router
@@ -26,6 +27,7 @@ from api.directory.ports import Directory
 from api.directory.router import router as directory_router
 from api.insights.router import router as insights_router
 from api.integrations.router import router as integrations_router
+from api.mcp.router import router as mcp_router
 from api.metrics import PrometheusAdmissionMetrics, PrometheusLoadGauges
 from api.ops import services as ops_services
 from api.ops.adapters import PostgresOpsStore
@@ -110,6 +112,8 @@ app.include_router(directory_router)
 app.include_router(catalog_router)
 app.include_router(insights_router)
 app.include_router(integrations_router)
+app.include_router(access_router)
+app.include_router(mcp_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 
