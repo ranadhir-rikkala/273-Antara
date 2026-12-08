@@ -20,6 +20,7 @@ from common.models import (
     ToolCall,
 )
 from ingest.services import CorruptDocumentError
+from notify.models import ChannelReceipt, Delivery, Notice, Outgoing, Person, Preferences
 
 VOCABULARY = ("vpn", "down", "password", "laptop", "access", "database", "printer", "salary")
 
@@ -676,3 +677,94 @@ class FakeGrantRecords:
             if grant_id != provisioning.grant_id and grant_id in self.live and mine == same:
                 return grant_id
         return None
+
+
+class _FakeOutboxBatch:
+    def __init__(self, outbox: "FakeOutbox") -> None:
+        self.outbox = outbox
+        self.added: list[Delivery] = []
+        self.finished: list[int] = []
+
+    async def claim(self, limit: int) -> list[Notice]:
+        waiting = [notice for notice in self.outbox.notices if notice.notification_id not in self.outbox.done]
+        return waiting[:limit]
+
+    async def people(self, user_ids: Sequence[str]) -> dict[str, Person]:
+        return {user_id: self.outbox.people[user_id] for user_id in user_ids if user_id in self.outbox.people}
+
+    async def preferences(self, user_ids: Sequence[str]) -> dict[str, Preferences]:
+        return {user_id: self.outbox.preferences[user_id] for user_id in user_ids if user_id in self.outbox.preferences}
+
+    async def add(self, deliveries: Sequence[Delivery]) -> int:
+        self.added += deliveries
+        return len(deliveries)
+
+    async def done(self, notification_ids: Sequence[int]) -> None:
+        self.finished += notification_ids
+
+
+class FakeOutbox:
+    def __init__(
+        self,
+        notices: Sequence[Notice] = (),
+        people: Sequence[Person] = (),
+        preferences: dict[str, Preferences] | None = None,
+        crash_before_commit: bool = False,
+    ) -> None:
+        self.notices = list(notices)
+        self.people = {person.user_id: person for person in people}
+        self.preferences = preferences or {}
+        self.crash_before_commit = crash_before_commit
+        self.deliveries: dict[tuple[str, str, str], Delivery] = {}
+        self.done: set[int] = set()
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[_FakeOutboxBatch]:
+        batch = _FakeOutboxBatch(self)
+        yield batch
+        if self.crash_before_commit:
+            self.crash_before_commit = False
+            raise ConnectionError("notifier died before commit")
+        for delivery in batch.added:
+            self.deliveries.setdefault((delivery.channel, delivery.target, delivery.dedupe_key), delivery)
+        self.done.update(batch.finished)
+
+
+class FakeDeliveryQueue:
+    def __init__(self, items: Sequence[Outgoing] = ()) -> None:
+        self.items = list(items)
+        self.claims: list[tuple[str, int, float, int]] = []
+        self.outcomes: dict[int, tuple[Any, ...]] = {}
+
+    async def claim(self, replica: str, limit: int, lease_seconds: float, max_attempts: int) -> list[Outgoing]:
+        self.claims.append((replica, limit, lease_seconds, max_attempts))
+        due, self.items = self.items[:limit], self.items[limit:]
+        return due
+
+    async def sent(self, delivery_id: int, replica: str, receipt: dict[str, Any]) -> bool:
+        self.outcomes[delivery_id] = ("SENT", replica, receipt)
+        return True
+
+    async def retry(self, delivery_id: int, replica: str, delay_seconds: float, error: str) -> bool:
+        self.outcomes[delivery_id] = ("RETRY", replica, delay_seconds, error)
+        return True
+
+    async def fail(self, delivery_id: int, replica: str, error: str) -> bool:
+        self.outcomes[delivery_id] = ("FAILED", replica, error)
+        return True
+
+    async def skip(self, delivery_id: int, replica: str, reason: str) -> bool:
+        self.outcomes[delivery_id] = ("SKIPPED", replica, reason)
+        return True
+
+
+class FakeChannel:
+    def __init__(self, *failures: Exception) -> None:
+        self.failures = list(failures)
+        self.sent: list[Outgoing] = []
+
+    async def send(self, message: Outgoing) -> ChannelReceipt:
+        if self.failures:
+            raise self.failures.pop(0)
+        self.sent.append(message)
+        return ChannelReceipt({"ok": True, "target": message.target})
