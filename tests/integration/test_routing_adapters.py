@@ -1,0 +1,41 @@
+import pytest
+
+from common.notifications import PostgresNotificationFeed, PostgresNotifier
+from common.resources import PostgresResources
+
+pytestmark = pytest.mark.integration
+
+
+async def test_the_resource_catalog_is_seeded_with_cloud_vm_and_saas_entries(db) -> None:
+    resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
+    assert {"prod-db", "payroll-db", "gcp-antara-prod", "gke-antara", "vm-bastion", "jira"} <= set(resources)
+    assert {resource.kind for resource in resources.values()} >= {"cloud", "vm", "kubernetes", "saas", "database"}
+    jira, bastion = resources["jira"], resources["vm-bastion"]
+    assert (jira.risk, jira.auto_approve_read, "jira" in jira.aliases) == ("low", True, True)
+    assert (bastion.risk, bastion.auto_approve_read) == ("high", False)
+
+
+async def test_notifications_reach_people_and_groups_and_can_be_marked_read(db) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO directory_users (user_id, display_name, groups) VALUES "
+            "('zoe', 'Zoe', '{auditors}'), ('yan', 'Yan', '{auditors}') ON CONFLICT (user_id) DO NOTHING"
+        )
+        await conn.execute("UPDATE directory_users SET active = false WHERE user_id = 'yan'")
+    notifier, feed = PostgresNotifier(db), PostgresNotificationFeed(db)
+    await notifier.notify(("alice", "alice"), "approval", "Approved", "carol approved it.", "#requests")
+    await notifier.notify_group("auditors", "role", "Role change", "Reason", "#people")
+    [item] = await feed.recent("alice")
+    assert (item["title"], item["body"], item["link"], item["read"]) == (
+        "Approved",
+        "carol approved it.",
+        "#requests",
+        False,
+    )
+    assert [entry["title"] for entry in await feed.recent("zoe")] == ["Role change"]
+    assert await feed.recent("yan") == []
+    assert await feed.mark_read("alice", [item["notification_id"] + 1000]) == 0
+    assert await feed.mark_read("alice") == 1
+    assert (await feed.recent("alice"))[0]["read"] is True
+    async with db.connection() as conn:
+        await conn.execute("DELETE FROM directory_users WHERE user_id IN ('zoe', 'yan')")

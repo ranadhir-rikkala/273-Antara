@@ -4,6 +4,7 @@ import re
 from dataclasses import replace
 from typing import Any
 
+from agent import routing
 from agent.guard import REDACTED, redact_secrets, sanitize_passage, unsafe_answer
 from agent.ports import (
     AnswerCache,
@@ -12,6 +13,9 @@ from agent.ports import (
     ChatModel,
     Embedder,
     IncidentUnitOfWork,
+    Notifier,
+    People,
+    Resources,
     Retriever,
     ToolUnitOfWork,
 )
@@ -26,6 +30,7 @@ from agent.triage import (
 )
 from common.models import (
     ApprovalOpenRequest,
+    ApprovalRoute,
     CachedAnswer,
     CacheLookupRequest,
     CacheStoreRequest,
@@ -41,6 +46,7 @@ from common.models import (
     ToolRequest,
     ToolResult,
 )
+from common.names import POLICY_APPROVER
 
 SYSTEM_PROMPT = (
     "You are Antara, an internal IT and security helpdesk assistant. "
@@ -54,6 +60,9 @@ SYSTEM_PROMPT = (
 )
 
 INCIDENT_TITLE_LENGTH = 120
+APPROVAL_NOTICE = "approval"
+APPROVALS_LINK = "#approvals"
+REQUESTS_LINK = "#requests"
 UNSAFE_ANSWER = "I can't help with that safely. Please contact the IT helpdesk directly."
 NOT_FOUND_ANSWER = "I couldn't find that in company documents. Try rephrasing, or ask the IT helpdesk."
 HOLLOW_RETRY = "Answer the question in one or two full sentences using the passages, then cite them like [1]."
@@ -314,14 +323,66 @@ async def execute_tool(request: ToolRequest, unit_of_work: ToolUnitOfWork) -> To
     return ToolResult(idempotency_key=key, status="COMPLETED", output=output)
 
 
-async def open_approval(request: ApprovalOpenRequest, store: ApprovalStore, audit: AuditLog) -> str:
-    approval_id = await store.open(request.approval_key, request.run_id, request.user.user_id, request.call)
+async def _route(request: ApprovalOpenRequest, people: People, resources: Resources) -> tuple[ApprovalRoute, str]:
+    system = str(request.call.arguments.get("system") or "").strip()
+    role = str(request.call.arguments.get("role") or "read")
+    requester = await people.get(request.user.user_id)
+    manager = await people.get(requester.manager_id) if requester and requester.manager_id else None
+    route = routing.route_access(requester, manager, routing.match_resource(system, await resources.all()), role)
+    name = requester.display_name if requester else request.user.user_id
+    return (route if route.target else replace(route, target=system or "a system")), name
+
+
+async def _tell_approvers(route: ApprovalRoute, notifier: Notifier, title: str, body: str) -> None:
+    if route.approver_id:
+        await notifier.notify((route.approver_id,), APPROVAL_NOTICE, title, body, APPROVALS_LINK)
+    else:
+        await notifier.notify_group(route.approver_group, APPROVAL_NOTICE, title, body, APPROVALS_LINK)
+
+
+async def open_approval(
+    request: ApprovalOpenRequest,
+    store: ApprovalStore,
+    audit: AuditLog,
+    people: People,
+    resources: Resources,
+    notifier: Notifier,
+) -> str:
+    route, name = await _route(request, people, resources)
+    approval_id, created = await store.open(
+        request.approval_key, request.run_id, request.user.user_id, request.call, route
+    )
     await audit.record(
         request.user.user_id,
         "approval.opened",
-        {"approval_id": approval_id, "run_id": request.run_id, "tool": request.call.name},
+        {
+            "approval_id": approval_id,
+            "run_id": request.run_id,
+            "tool": request.call.name,
+            "approver": route.approver_id or route.approver_group,
+            "risk": route.risk,
+            "resource_id": route.resource_id,
+        },
     )
+    if created and not route.auto_approve:
+        role = str(request.call.arguments.get("role") or "read")
+        await _tell_approvers(route, notifier, f"{name} asks for {role} access to {route.target}", route.note)
     return approval_id
+
+
+async def apply_policy(approval_id: str, store: ApprovalStore, audit: AuditLog, notifier: Notifier) -> bool:
+    summary = await store.auto_approve(approval_id)
+    if summary is None:
+        return False
+    await audit.record(POLICY_APPROVER, "approval.auto-approved", {"approval_id": approval_id})
+    await notifier.notify(
+        (summary.requester_id,),
+        APPROVAL_NOTICE,
+        f"{summary.role.capitalize()} access to {summary.target} was approved by policy",
+        "Low-risk read access is pre-approved, so nobody had to sign off. The grant is on a lease and ends by itself.",
+        REQUESTS_LINK,
+    )
+    return True
 
 
 async def revoke_access(grant_id: str, unit_of_work: ToolUnitOfWork) -> bool:
@@ -332,14 +393,40 @@ async def revoke_access(grant_id: str, unit_of_work: ToolUnitOfWork) -> bool:
     return revoked
 
 
-async def escalate_approval(approval_id: str, store: ApprovalStore, audit: AuditLog) -> None:
-    await store.escalate(approval_id)
+async def escalate_approval(approval_id: str, store: ApprovalStore, audit: AuditLog, notifier: Notifier) -> None:
+    summary = await store.escalate(approval_id)
+    if summary is None:
+        return
     await audit.record("system", "approval.escalated", {"approval_id": approval_id})
+    request = f"{summary.requester_id}'s {summary.role} access to {summary.target}"
+    await notifier.notify_group(
+        routing.SECURITY_LEADS,
+        APPROVAL_NOTICE,
+        f"Escalated: {request}",
+        "Nobody decided in time, so any security lead may now approve or deny it.",
+        APPROVALS_LINK,
+    )
+    await notifier.notify(
+        (summary.requester_id,),
+        APPROVAL_NOTICE,
+        f"Your {summary.role} access request for {summary.target} was escalated",
+        "Your approver has not decided yet, so the security leads were asked too.",
+        REQUESTS_LINK,
+    )
 
 
-async def expire_approval(approval_id: str, store: ApprovalStore, audit: AuditLog) -> None:
-    await store.expire(approval_id)
+async def expire_approval(approval_id: str, store: ApprovalStore, audit: AuditLog, notifier: Notifier) -> None:
+    summary = await store.expire(approval_id)
+    if summary is None:
+        return
     await audit.record("system", "approval.expired", {"approval_id": approval_id})
+    await notifier.notify(
+        (summary.requester_id,),
+        APPROVAL_NOTICE,
+        f"Your {summary.role} access request for {summary.target} expired",
+        "Nobody decided within 24 hours. Ask again if you still need it.",
+        REQUESTS_LINK,
+    )
 
 
 async def report_incident(

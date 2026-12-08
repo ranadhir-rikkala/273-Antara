@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from common.db import vector_literal
-from common.models import CachedAnswer, ChunkResult, IncidentResult, ToolCall
+from common.models import ApprovalRoute, ApprovalSummary, CachedAnswer, ChunkResult, IncidentResult, ToolCall
 
 INCIDENT_DEDUP_LOCK = "antara-incident-dedup"
 
@@ -157,15 +157,18 @@ class PostgresApprovalStore:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
 
-    async def open(self, approval_key: str, run_id: str, requester_id: str, call: ToolCall) -> str:
+    async def open(
+        self, approval_key: str, run_id: str, requester_id: str, call: ToolCall, route: ApprovalRoute
+    ) -> tuple[str, bool]:
         args = call.arguments
         async with self._pool.connection() as conn:
             row = await (
                 await conn.execute(
-                    "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, 'PENDING') "
+                    "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status, "
+                    "approver_id, approver_group, risk, resource_id, target, route_note, auto_approve) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 'PENDING', %s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (approval_key) DO UPDATE SET approval_key = EXCLUDED.approval_key "
-                    "RETURNING approval_id::text",
+                    "RETURNING approval_id::text, (xmax = 0)",
                     (
                         approval_key,
                         run_id,
@@ -173,24 +176,41 @@ class PostgresApprovalStore:
                         args.get("system", ""),
                         args.get("role", ""),
                         args.get("reason", ""),
+                        route.approver_id,
+                        route.approver_group,
+                        route.risk,
+                        route.resource_id,
+                        route.target,
+                        route.note,
+                        route.auto_approve,
                     ),
                 )
             ).fetchone()
-        return row[0]
+        return row[0], bool(row[1])
 
-    async def escalate(self, approval_id: str) -> None:
+    async def _settle(self, change: str, approval_id: str, only_if: str = "true") -> ApprovalSummary | None:
         async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE approvals SET escalated = true WHERE approval_id = %s AND status = 'PENDING'", (approval_id,)
-            )
+            row = await (
+                await conn.execute(
+                    f"UPDATE approvals SET {change} WHERE approval_id = %s AND status = 'PENDING' AND {only_if} "
+                    "RETURNING approval_id::text, requester_id, COALESCE(NULLIF(target, ''), system), role",
+                    (approval_id,),
+                )
+            ).fetchone()
+        return ApprovalSummary(*row) if row else None
 
-    async def expire(self, approval_id: str) -> None:
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE approvals SET status = 'EXPIRED', decided_at = now() "
-                "WHERE approval_id = %s AND status = 'PENDING'",
-                (approval_id,),
-            )
+    async def escalate(self, approval_id: str) -> ApprovalSummary | None:
+        return await self._settle("escalated = true", approval_id)
+
+    async def expire(self, approval_id: str) -> ApprovalSummary | None:
+        return await self._settle("status = 'EXPIRED', decided_at = now()", approval_id)
+
+    async def auto_approve(self, approval_id: str) -> ApprovalSummary | None:
+        return await self._settle(
+            "status = 'APPROVED', decided_by = 'policy', decided_at = now(), decision_note = route_note",
+            approval_id,
+            "auto_approve",
+        )
 
 
 class _IncidentWorkspace:

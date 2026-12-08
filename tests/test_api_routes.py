@@ -7,7 +7,14 @@ from api import app as api_app
 from api import auth
 from api.directory import router as directory_router
 from common.models import AgentRunState
-from tests.fakes import FakeCatalog, FakeDirectory, FakeObjectStore, FakeRoleChanges
+from tests.fakes import (
+    FakeCatalog,
+    FakeDirectory,
+    FakeNotificationFeed,
+    FakeNotifier,
+    FakeObjectStore,
+    FakeRoleChanges,
+)
 
 ALICE = {"X-User-Id": "alice", "X-User-Groups": "employees"}
 BOB = {"X-User-Id": "bob", "X-User-Groups": "contractors"}
@@ -496,3 +503,17 @@ async def test_role_change_errors_map_to_http_codes(client: httpx.AsyncClient, d
         "/directory/role-changes/chg-9/decision", json={"approve": True}, headers=as_user("dave")
     )
     assert [r.status_code for r in (forbidden, missing, invalid, unknown)] == [403, 404, 422, 404]
+
+
+async def test_the_notification_bell_lists_and_clears_your_notifications(client: httpx.AsyncClient) -> None:
+    feed = FakeNotificationFeed(
+        [{"notification_id": 1, "title": "Your read access to Jira was approved", "read": False}]
+    )
+    api_app.app.dependency_overrides[api_app.notification_feed] = lambda: feed
+    listed = await client.get("/notifications", headers=ALICE)
+    assert (listed.status_code, listed.json()["unread"]) == (200, 1)
+    cleared = await client.post("/notifications/read", json={}, headers=ALICE)
+    assert cleared.json() == {"marked": 1}
+    assert feed.marked == [("alice", None)]
+    one = await client.post("/notifications/read", json={"ids": [1]}, headers=ALICE)
+    assert one.json() == {"marked": 0}

@@ -22,13 +22,24 @@ from tests.fakes import (
     FakeAnswerCache,
     FakeApprovalStore,
     FakeAudit,
+    FakeDirectory,
     FakeIncidentUnitOfWork,
     FakeModel,
+    FakeNotifier,
+    FakeResources,
     FakeRetriever,
     FakeToolUnitOfWork,
 )
 
 ALICE = UserContext("alice", ["employees"])
+
+
+class _AnyText:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, str) and bool(other)
+
+
+ANY_TEXT = _AnyText()
 BOB = UserContext("bob", ["contractors"])
 VPN_CHUNK = ChunkResult("doc-vpn", "ver-vpn", "chunk-1", "Contractors request VPN access via the helpdesk.", 1, 0.8)
 
@@ -187,15 +198,78 @@ async def test_access_is_revoked_once_and_the_revocation_is_audited() -> None:
     assert revocations == [("system", "access.revoked", {"grant_id": "grant-1"})]
 
 
+def _access(system: str, role: str = "read") -> ApprovalOpenRequest:
+    call = ToolCall("request_access", {"system": system, "role": role, "reason": "quarter close"})
+    return ApprovalOpenRequest("run-1:0", "run-1", ALICE, call)
+
+
 async def test_opening_an_approval_twice_returns_the_same_id() -> None:
-    store, audit = FakeApprovalStore(), FakeAudit()
-    request = ApprovalOpenRequest("run-1:0", "run-1", ALICE, ToolCall("request_access", {"system": "vpn"}))
-    first = await services.open_approval(request, store, audit)
-    second = await services.open_approval(request, store, audit)
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    request = _access("vpn")
+    first = await services.open_approval(request, store, audit, FakeDirectory(), FakeResources(), notifier)
+    second = await services.open_approval(request, store, audit, FakeDirectory(), FakeResources(), notifier)
     assert first == second == "approval-1"
-    await services.escalate_approval(first, store, audit)
+    await services.escalate_approval(first, store, audit, notifier)
     assert store.escalated == ["approval-1"]
     assert audit.entries[-1] == ("system", "approval.escalated", {"approval_id": "approval-1"})
+
+
+async def test_an_approval_is_routed_to_the_requesters_manager_who_is_told() -> None:
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    approval_id = await services.open_approval(
+        _access("the production database", "write"), store, audit, FakeDirectory(), FakeResources(), notifier
+    )
+    route = store.routes[approval_id]
+    assert (route.approver_id, route.resource_id, route.risk) == ("carol", "prod-db", "medium")
+    assert notifier.sent == [
+        (("carol",), "approval", "Alice asks for write access to Production database", route.note, "#approvals")
+    ]
+    assert audit.entries[-1][2]["approver"] == "carol"
+
+
+async def test_a_high_risk_request_tells_the_security_leads() -> None:
+    store, notifier = FakeApprovalStore(), FakeNotifier()
+    await services.open_approval(_access("payroll"), store, FakeAudit(), FakeDirectory(), FakeResources(), notifier)
+    assert notifier.sent[0][0] == "group:security-leads"
+
+
+async def test_policy_approves_low_risk_reads_without_asking_anyone() -> None:
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    approval_id = await services.open_approval(
+        _access("Jira"), store, audit, FakeDirectory(), FakeResources(), notifier
+    )
+    assert notifier.sent == []
+    assert await services.apply_policy(approval_id, store, audit, notifier) is True
+    assert store.auto_approved == [approval_id]
+    assert audit.entries[-1] == ("policy", "approval.auto-approved", {"approval_id": approval_id})
+    assert notifier.sent == [
+        (("alice",), "approval", "Read access to Jira was approved by policy", ANY_TEXT, "#requests")
+    ]
+
+
+async def test_policy_leaves_other_requests_to_people() -> None:
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    approval_id = await services.open_approval(
+        _access("the production database"), store, audit, FakeDirectory(), FakeResources(), FakeNotifier()
+    )
+    assert await services.apply_policy(approval_id, store, audit, notifier) is False
+    assert notifier.sent == []
+
+
+async def test_an_escalation_tells_the_security_leads_and_the_requester() -> None:
+    store, notifier = FakeApprovalStore(), FakeNotifier()
+    approval_id = await services.open_approval(
+        _access("the production database"), store, FakeAudit(), FakeDirectory(), FakeResources(), FakeNotifier()
+    )
+    await services.escalate_approval(approval_id, store, FakeAudit(), notifier)
+    assert [sent[0] for sent in notifier.sent] == ["group:security-leads", ("alice",)]
+
+
+async def test_an_escalation_or_expiry_of_a_decided_approval_tells_nobody() -> None:
+    store, notifier = FakeApprovalStore(), FakeNotifier()
+    await services.escalate_approval("approval-404", store, FakeAudit(), notifier)
+    await services.expire_approval("approval-404", store, FakeAudit(), notifier)
+    assert notifier.sent == []
 
 
 async def test_similar_incident_reports_merge_and_different_ones_do_not() -> None:
@@ -314,11 +388,15 @@ async def test_tool_calls_with_missing_details_become_a_clarifying_question() ->
     assert "What is the problem" in turn.answer
 
 
-async def test_expiring_an_approval_is_audited() -> None:
-    store, audit = FakeApprovalStore(), FakeAudit()
-    await services.expire_approval("approval-9", store, audit)
-    assert store.expired == ["approval-9"]
-    assert audit.entries == [("system", "approval.expired", {"approval_id": "approval-9"})]
+async def test_expiring_an_approval_is_audited_and_the_requester_is_told() -> None:
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    approval_id = await services.open_approval(
+        _access("the production database"), store, FakeAudit(), FakeDirectory(), FakeResources(), FakeNotifier()
+    )
+    await services.expire_approval(approval_id, store, audit, notifier)
+    assert store.expired == [approval_id]
+    assert audit.entries == [("system", "approval.expired", {"approval_id": approval_id})]
+    assert notifier.sent[0][:3] == (("alice",), "approval", "Your read access request for Production database expired")
 
 
 def test_earlier_questions_frame_a_follow_up_but_earlier_answers_are_left_out() -> None:

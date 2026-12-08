@@ -116,6 +116,14 @@ async def fake_open_approval(request: ApprovalOpenRequest) -> str:
     return f"approval-for-{request.approval_key}"
 
 
+policy_approved: set[str] = set()
+
+
+@activity.defn(name=Activities.APPLY_POLICY)
+async def fake_apply_policy(approval_id: str) -> bool:
+    return approval_id in policy_approved
+
+
 @activity.defn(name=Activities.EXPIRE_APPROVAL)
 async def fake_expire_approval(approval_id: str) -> None:
     expirations.append(approval_id)
@@ -152,6 +160,7 @@ def _workers(env: WorkflowEnvironment) -> tuple[Worker, Worker]:
                 fake_revoke_access,
                 fake_execute_tool,
                 fake_open_approval,
+                fake_apply_policy,
                 fake_escalate_approval,
                 fake_expire_approval,
                 fake_report_incident,
@@ -192,6 +201,17 @@ async def test_access_request_escalates_then_runs_tool_once_after_approval() -> 
         "Your read access to prod-db was granted after manager-1 approved it. It ends automatically in 1 hour."
     )
     assert executed == ["agent-approve:0"]
+
+
+async def test_access_that_policy_approves_is_granted_without_waiting_for_anyone() -> None:
+    executed.clear()
+    policy_approved.add("approval-for-agent-policy:0")
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            result = await (await _run(env, "agent-policy", "I need access to prod-db please")).result()
+    assert (result.status, result.escalated, executed) == (RunStatus.COMPLETED, False, ["agent-policy:0"])
+    assert "under the pre-approval policy" in result.answer
 
 
 async def test_the_approver_s_shorter_lease_reaches_the_tool() -> None:

@@ -14,6 +14,8 @@ from api.ports import (
     DocumentCatalog,
     IncidentFeed,
     LoadGauges,
+    NotificationFeed,
+    Notifier,
     ObjectStore,
     ProcessingDocuments,
     RequestLog,
@@ -66,6 +68,9 @@ class DecisionOutcome:
     approval_id: str
     run_id: str
     approved: bool
+    requester_id: str = ""
+    target: str = ""
+    role: str = ""
 
 
 def parse_groups(raw: str) -> list[str]:
@@ -85,12 +90,13 @@ def can_view_inbox(user: UserContext) -> bool:
     return APPROVER_GROUP in user.groups or ESCALATION_GROUP in user.groups
 
 
-def sees_only_escalated(user: UserContext) -> bool:
-    return APPROVER_GROUP not in user.groups
-
-
-def can_decide(user: UserContext, escalated: bool) -> bool:
-    return APPROVER_GROUP in user.groups or (escalated and ESCALATION_GROUP in user.groups)
+def can_decide(user: UserContext, approval: Mapping[str, Any]) -> bool:
+    if ESCALATION_GROUP in user.groups and (
+        approval.get("escalated") or approval.get("approver_group") == ESCALATION_GROUP
+    ):
+        return True
+    group = approval.get("approver_group") or APPROVER_GROUP
+    return group in user.groups and approval.get("approver_id") in (None, user.user_id)
 
 
 def check_sharing(user: UserContext, groups: list[str]) -> None:
@@ -317,7 +323,9 @@ async def approvals_for(
 ) -> list[dict[str, object]]:
     if not can_view_inbox(user):
         raise ForbiddenError("Only approvers can see the approvals inbox")
-    items = await inbox.pending(sees_only_escalated(user))
+    items = [
+        item for item in await inbox.pending() if item.get("requester_id") != user.user_id and can_decide(user, item)
+    ]
     if not lease_seconds:
         return items
     shortest = min(lease_seconds.values())
@@ -331,15 +339,37 @@ async def decide(
         row = await workspace.lock(approval_id)
         if row is None:
             raise NotFoundError("Approval not found")
-        run_id, status, escalated, requester_id = row
-        if status != "PENDING":
-            raise ConflictError(f"Approval is already {status}")
-        if requester_id == user.user_id:
+        if row["status"] != "PENDING":
+            raise ConflictError(f"Approval is already {row['status']}")
+        if row["requester_id"] == user.user_id:
             raise ForbiddenError("You cannot approve your own request")
-        if not can_decide(user, escalated):
-            raise ForbiddenError("You cannot decide this approval")
+        if not can_decide(user, row):
+            raise ForbiddenError("This approval was routed to someone else")
         await workspace.record(approval_id, user.user_id, approved, note.strip())
-    return DecisionOutcome(approval_id=approval_id, run_id=run_id, approved=approved)
+    return DecisionOutcome(
+        approval_id, row["run_id"], approved, row["requester_id"], str(row["target"] or ""), str(row["role"] or "")
+    )
+
+
+async def notifications_for(user: UserContext, feed: NotificationFeed) -> dict[str, Any]:
+    items = await feed.recent(user.user_id)
+    return {"items": items, "unread": sum(1 for item in items if not item["read"])}
+
+
+async def mark_notifications_read(user: UserContext, feed: NotificationFeed, ids: Sequence[int] | None) -> int:
+    return await feed.mark_read(user.user_id, ids)
+
+
+async def announce_decision(outcome: DecisionOutcome, user: UserContext, note: str, notifier: Notifier) -> None:
+    verdict = "approved" if outcome.approved else "denied"
+    reason = note.strip()
+    await notifier.notify(
+        (outcome.requester_id,),
+        "approval",
+        f"Your {outcome.role} access to {outcome.target} was {verdict}",
+        f"{user.user_id} {verdict} it: {reason}" if reason else f"{user.user_id} {verdict} it.",
+        "#requests",
+    )
 
 
 async def incidents_for(user: UserContext, feed: IncidentFeed) -> list[dict[str, Any]]:

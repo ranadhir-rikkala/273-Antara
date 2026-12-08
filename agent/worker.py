@@ -4,6 +4,7 @@ from datetime import timedelta
 from temporalio.worker import Worker
 
 from agent.activities import (
+    apply_policy,
     classify_request,
     escalate_approval,
     execute_tool,
@@ -34,6 +35,7 @@ async def main() -> None:
                 revoke_access,
                 execute_tool,
                 open_approval,
+                apply_policy,
                 escalate_approval,
                 expire_approval,
                 report_incident,

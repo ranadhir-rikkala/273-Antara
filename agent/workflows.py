@@ -30,7 +30,7 @@ with workflow.unsafe.imports_passed_through():
         ToolRequest,
         ToolResult,
     )
-    from common.names import Activities, Queries, Signals, Workflows
+    from common.names import POLICY_APPROVER, Activities, Queries, Signals, Workflows
     from common.queues import AGENT, TOOLS
     from common.retry import DEFAULT_RETRY, PATIENT_RETRY
 
@@ -279,6 +279,16 @@ class AgentRunWorkflow:
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=DEFAULT_RETRY,
         )
+        if workflow.patched("approval-policy") and await workflow.execute_activity(
+            Activities.APPLY_POLICY,
+            self._state.approval_id,
+            result_type=bool,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=DEFAULT_RETRY,
+        ):
+            self._approved_by = POLICY_APPROVER
+            return APPROVED
         self._state.status = RunStatus.WAITING_APPROVAL
         try:
             await workflow.wait_condition(lambda: self._decision is not None, timeout=ESCALATE_AFTER)

@@ -68,6 +68,7 @@ include = [
     "agent/summary.py",
     "agent/memory.py",
     "agent/guard.py",
+    "agent/routing.py",
     "ingest/dispatch.py",
     "api/admission.py",
     "api/surfaces.py",

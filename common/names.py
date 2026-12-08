@@ -1,3 +1,6 @@
+POLICY_APPROVER = "policy"
+
+
 class Workflows:
     INGEST = "IngestWorkflow"
     AGENT_RUN = "AgentRunWorkflow"
@@ -19,6 +22,7 @@ class Activities:
     GENERATE = "generate_answer"
     EXECUTE_TOOL = "execute_tool"
     OPEN_APPROVAL = "open_approval"
+    APPLY_POLICY = "apply_policy"
     ESCALATE_APPROVAL = "escalate_approval"
     EXPIRE_APPROVAL = "expire_approval"
     CLASSIFY = "classify_request"

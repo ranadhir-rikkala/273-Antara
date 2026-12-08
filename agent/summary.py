@@ -1,6 +1,7 @@
 from typing import Any
 
 from common.models import IncidentResult
+from common.names import POLICY_APPROVER
 
 
 def ticket_reference(ticket_id: str) -> str:
@@ -15,7 +16,13 @@ def summarize_tool_result(tool: str, output: dict[str, Any], approved_by: str | 
             return "I couldn't find that ticket among yours. Check the ticket ID and try again."
         return f"Ticket {ticket_reference(output['ticket_id'])} ({output['title']}) is {output['status']}."
     if tool == "request_access":
-        approver = f" after {approved_by} approved it" if approved_by else ""
+        approver = (
+            " under the pre-approval policy"
+            if approved_by == POLICY_APPROVER
+            else f" after {approved_by} approved it"
+            if approved_by
+            else ""
+        )
         granted = f"Your {output['role']} access to {output['system']} was granted{approver}."
         if "lease_seconds" not in output:
             return granted

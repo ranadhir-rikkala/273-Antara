@@ -67,6 +67,38 @@ class RoleChange:
 
 
 @dataclass(frozen=True)
+class Resource:
+    resource_id: str
+    name: str
+    kind: str
+    risk: str
+    aliases: tuple[str, ...] = ()
+    auto_approve_read: bool = False
+    owner_group: str = "managers"
+    connector: str = "simulated"
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class ApprovalRoute:
+    approver_id: str | None
+    approver_group: str
+    risk: str
+    resource_id: str | None
+    target: str
+    auto_approve: bool
+    note: str
+
+
+@dataclass(frozen=True)
+class ApprovalSummary:
+    approval_id: str
+    requester_id: str
+    target: str
+    role: str
+
+
+@dataclass(frozen=True)
 class QueueStats:
     backlog: int
     pollers: int

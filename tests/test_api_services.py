@@ -9,6 +9,8 @@ from tests.fakes import (
     FakeCatalog,
     FakeInbox,
     FakeLoadGauges,
+    FakeNotificationFeed,
+    FakeNotifier,
     FakeObjectStore,
     FakeProcessingDocuments,
 )
@@ -498,8 +500,11 @@ async def test_an_incident_shows_the_latest_update_to_its_reporters() -> None:
 
 async def test_each_approval_says_how_long_the_access_would_last() -> None:
     class Inbox(FakeInbox):
-        async def pending(self, escalated_only: bool) -> list[dict[str, object]]:
-            return [{"approval_id": "a1", "role": "read"}, {"approval_id": "a2", "role": "admin"}]
+        async def pending(self) -> list[dict[str, object]]:
+            return [
+                {"approval_id": "a1", "role": "read", "escalated": False},
+                {"approval_id": "a2", "role": "admin", "escalated": False},
+            ]
 
     leases = {"read": 2_592_000, "write": 604_800}
     items = await services.approvals_for(CAROL, Inbox(), leases)
@@ -721,3 +726,69 @@ async def test_load_sampling_keeps_the_queue_backlogs_when_the_database_cannot_b
     await services.sample_load(["reconciler"], FakeBacklogReader({"reconciler": 1}), documents, gauges)
     assert gauges.backlogs == {"reconciler": 1}
     assert gauges.processing == []
+
+
+ROUTED = {
+    "to-carol": ("run-1", "PENDING", False, "alice", "carol", "managers"),
+    "to-frank": ("run-2", "PENDING", False, "bob", "frank", "managers"),
+    "high-risk": ("run-3", "PENDING", False, "alice", None, "security-leads"),
+    "anyone": ("run-4", "PENDING", False, "alice", None, "managers"),
+    "escalated": ("run-5", "PENDING", True, "bob", "frank", "managers"),
+}
+
+
+async def test_each_approver_sees_only_what_was_routed_to_them() -> None:
+    inbox = FakeInbox(dict(ROUTED))
+    carol = [item["approval_id"] for item in await services.approvals_for(CAROL, inbox)]
+    dave = [item["approval_id"] for item in await services.approvals_for(DAVE, inbox)]
+    assert carol == ["to-carol", "anyone"]
+    assert dave == ["high-risk", "escalated"]
+
+
+async def test_an_approval_routed_to_someone_else_cannot_be_decided() -> None:
+    inbox = FakeInbox(dict(ROUTED))
+    with pytest.raises(services.ForbiddenError):
+        await services.decide("to-frank", CAROL, True, inbox)
+    with pytest.raises(services.ForbiddenError):
+        await services.decide("high-risk", CAROL, True, inbox)
+    outcome = await services.decide("high-risk", DAVE, True, inbox)
+    assert (outcome.requester_id, outcome.target, outcome.role) == ("alice", "prod-db", "read")
+
+
+async def test_the_requester_hears_the_decision() -> None:
+    notifier = FakeNotifier()
+    outcome = services.DecisionOutcome("a1", "run-1", False, "alice", "Payroll database", "write")
+    await services.announce_decision(outcome, CAROL, "Use the reporting replica.", notifier)
+    approved = services.DecisionOutcome("a2", "run-2", True, "alice", "Jira", "read")
+    await services.announce_decision(approved, CAROL, "", notifier)
+    assert notifier.sent == [
+        (
+            ("alice",),
+            "approval",
+            "Your write access to Payroll database was denied",
+            "carol denied it: Use the reporting replica.",
+            "#requests",
+        ),
+        (("alice",), "approval", "Your read access to Jira was approved", "carol approved it.", "#requests"),
+    ]
+
+
+BELL = (
+    {"notification_id": 3, "title": "Your read access to Jira was approved", "read": False},
+    {"notification_id": 2, "title": "Alice asks for write access", "read": False},
+    {"notification_id": 1, "title": "Older", "read": True},
+)
+
+
+async def test_the_bell_shows_your_own_notifications_and_counts_the_unread_ones() -> None:
+    feed = FakeNotificationFeed(BELL)
+    bell = await services.notifications_for(ALICE, feed)
+    assert (bell["unread"], [item["notification_id"] for item in bell["items"]]) == (2, [3, 2, 1])
+    assert feed.asked == ["alice"]
+
+
+async def test_notifications_are_marked_read_for_their_owner_only() -> None:
+    feed = FakeNotificationFeed(BELL)
+    assert await services.mark_notifications_read(ALICE, feed, [3]) == 1
+    assert await services.mark_notifications_read(ALICE, feed, None) == 1
+    assert feed.marked == [("alice", [3]), ("alice", None)]

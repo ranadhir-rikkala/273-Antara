@@ -112,12 +112,20 @@ async def test_approval_inbox_lists_and_records_decisions(db) -> None:
             ).fetchone()
         )[0]
     inbox = PostgresApprovalInbox(db)
-    assert [row["approval_id"] for row in await inbox.pending(escalated_only=True)] == [approval_id]
+    [row] = await inbox.pending()
+    assert (row["approval_id"], row["escalated"], row["approver_id"], row["target"]) == (approval_id, True, None, "vpn")
     async with inbox.begin() as workspace:
-        assert await workspace.lock(approval_id) == ("run-9", "PENDING", True, "alice")
+        locked = await workspace.lock(approval_id)
+        assert (locked["run_id"], locked["status"], locked["escalated"], locked["requester_id"]) == (
+            "run-9",
+            "PENDING",
+            True,
+            "alice",
+        )
+        assert (locked["target"], locked["role"], locked["approver_group"]) == ("vpn", "user", None)
         assert await workspace.lock("missing") is None
         await workspace.record(approval_id, "dave", True, "Read only, please")
-    assert await inbox.pending(escalated_only=False) == []
+    assert await inbox.pending() == []
     async with db.connection() as conn:
         note = await (
             await conn.execute("SELECT decision_note FROM approvals WHERE approval_id::text = %s", (approval_id,))

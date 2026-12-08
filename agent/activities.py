@@ -12,6 +12,7 @@ from agent.postgres import (
     PostgresToolUnitOfWork,
 )
 from agent.tools import genai_tool
+from api.directory.postgres import PostgresDirectory
 from common.config import settings
 from common.db import pool
 from common.llm import model_session
@@ -30,6 +31,8 @@ from common.models import (
     ToolResult,
 )
 from common.names import Activities, Errors
+from common.notifications import PostgresNotifier
+from common.resources import PostgresResources
 from ingest.retrieval import search_index
 
 
@@ -81,19 +84,34 @@ def tool_unit_of_work(db: AsyncConnectionPool) -> PostgresToolUnitOfWork:
 @activity.defn(name=Activities.OPEN_APPROVAL)
 async def open_approval(request: ApprovalOpenRequest) -> str:
     db = await pool()
-    return await services.open_approval(request, PostgresApprovalStore(db), PostgresAuditLog(db))
+    return await services.open_approval(
+        request,
+        PostgresApprovalStore(db),
+        PostgresAuditLog(db),
+        PostgresDirectory(db),
+        PostgresResources(db),
+        PostgresNotifier(db),
+    )
+
+
+@activity.defn(name=Activities.APPLY_POLICY)
+async def apply_policy(approval_id: str) -> bool:
+    db = await pool()
+    return await services.apply_policy(
+        approval_id, PostgresApprovalStore(db), PostgresAuditLog(db), PostgresNotifier(db)
+    )
 
 
 @activity.defn(name=Activities.ESCALATE_APPROVAL)
 async def escalate_approval(approval_id: str) -> None:
     db = await pool()
-    await services.escalate_approval(approval_id, PostgresApprovalStore(db), PostgresAuditLog(db))
+    await services.escalate_approval(approval_id, PostgresApprovalStore(db), PostgresAuditLog(db), PostgresNotifier(db))
 
 
 @activity.defn(name=Activities.EXPIRE_APPROVAL)
 async def expire_approval(approval_id: str) -> None:
     db = await pool()
-    await services.expire_approval(approval_id, PostgresApprovalStore(db), PostgresAuditLog(db))
+    await services.expire_approval(approval_id, PostgresApprovalStore(db), PostgresAuditLog(db), PostgresNotifier(db))
 
 
 @activity.defn(name=Activities.REPORT_INCIDENT)

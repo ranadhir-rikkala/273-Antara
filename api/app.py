@@ -42,6 +42,7 @@ from common.config import settings
 from common.db import pool
 from common.models import AgentRunRequest, AgentRunState, ApprovalDecision, ConversationTurn, UserContext
 from common.names import Signals, Workflows
+from common.notifications import PostgresNotificationFeed, PostgresNotifier
 from common.queue_stats import TemporalBacklogReader
 from common.queues import AGENT, INGEST_CPU
 from common.storage import S3ObjectStore
@@ -139,6 +140,14 @@ async def catalog() -> PostgresDocumentCatalog:
 
 async def inbox() -> PostgresApprovalInbox:
     return PostgresApprovalInbox(await pool())
+
+
+async def notifier() -> PostgresNotifier:
+    return PostgresNotifier(await pool())
+
+
+async def notification_feed() -> PostgresNotificationFeed:
+    return PostgresNotificationFeed(await pool())
 
 
 def objects() -> S3ObjectStore:
@@ -670,6 +679,26 @@ async def list_approvals(
         raise HTTPException(status_code=403, detail=str(error)) from error
 
 
+class NotificationsRead(BaseModel):
+    ids: list[int] | None = Field(default=None, max_length=200)
+
+
+@app.get("/notifications")
+async def list_notifications(
+    user: UserContext = Depends(current_user), feed: PostgresNotificationFeed = Depends(notification_feed)
+) -> dict[str, object]:
+    return await services.notifications_for(user, feed)
+
+
+@app.post("/notifications/read")
+async def read_notifications(
+    body: NotificationsRead,
+    user: UserContext = Depends(current_user),
+    feed: PostgresNotificationFeed = Depends(notification_feed),
+) -> dict[str, int]:
+    return {"marked": await services.mark_notifications_read(user, feed, body.ids)}
+
+
 @app.post("/approvals/{approval_id}/decision", status_code=202)
 async def decide(
     approval_id: str,
@@ -677,6 +706,7 @@ async def decide(
     user: UserContext = Depends(current_user),
     client: Client = Depends(temporal),
     approvals: PostgresApprovalInbox = Depends(inbox),
+    notices: PostgresNotifier = Depends(notifier),
 ) -> dict[str, str]:
     try:
         outcome = await services.decide(approval_id, user, body.approved, approvals, body.comment)
@@ -691,6 +721,7 @@ async def decide(
         approved=body.approved, approver_id=user.user_id, comment=body.comment, lease_seconds=lease
     )
     await client.get_workflow_handle(outcome.run_id).signal(Signals.APPROVAL, decision)
+    await services.announce_decision(outcome, user, body.comment, notices)
     return {
         "approval_id": approval_id,
         "run_id": outcome.run_id,

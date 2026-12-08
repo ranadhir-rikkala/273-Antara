@@ -6,12 +6,15 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from common.models import (
+    ApprovalRoute,
+    ApprovalSummary,
     CachedAnswer,
     ChunkResult,
     DirectoryEntry,
     IncidentResult,
     IngestRequest,
     QueueStats,
+    Resource,
     RoleChange,
     ToolCall,
 )
@@ -146,16 +149,44 @@ class FakeApprovalStore:
         self.opened: dict[str, dict[str, Any]] = {}
         self.escalated: list[str] = []
         self.expired: list[str] = []
+        self.auto_approved: list[str] = []
+        self.routes: dict[str, ApprovalRoute] = {}
+        self.summaries: dict[str, ApprovalSummary] = {}
+        self.pending: set[str] = set()
 
-    async def open(self, approval_key: str, run_id: str, requester_id: str, call: ToolCall) -> str:
+    async def open(
+        self, approval_key: str, run_id: str, requester_id: str, call: ToolCall, route: ApprovalRoute
+    ) -> tuple[str, bool]:
+        created = approval_key not in self.opened
         self.opened.setdefault(approval_key, {"id": f"approval-{len(self.opened) + 1}", "run_id": run_id})
-        return self.opened[approval_key]["id"]
+        approval_id = self.opened[approval_key]["id"]
+        if created:
+            self.routes[approval_id] = route
+            role = str(call.arguments.get("role") or "read")
+            self.summaries[approval_id] = ApprovalSummary(approval_id, requester_id, route.target, role)
+            self.pending.add(approval_id)
+        return approval_id, created
 
-    async def escalate(self, approval_id: str) -> None:
+    def _settle(self, approval_id: str) -> ApprovalSummary | None:
+        if approval_id not in self.pending:
+            return None
+        self.pending.discard(approval_id)
+        return self.summaries[approval_id]
+
+    async def escalate(self, approval_id: str) -> ApprovalSummary | None:
         self.escalated.append(approval_id)
+        return self.summaries.get(approval_id) if approval_id in self.pending else None
 
-    async def expire(self, approval_id: str) -> None:
+    async def expire(self, approval_id: str) -> ApprovalSummary | None:
         self.expired.append(approval_id)
+        return self._settle(approval_id)
+
+    async def auto_approve(self, approval_id: str) -> ApprovalSummary | None:
+        route = self.routes.get(approval_id)
+        if route is None or not route.auto_approve:
+            return None
+        self.auto_approved.append(approval_id)
+        return self._settle(approval_id)
 
 
 class _IncidentWorkspace:
@@ -434,34 +465,45 @@ class FakeCatalog:
         return len(self.uploads)
 
 
+def _approval_row(approval_id: str, row: tuple) -> dict[str, Any]:
+    run_id, status, escalated, requester, *route = row
+    approver_id, approver_group = (route + [None, None])[:2]
+    return {
+        "approval_id": approval_id,
+        "run_id": run_id,
+        "status": status,
+        "escalated": escalated,
+        "requester_id": requester,
+        "approver_id": approver_id,
+        "approver_group": approver_group,
+        "target": "prod-db",
+        "role": "read",
+    }
+
+
 class _DecisionWorkspace:
     def __init__(self, inbox: "FakeInbox") -> None:
         self._inbox = inbox
 
-    async def lock(self, approval_id: str) -> tuple[str, str, bool, str] | None:
-        return self._inbox.rows.get(approval_id)
+    async def lock(self, approval_id: str) -> dict[str, Any] | None:
+        row = self._inbox.rows.get(approval_id)
+        return _approval_row(approval_id, row) if row else None
 
     async def record(self, approval_id: str, approver_id: str, approved: bool, note: str = "") -> None:
         self._inbox.notes[approval_id] = note
-        run_id, _, escalated, requester = self._inbox.rows[approval_id]
-        self._inbox.rows[approval_id] = (run_id, "APPROVED" if approved else "DENIED", escalated, requester)
+        run_id, _, escalated, requester, *route = self._inbox.rows[approval_id]
+        self._inbox.rows[approval_id] = (run_id, "APPROVED" if approved else "DENIED", escalated, requester, *route)
         self._inbox.decided_by[approval_id] = approver_id
 
 
 class FakeInbox:
-    def __init__(self, rows: dict[str, tuple[str, str, bool, str]] | None = None) -> None:
+    def __init__(self, rows: dict[str, tuple] | None = None) -> None:
         self.rows = rows or {}
         self.decided_by: dict[str, str] = {}
         self.notes: dict[str, str] = {}
-        self.pending_queries: list[bool] = []
 
-    async def pending(self, escalated_only: bool) -> list[dict[str, Any]]:
-        self.pending_queries.append(escalated_only)
-        return [
-            {"approval_id": key, "escalated": escalated}
-            for key, (_, status, escalated, _requester) in self.rows.items()
-            if status == "PENDING" and (escalated or not escalated_only)
-        ]
+    async def pending(self) -> list[dict[str, Any]]:
+        return [_approval_row(key, row) for key, row in self.rows.items() if row[1] == "PENDING"]
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[_DecisionWorkspace]:
@@ -563,3 +605,48 @@ class FakeRoleChanges:
         if groups is not None:
             self.directory.entries[change.user_id].groups = groups
         return True
+
+
+DEMO_RESOURCES = (
+    Resource("prod-db", "Production database", "database", "medium", ("production database", "prod-db", "prod db")),
+    Resource("payroll-db", "Payroll database", "database", "high", ("payroll",)),
+    Resource("jira", "Jira", "saas", "low", ("jira",), auto_approve_read=True),
+)
+
+
+class FakeResources:
+    def __init__(self, resources: Sequence[Resource] = DEMO_RESOURCES) -> None:
+        self.resources = list(resources)
+
+    async def all(self) -> list[Resource]:
+        return list(self.resources)
+
+
+class FakeNotifier:
+    def __init__(self) -> None:
+        self.sent: list[tuple[Any, str, str, str, str]] = []
+
+    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None:
+        self.sent.append((tuple(user_ids), kind, title, body, link))
+
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None:
+        self.sent.append((f"group:{group}", kind, title, body, link))
+
+
+class FakeNotificationFeed:
+    def __init__(self, items: Sequence[dict[str, Any]] = ()) -> None:
+        self.items = [dict(item) for item in items]
+        self.asked: list[str] = []
+        self.marked: list[tuple[str, list[int] | None]] = []
+
+    async def recent(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        self.asked.append(user_id)
+        return [dict(item) for item in self.items[:limit]]
+
+    async def mark_read(self, user_id: str, notification_ids: Sequence[int] | None = None) -> int:
+        ids = None if notification_ids is None else list(notification_ids)
+        self.marked.append((user_id, ids))
+        fresh = [item for item in self.items if not item["read"] and (ids is None or item["notification_id"] in ids)]
+        for item in fresh:
+            item["read"] = True
+        return len(fresh)

@@ -156,18 +156,43 @@ class PostgresDocumentCatalog:
         }
 
 
+APPROVAL_COLUMNS = (
+    "approval_id::text, run_id, status, escalated, requester_id, system, role, reason, approver_id, approver_group, "
+    "risk, resource_id, COALESCE(NULLIF(target, ''), system), route_note, created_at"
+)
+APPROVAL_KEYS = (
+    "approval_id",
+    "run_id",
+    "status",
+    "escalated",
+    "requester_id",
+    "system",
+    "role",
+    "reason",
+    "approver_id",
+    "approver_group",
+    "risk",
+    "resource_id",
+    "target",
+    "route_note",
+)
+
+
+def _approval(row: tuple) -> dict[str, Any]:
+    return {**dict(zip(APPROVAL_KEYS, row[:-1], strict=True)), "created_at": row[-1].isoformat()}
+
+
 class _DecisionWorkspace:
     def __init__(self, conn: AsyncConnection) -> None:
         self._conn = conn
 
-    async def lock(self, approval_id: str) -> tuple[str, str, bool, str] | None:
+    async def lock(self, approval_id: str) -> dict[str, Any] | None:
         row = await (
             await self._conn.execute(
-                "SELECT run_id, status, escalated, requester_id FROM approvals WHERE approval_id::text = %s FOR UPDATE",
-                (approval_id,),
+                f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE approval_id::text = %s FOR UPDATE", (approval_id,)
             )
         ).fetchone()
-        return None if row is None else (row[0], row[1], row[2], row[3])
+        return None if row is None else _approval(row)
 
     async def record(self, approval_id: str, approver_id: str, approved: bool, note: str) -> None:
         await self._conn.execute(
@@ -181,17 +206,14 @@ class PostgresApprovalInbox:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
 
-    async def pending(self, escalated_only: bool) -> list[dict[str, Any]]:
+    async def pending(self) -> list[dict[str, Any]]:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT approval_id::text, run_id, requester_id, system, role, reason, escalated, created_at "
-                    "FROM approvals WHERE status = 'PENDING' AND (escalated OR NOT %s) ORDER BY created_at",
-                    (escalated_only,),
+                    f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE status = 'PENDING' ORDER BY created_at"
                 )
             ).fetchall()
-        keys = ("approval_id", "run_id", "requester_id", "system", "role", "reason", "escalated")
-        return [{**dict(zip(keys, row[:7], strict=True)), "created_at": row[7].isoformat()} for row in rows]
+        return [_approval(row) for row in rows]
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[_DecisionWorkspace]:

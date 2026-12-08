@@ -10,6 +10,7 @@ LOGIC = [
     "agent/ports.py",
     "agent/services.py",
     "agent/guard.py",
+    "agent/routing.py",
     "agent/memory.py",
     "agent/summary.py",
     "agent/tools.py",

@@ -68,3 +68,9 @@ def test_a_reporter_joining_an_incident_sees_the_latest_service_desk_update() ->
         "This matches incident INC-8dd1c866 (VPN is down), which 2 other people have reported. "
         "Latest from the service desk: Moving users to the west gateway."
     )
+
+
+def test_policy_grants_say_so() -> None:
+    assert summarize_tool_result("request_access", {"system": "Jira", "role": "read"}, "policy") == (
+        "Your read access to Jira was granted under the pre-approval policy."
+    )

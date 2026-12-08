@@ -8,7 +8,7 @@ from agent.postgres import (
     PostgresToolUnitOfWork,
 )
 from api.postgres import PostgresDocumentCatalog
-from common.models import ChunkResult, ToolCall
+from common.models import ApprovalRoute, ChunkResult, ToolCall
 from tests.integration.conftest import vector
 
 pytestmark = pytest.mark.integration
@@ -53,11 +53,16 @@ async def test_ticket_lookup_is_scoped_to_the_requester_and_tolerates_bad_ids(db
 
 async def test_granting_access_marks_the_approved_request_granted(db) -> None:
     store = PostgresApprovalStore(db)
-    approval_id = await store.open(
-        "run-3:0", "run-3", "alice", ToolCall("request_access", {"system": "vpn", "role": "user"})
+    approval_id, created = await store.open(
+        "run-3:0", "run-3", "alice", ToolCall("request_access", {"system": "vpn", "role": "user"}), ROUTE
     )
-    assert await store.open("run-3:0", "run-3", "alice", ToolCall("request_access", {})) == approval_id
-    await store.escalate(approval_id)
+    assert await store.open("run-3:0", "run-3", "alice", ToolCall("request_access", {}), ROUTE) == (
+        approval_id,
+        False,
+    )
+    assert created is True
+    escalated = await store.escalate(approval_id)
+    assert (escalated.requester_id, escalated.target, escalated.role) == ("alice", "VPN", "user")
     async with db.connection() as conn:
         await conn.execute("UPDATE approvals SET status = 'APPROVED' WHERE approval_id = %s", (approval_id,))
     async with PostgresToolUnitOfWork(db).begin() as workspace:
@@ -138,16 +143,16 @@ async def test_audit_log_records_entries(db) -> None:
 
 async def test_expiring_only_touches_pending_approvals(db) -> None:
     store = PostgresApprovalStore(db)
-    pending = await store.open(
-        "run-7:0", "run-7", "alice", ToolCall("request_access", {"system": "vpn", "role": "read"})
+    pending, _ = await store.open(
+        "run-7:0", "run-7", "alice", ToolCall("request_access", {"system": "vpn", "role": "read"}), ROUTE
     )
-    decided = await store.open(
-        "run-8:0", "run-8", "alice", ToolCall("request_access", {"system": "vpn", "role": "read"})
+    decided, _ = await store.open(
+        "run-8:0", "run-8", "alice", ToolCall("request_access", {"system": "vpn", "role": "read"}), ROUTE
     )
     async with db.connection() as conn:
         await conn.execute("UPDATE approvals SET status = 'APPROVED' WHERE approval_id = %s", (decided,))
-    await store.expire(pending)
-    await store.expire(decided)
+    assert (await store.expire(pending)).approval_id == pending
+    assert await store.expire(decided) is None
     async with db.connection() as conn:
         rows = dict(await (await conn.execute("SELECT run_id, status FROM approvals")).fetchall())
     assert rows == {"run-7": "EXPIRED", "run-8": "APPROVED"}
@@ -172,3 +177,26 @@ async def test_a_grant_expires_after_its_lease_and_is_revoked_only_once(db) -> N
             await conn.execute("SELECT revoked_at IS NOT NULL FROM access_grants WHERE grant_id = %s", (grant_id,))
         ).fetchone()
     assert revoked == (True,)
+
+
+ROUTE = ApprovalRoute("carol", "managers", "medium", None, "VPN", False, "Routed to Carol")
+
+
+async def test_an_approval_keeps_its_route_and_policy_can_approve_it(db) -> None:
+    store = PostgresApprovalStore(db)
+    auto = ApprovalRoute(None, "policy", "low", "jira", "Jira", True, "Pre-approved")
+    approval_id, _ = await store.open("run-21:0", "run-21", "alice", ToolCall("request_access", {"role": "read"}), auto)
+    manual, _ = await store.open("run-22:0", "run-22", "alice", ToolCall("request_access", {"role": "read"}), ROUTE)
+    approved = await store.auto_approve(approval_id)
+    assert (approved.requester_id, approved.target, approved.role) == ("alice", "Jira", "read")
+    assert await store.auto_approve(approval_id) is None
+    assert await store.auto_approve(manual) is None
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                "SELECT status, decided_by, approver_group, risk, resource_id, target, route_note FROM approvals "
+                "WHERE approval_id = %s",
+                (approval_id,),
+            )
+        ).fetchone()
+    assert row == ("APPROVED", "policy", "policy", "low", "jira", "Jira", "Pre-approved")

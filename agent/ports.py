@@ -2,7 +2,17 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
-from common.models import CachedAnswer, ChunkResult, IncidentResult, ToolCall, UserContext
+from common.models import (
+    ApprovalRoute,
+    ApprovalSummary,
+    CachedAnswer,
+    ChunkResult,
+    DirectoryEntry,
+    IncidentResult,
+    Resource,
+    ToolCall,
+    UserContext,
+)
 
 
 class ChatModel(Protocol):
@@ -53,11 +63,29 @@ class ToolUnitOfWork(Protocol):
 
 
 class ApprovalStore(Protocol):
-    async def open(self, approval_key: str, run_id: str, requester_id: str, call: ToolCall) -> str: ...
+    async def open(
+        self, approval_key: str, run_id: str, requester_id: str, call: ToolCall, route: ApprovalRoute
+    ) -> tuple[str, bool]: ...
 
-    async def escalate(self, approval_id: str) -> None: ...
+    async def escalate(self, approval_id: str) -> ApprovalSummary | None: ...
 
-    async def expire(self, approval_id: str) -> None: ...
+    async def expire(self, approval_id: str) -> ApprovalSummary | None: ...
+
+    async def auto_approve(self, approval_id: str) -> ApprovalSummary | None: ...
+
+
+class People(Protocol):
+    async def get(self, user_id: str) -> DirectoryEntry | None: ...
+
+
+class Resources(Protocol):
+    async def all(self) -> list[Resource]: ...
+
+
+class Notifier(Protocol):
+    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None: ...
+
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None: ...
 
 
 class IncidentWorkspace(Protocol):
