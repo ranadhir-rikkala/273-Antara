@@ -230,11 +230,9 @@ def hygiene(grants: list[Row], period: Period) -> dict[str, Any]:
 
 
 def active(evidence: Evidence, period: Period) -> set[str]:
-    return (
-        {row["actor_id"] for row in evidence.asks if period.holds(row["at"])}
-        | {row["requester_id"] for row in evidence.tickets if period.holds(row["created_at"])}
-        | {row["requester_id"] for row in evidence.requests if period.holds(row["created_at"])}
-    )
+    return {row["actor_id"] for row in evidence.asks if period.holds(row["at"])} | {
+        row["requester_id"] for row in evidence.requests if period.holds(row["created_at"])
+    }
 
 
 def weekly_active(evidence: Evidence, moment: datetime) -> int:

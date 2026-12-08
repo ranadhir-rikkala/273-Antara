@@ -312,7 +312,7 @@ async def test_hours_and_money_saved_follow_the_stated_assumptions() -> None:
     assert (await month(assume=custom))["savings"]["money"] == 550
 
 
-async def test_adoption_counts_anyone_who_asked_filed_or_requested() -> None:
+async def test_adoption_counts_people_who_asked_the_assistant_or_requested_access() -> None:
     adoption = (await month())["adoption"]
     assert adoption == {
         "people": 10,
@@ -323,6 +323,8 @@ async def test_adoption_counts_anyone_who_asked_filed_or_requested() -> None:
     }
     small = (await month(northwind(headcount=3)))["adoption"]
     assert (small["people"], small["adoption_rate"]) == (6, 0.6667)
+    walk_in = northwind(ticket_lifecycles=[*TICKETS, ticket("nina", "Printer jammed", 2 * D, None, False)])
+    assert (await month(walk_in))["adoption"]["active_people"] == 6
 
 
 async def test_topics_group_questions_and_tickets_by_what_they_are_about() -> None:
