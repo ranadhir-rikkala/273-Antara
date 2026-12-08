@@ -1,6 +1,6 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
-  ActivityIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, LogOutIcon,
+  ActivityIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
   MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
@@ -26,6 +26,7 @@ import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
+import { CatalogPage } from "@/pages/catalog";
 import { GkeArchitecturePage } from "@/pages/gke-architecture";
 import { AssistantPage } from "@/pages/assistant";
 import { DeskPage, useDeskQueue } from "@/pages/desk";
@@ -34,9 +35,9 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people";
+type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog";
 const PAGES: Record<PageKey, ComponentType> = {
-  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage,
+  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -165,6 +166,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
   };
   const nav: { key: PageKey; label: string; icon: ComponentType; show: boolean }[] = [
     { key: "requests", label: "My requests", icon: ClipboardListIcon, show: true },
+    { key: "catalog", label: "Access catalog", icon: KeyRoundIcon, show: true },
     { key: "documents", label: "Documents", icon: FileTextIcon, show: true },
     { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
     { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
