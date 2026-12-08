@@ -38,6 +38,7 @@ STALE_AFTER = timedelta(minutes=5)
 TOP = 8
 LIST_LIMIT = 8
 ATTENTION_LIMIT = 12
+ATTENTION_PER_KIND = 3
 UNANSWERED_LIMIT = 10
 TONE_ORDER = {"bad": 0, "warn": 1, "": 2}
 
@@ -552,6 +553,17 @@ async def activity(store: ActivityStats, win: Window, now: datetime, offset_minu
     }
 
 
+def _capped(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    shown: Counter = Counter()
+    kept = []
+    for item in sorted(items, key=lambda item: (TONE_ORDER[item["tone"]], item["at"])):
+        group = (item["kind"], item["tone"])
+        if shown[group] < ATTENTION_PER_KIND:
+            shown[group] += 1
+            kept.append(item)
+    return kept[:ATTENTION_LIMIT]
+
+
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
@@ -658,7 +670,6 @@ async def overview(
             for row in _stuck(documents, now, stale_after)
         ),
     ]
-    attention.sort(key=lambda item: (TONE_ORDER[item["tone"]], item["at"]))
     return {
         "tiles": {
             "answers": answers,
@@ -681,5 +692,5 @@ async def overview(
             "embedding_coverage": ratio(embedded, chunks),
         },
         "trend": trend,
-        "attention": [{**item, "at": _iso(item["at"])} for item in attention[:ATTENTION_LIMIT]],
+        "attention": [{**item, "at": _iso(item["at"])} for item in _capped(attention)],
     }

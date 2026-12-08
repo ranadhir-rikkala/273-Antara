@@ -591,6 +591,14 @@ async def test_knowledge_covers_status_embeddings_retrieval_and_gaps() -> None:
     assert view["deletions"] == {"requested": 2, "finished": 1, "median_seconds": 5.0}
 
 
+async def test_one_kind_of_problem_cannot_crowd_the_attention_list() -> None:
+    late = [{**OPEN_TICKETS[0], "ticket_id": f"t{n}", "created_at": at(-(10 + n) * H)} for n in range(5)]
+    view = await services.overview(Store(open_tickets=late, approvals_since=APPROVALS), DAY, NOW)
+    assert view["tiles"]["tickets_overdue"] == 5
+    kinds = [item["kind"] for item in view["attention"]]
+    assert kinds.count("ticket") == services.ATTENTION_PER_KIND and kinds.count("approval") == 2
+
+
 async def test_activity_shows_when_and_who_with_families_and_operator_events() -> None:
     view = await services.activity(everything(), DAY, NOW, -480)
     assert view["heatmap"]["grid"][0][9] == 4
