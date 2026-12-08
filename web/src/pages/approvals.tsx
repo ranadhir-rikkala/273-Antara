@@ -1,6 +1,6 @@
 import { KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
-import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
+import { Empty, ErrorText, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
@@ -16,7 +16,14 @@ export type Approval = {
   created_at?: string | null;
   lasts_seconds?: number | null;
   escalated?: boolean;
+  approver_id?: string | null;
+  approver_group?: string | null;
+  risk?: string | null;
+  target?: string | null;
+  route_note?: string | null;
 };
+
+const RISK_TONE: Record<string, Tone> = { low: "good", medium: "warn", high: "bad" };
 
 export function useApprovals() {
   const { has } = useSession();
@@ -73,9 +80,17 @@ function ApprovalCard({ item }: { item: Approval }) {
         </span>
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="font-semibold">{item.requester_id} wants {item.role} access to {item.system}</h3>
+            <h3 className="font-semibold">{item.requester_id} wants {item.role} access to {item.target || item.system}</h3>
+            {item.risk && <StatusBadge tone={RISK_TONE[item.risk] ?? ""}>{item.risk} risk</StatusBadge>}
             {item.escalated && <StatusBadge tone="warn">escalated</StatusBadge>}
           </div>
+          {item.route_note && (
+            <p className="text-muted-foreground text-xs">
+              {item.approver_id ? `Routed to ${item.approver_id}` : `Routed to ${item.approver_group || "managers"}`}
+              {" · "}
+              {item.route_note}
+            </p>
+          )}
           {item.reason ? (
             <blockquote className="text-muted-foreground border-s-2 ps-3 text-sm leading-relaxed">{item.reason}</blockquote>
           ) : (

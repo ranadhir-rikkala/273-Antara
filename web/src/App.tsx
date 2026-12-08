@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
+import { NotificationBell } from "@/components/notification-bell";
 import { PreviewProvider } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -179,9 +180,12 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
           <a href="#assistant" aria-label="Antara home" className="bg-foreground text-background flex size-8 items-center justify-center rounded-lg">
             <svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="9" fill="none" stroke="currentColor" strokeWidth="3.4" /><circle cx="16" cy="16" r="5" fill="currentColor" /></svg>
           </a>
-          <Button variant="ghost" size="icon" className="text-muted-foreground size-8" onClick={toggleSidebar} aria-label="Hide sidebar">
-            <PanelLeftIcon />
-          </Button>
+          <div className="flex items-center gap-0.5">
+            <NotificationBell />
+            <Button variant="ghost" size="icon" className="text-muted-foreground size-8" onClick={toggleSidebar} aria-label="Hide sidebar">
+              <PanelLeftIcon />
+            </Button>
+          </div>
         </div>
         <button
           type="button"
