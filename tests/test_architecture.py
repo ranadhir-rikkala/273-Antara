@@ -32,6 +32,7 @@ LOGIC = [
     "ingest/dispatch.py",
     "ingest/services.py",
     "notify/models.py",
+    "notify/render.py",
     "notify/routing.py",
     "reconciler/ports.py",
     "reconciler/services.py",

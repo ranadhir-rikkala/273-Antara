@@ -76,6 +76,7 @@ include = [
     "api/runs.py",
     "common/passwords.py",
     "notify/routing.py",
+    "notify/render.py",
 ]
 fail_under = 100
 show_missing = true
