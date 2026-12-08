@@ -5,7 +5,7 @@ source "$STATE_FILE"
 cd "$AWS_DIR/../.."
 OVERLAY="$AWS_DIR/overlay"
 MODELS="qwen2.5:1.5b nomic-embed-text"
-APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler"
+APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler notifier"
 
 [ -f "$OVERLAY/login.env" ] || "$AWS_DIR/secrets.sh"
 render() { kubectl kustomize --load-restrictor LoadRestrictionsNone "$OVERLAY" | sed "s/ANTARA_HOST/$HOST/g"; }

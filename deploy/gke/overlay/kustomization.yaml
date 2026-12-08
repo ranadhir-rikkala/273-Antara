@@ -15,6 +15,7 @@ patches:
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gke · regional"}
       - {op: add, path: /data/DEPLOYMENT_NAME, value: "GKE"}
       - {op: add, path: /data/CLOUD_PROJECT, value: "antara-273-gke"}
+      - {op: add, path: /data/ANTARA_PUBLIC_URL, value: "https://ANTARA_HOST"}
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
       - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
       - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
@@ -45,7 +46,7 @@ patches:
   - target: {kind: Deployment, name: "api|gateway|tools|ingest-gpu"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 250m, memory: 256Mi}}}
-  - target: {kind: Deployment, name: reconciler}
+  - target: {kind: Deployment, name: "reconciler|notifier"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 100m, memory: 128Mi}}}
   - target: {kind: Ingress, name: "antara|antara-tools"}

@@ -8,7 +8,7 @@ resources:
 
 patches:
   # One pod per stateless service.
-  - target: {kind: Deployment, name: "api|gateway|otel-collector|reconciler|temporal|temporal-ui|agent|tools|ingest-cpu|ingest-gpu"}
+  - target: {kind: Deployment, name: "api|gateway|otel-collector|reconciler|notifier|temporal|temporal-ui|agent|tools|ingest-cpu|ingest-gpu"}
     patch: |-
       - {op: replace, path: /spec/replicas, value: 1}
   # KEDA still scales the workers under load, within laptop limits.
@@ -43,7 +43,7 @@ patches:
       - {op: add, path: /data/EMBED_BATCH_SIZE, value: "8"}
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "local · k3s lite"}
   # Memory limits, so one runaway pod cannot starve the laptop.
-  - target: {kind: Deployment, name: "agent|tools|ingest-cpu|ingest-gpu|reconciler"}
+  - target: {kind: Deployment, name: "agent|tools|ingest-cpu|ingest-gpu|reconciler|notifier"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}}
   - target: {kind: Deployment, name: api}

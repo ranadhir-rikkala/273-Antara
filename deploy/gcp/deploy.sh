@@ -6,7 +6,7 @@ cd "$GCP_DIR/../.."
 OVERLAY="$GCP_DIR/overlay"
 MODELS="qwen2.5:7b nomic-embed-text"
 CAPPED="qwen2.5:7b-antara=qwen2.5:7b=6 nomic-embed-text:antara=nomic-embed-text:latest=2"
-APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler"
+APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler notifier"
 
 render() { kubectl kustomize --load-restrictor LoadRestrictionsNone "$OVERLAY" | sed "s/ANTARA_HOST/$HOST/g"; }
 has_models() {

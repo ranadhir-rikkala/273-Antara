@@ -113,8 +113,8 @@ case "${1:-}" in
     scripts/migrate.sh k3s
 
     step "Restarting the app on the new image and pinned models"
-    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do $K rollout restart "deploy/$name" > /dev/null; done
-    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do $K rollout status "deploy/$name" --timeout=300s > /dev/null; done
+    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do $K rollout restart "deploy/$name" > /dev/null; done
+    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do $K rollout status "deploy/$name" --timeout=300s > /dev/null; done
     wait_for "the API" "$URL/healthz"
 
     step "SigNoz dashboards"
@@ -136,8 +136,8 @@ case "${1:-}" in
     apply_overlay
     pin_models
     scripts/migrate.sh k3s > /dev/null
-    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do $K rollout restart "deploy/$name" > /dev/null; done
-    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do $K rollout status "deploy/$name" --timeout=300s > /dev/null; done
+    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do $K rollout restart "deploy/$name" > /dev/null; done
+    for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do $K rollout status "deploy/$name" --timeout=300s > /dev/null; done
     python3 scripts/signoz_dashboards.py --signoz "$SIGNOZ" --kubernetes
     echo "redeployed"
     ;;

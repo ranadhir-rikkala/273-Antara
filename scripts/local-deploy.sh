@@ -33,10 +33,10 @@ if [ "$(kubectl get namespace instana-agent -o jsonpath='{.status.phase}' 2>/dev
   kubectl apply -f deploy/instana/collector.yaml >/dev/null
 fi
 scripts/migrate.sh k3s
-for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do
+for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do
   kubectl -n antara rollout restart "deploy/$name" >/dev/null
 done
-for name in api gateway agent tools ingest-cpu ingest-gpu reconciler; do
+for name in api gateway agent tools ingest-cpu ingest-gpu reconciler notifier; do
   kubectl -n antara rollout status "deploy/$name" --timeout=180s >/dev/null
 done
 kubectl -n antara create job --from=cronjob/answer-keeper "answer-keeper-$(date +%s)" >/dev/null
