@@ -19,12 +19,19 @@ async def people(db):
         await conn.execute("DELETE FROM directory_users WHERE user_id LIKE 't-%%'")
 
 
-async def test_the_demo_people_are_in_the_directory(db) -> None:
+async def test_northwind_ledger_is_in_the_directory_with_cloud_identities(db) -> None:
     alice = await PostgresDirectory(db).get("alice")
-    assert (alice.display_name, alice.manager_id, alice.source) == ("Alice", "carol", "local")
-    assert {"alice", "bob", "carol", "dave", "erin", "sam"} <= {
-        entry.user_id for entry in await PostgresDirectory(db).all()
-    }
+    assert (alice.display_name, alice.manager_id, alice.department, alice.source) == (
+        "Alice Wong",
+        "carol",
+        "Engineering",
+        "local",
+    )
+    assert alice.cloud_principal == "persona-alice@antara-273-gke.iam.gserviceaccount.com"
+    people = {entry.user_id: entry for entry in await PostgresDirectory(db).all()}
+    assert len(people) >= 29 and "nina" not in people
+    assert (people["carol"].manager_id, people["ravi"].manager_id, people["maya"].manager_id) == ("ravi", "maya", None)
+    assert {"people-ops", "managers"} <= set(people["helen"].groups)
     assert await PostgresDirectory(db).get("nobody") is None
 
 

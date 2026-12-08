@@ -8,7 +8,7 @@ from psycopg_pool import AsyncConnectionPool
 from api.directory.ports import Directory
 from common.models import DirectoryEntry, RoleChange
 
-ENTRY_COLUMNS = "user_id, display_name, title, department, manager_id, groups, source, active"
+ENTRY_COLUMNS = "user_id, display_name, title, department, manager_id, groups, source, active, cloud_principal"
 CHANGE_COLUMNS = (
     "change_id::text, user_id, add_groups, remove_groups, reason, requested_by, status, decided_by, "
     "created_at, decided_at"
@@ -16,8 +16,8 @@ CHANGE_COLUMNS = (
 
 
 def _entry(row: tuple) -> DirectoryEntry:
-    user_id, name, title, department, manager_id, groups, source, active = row
-    return DirectoryEntry(user_id, name, title, department, manager_id, sorted(groups), source, active)
+    user_id, name, title, department, manager_id, groups, source, active, principal = row
+    return DirectoryEntry(user_id, name, title, department, manager_id, sorted(groups), source, active, principal)
 
 
 def _stamp(value: Any) -> str | None:

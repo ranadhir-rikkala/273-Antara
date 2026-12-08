@@ -50,6 +50,7 @@ class DirectoryEntry:
     groups: list[str] = field(default_factory=list)
     source: str = "local"
     active: bool = True
+    cloud_principal: str = ""
 
 
 @dataclass
@@ -77,6 +78,16 @@ class Resource:
     owner_group: str = "managers"
     connector: str = "simulated"
     description: str = ""
+    locator: str = ""
+
+
+@dataclass(frozen=True)
+class Provisioning:
+    grant_id: str
+    connector: str
+    locator: str
+    principal: str
+    role: str
 
 
 @dataclass(frozen=True)

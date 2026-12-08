@@ -19,12 +19,12 @@ async def test_notifications_reach_people_and_groups_and_can_be_marked_read(db) 
     async with db.connection() as conn:
         await conn.execute(
             "INSERT INTO directory_users (user_id, display_name, groups) VALUES "
-            "('zoe', 'Zoe', '{auditors}'), ('yan', 'Yan', '{auditors}') ON CONFLICT (user_id) DO NOTHING"
+            "('t-zed', 'Zed', '{t-reviewers}'), ('t-yan', 'Yan', '{t-reviewers}') ON CONFLICT (user_id) DO NOTHING"
         )
-        await conn.execute("UPDATE directory_users SET active = false WHERE user_id = 'yan'")
+        await conn.execute("UPDATE directory_users SET active = false WHERE user_id = 't-yan'")
     notifier, feed = PostgresNotifier(db), PostgresNotificationFeed(db)
     await notifier.notify(("alice", "alice"), "approval", "Approved", "carol approved it.", "#requests")
-    await notifier.notify_group("auditors", "role", "Role change", "Reason", "#people")
+    await notifier.notify_group("t-reviewers", "role", "Role change", "Reason", "#people")
     [item] = await feed.recent("alice")
     assert (item["title"], item["body"], item["link"], item["read"]) == (
         "Approved",
@@ -32,10 +32,23 @@ async def test_notifications_reach_people_and_groups_and_can_be_marked_read(db) 
         "#requests",
         False,
     )
-    assert [entry["title"] for entry in await feed.recent("zoe")] == ["Role change"]
-    assert await feed.recent("yan") == []
+    assert [entry["title"] for entry in await feed.recent("t-zed")] == ["Role change"]
+    assert await feed.recent("t-yan") == []
     assert await feed.mark_read("alice", [item["notification_id"] + 1000]) == 0
     assert await feed.mark_read("alice") == 1
     assert (await feed.recent("alice"))[0]["read"] is True
     async with db.connection() as conn:
-        await conn.execute("DELETE FROM directory_users WHERE user_id IN ('zoe', 'yan')")
+        await conn.execute("DELETE FROM directory_users WHERE user_id IN ('t-zed', 't-yan')")
+
+
+async def test_the_real_resources_carry_their_connector_and_locator(db) -> None:
+    resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
+    assert (resources["finance-ledger"].connector, resources["finance-ledger"].locator) == (
+        "bigquery",
+        "antara-273-gke/finance_ledger/transactions",
+    )
+    assert {resources[name].connector for name in ("eng-artifacts", "vm-build-runner", "payments-events")} == {
+        "gcs",
+        "compute",
+        "pubsub",
+    }

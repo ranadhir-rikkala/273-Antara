@@ -3,7 +3,7 @@ import catalog from "../../../api/static/suggestions.json";
 // Domain helpers shared by the pages: roles, document titles, citations and the guardrail receipt.
 // Ported from the original helpdesk page so the wording and rules stay the same.
 
-export const GROUPS = ["employees", "security-leads", "managers", "operators", "service-desk", "contractors"];
+export const GROUPS = ["employees", "executives", "security-leads", "people-ops", "managers", "operators", "service-desk", "auditors", "contractors"];
 export const UPLOAD_GROUPS = ["employees", "contractors", "service-desk", "security-leads", "managers", "operators"];
 export const PUBLISHERS = ["security-leads", "operators"];
 export const ROLE_NAMES: Record<string, string> = {
@@ -13,9 +13,12 @@ export const ROLE_NAMES: Record<string, string> = {
   operators: "SRE",
   contractors: "Contractor",
   "service-desk": "Service desk",
+  "people-ops": "People ops",
+  executives: "Executive",
+  auditors: "Auditor",
 };
 
-const ROLE_ORDER = ["security-leads", "operators", "managers", "service-desk", "contractors", "employees"];
+const ROLE_ORDER = ["executives", "security-leads", "people-ops", "operators", "managers", "service-desk", "auditors", "contractors", "employees"];
 
 /** The one role name to show for a set of groups: the most senior one. */
 export function roleOf(groups: string[]): string {

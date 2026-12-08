@@ -4,7 +4,17 @@ from typing import Any
 from api.directory.ports import Directory, Notifier, RoleChanges
 from common.models import DirectoryEntry, RoleChange, UserContext
 
-KNOWN_GROUPS = ("employees", "contractors", "service-desk", "managers", "security-leads", "operators")
+KNOWN_GROUPS = (
+    "employees",
+    "contractors",
+    "service-desk",
+    "managers",
+    "security-leads",
+    "operators",
+    "people-ops",
+    "executives",
+    "auditors",
+)
 IDENTITY_ADMINS = "security-leads"
 MANAGERS = "managers"
 MIN_REASON = 10
@@ -18,6 +28,9 @@ ROLE_LABELS = {
     "managers": "Manager",
     "security-leads": "Security lead",
     "operators": "Operator",
+    "people-ops": "People ops",
+    "executives": "Executive",
+    "auditors": "Auditor",
 }
 
 

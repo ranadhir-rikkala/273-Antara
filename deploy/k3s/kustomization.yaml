@@ -33,3 +33,4 @@ configMapGenerator:
       - ../sql/011_document_versions.sql
       - ../sql/012_directory.sql
       - ../sql/013_routing.sql
+      - ../sql/014_northwind.sql
