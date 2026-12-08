@@ -19,6 +19,51 @@ def match_resource(system: str, catalog: tuple[Resource, ...] | list[Resource]) 
     return best[1] if best else None
 
 
+EVERYONE = "everyone"
+ROLES = ("read", "write")
+GROUP_LABELS = {"security-leads": "security leads", "service-desk": "the service desk", "people-ops": "people ops"}
+
+
+def _audience(resource: Resource, role: str) -> tuple[str, ...]:
+    return resource.read_audience if role == "read" else resource.write_audience
+
+
+def _member(person: DirectoryEntry | None, token: str) -> bool:
+    if token == EVERYONE:
+        return True
+    if person is None:
+        return False
+    kind, _, value = token.partition(":")
+    return person.department == value if kind == "dept" else value in person.groups
+
+
+def eligible(person: DirectoryEntry | None, resource: Resource, role: str) -> bool:
+    return any(_member(person, token) for token in _audience(resource, role))
+
+
+def eligible_roles(person: DirectoryEntry | None, resource: Resource) -> list[str]:
+    return [role for role in ROLES if eligible(person, resource, role)]
+
+
+def _label(token: str) -> str:
+    kind, _, value = token.partition(":")
+    if kind == "dept":
+        return f"the {value} department"
+    return GROUP_LABELS.get(value, value) if value else token
+
+
+def audience(resource: Resource, role: str) -> str:
+    labels = [_label(token) for token in _audience(resource, role)]
+    if not labels:
+        return "nobody by request"
+    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def refusal(resource: Resource, role: str, owner: DirectoryEntry | None) -> str:
+    asked = owner.display_name if owner else "its owner"
+    return f"{resource.name} {role} access is for {audience(resource, role)}. Ask {asked} if you need an exception."
+
+
 def _name(entry: DirectoryEntry | None) -> str:
     return entry.display_name if entry else "the requester"
 

@@ -52,3 +52,13 @@ async def test_the_real_resources_carry_their_connector_and_locator(db) -> None:
         "compute",
         "pubsub",
     }
+
+
+async def test_each_resource_names_its_owner_and_who_may_ask_for_it(db) -> None:
+    resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
+    ledger = resources["finance-ledger"]
+    assert (ledger.owner_id, ledger.owner_group) == ("fiona", "security-leads")
+    assert (ledger.read_audience, ledger.write_audience) == (("dept:Finance", "group:auditors"), ("dept:Finance",))
+    assert resources["jira"].read_audience == ("everyone",)
+    assert all(resource.owner_id for resource in resources.values())
+    assert not any(resource.owner_group == "managers" for resource in resources.values())

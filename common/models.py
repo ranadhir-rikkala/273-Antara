@@ -79,6 +79,9 @@ class Resource:
     connector: str = "simulated"
     description: str = ""
     locator: str = ""
+    owner_id: str = ""
+    read_audience: tuple[str, ...] = ("everyone",)
+    write_audience: tuple[str, ...] = ("everyone",)
 
 
 @dataclass(frozen=True)

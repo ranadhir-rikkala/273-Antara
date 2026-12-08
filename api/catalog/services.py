@@ -4,7 +4,7 @@ from typing import Any
 from agent import routing
 from agent.tools import may_use
 from api.catalog.ports import Grants, People, Resources
-from common.models import AgentRunRequest, ApprovalRoute, DirectoryEntry, ToolCall, UserContext
+from common.models import AgentRunRequest, ApprovalRoute, DirectoryEntry, Resource, ToolCall, UserContext
 
 ROLES = ("read", "write")
 MIN_REASON = 10
@@ -34,6 +34,11 @@ def approval_path(route: ApprovalRoute, manager: DirectoryEntry | None) -> str:
     return "Any manager approves"
 
 
+async def _owner_name(people: People, resource: Resource) -> str | None:
+    owner = await people.get(resource.owner_id) if resource.owner_id else None
+    return owner.display_name if owner else None
+
+
 async def catalog_view(user: UserContext, people: People, resources: Resources) -> dict[str, Any]:
     me = await people.get(user.user_id)
     manager = await people.get(me.manager_id) if me and me.manager_id else None
@@ -41,17 +46,21 @@ async def catalog_view(user: UserContext, people: People, resources: Resources) 
         {
             **asdict(resource),
             "aliases": list(resource.aliases),
+            "eligible_roles": routing.eligible_roles(me, resource),
+            "audience": {role: routing.audience(resource, role) for role in ROLES},
+            "owner": await _owner_name(people, resource),
             "paths": {
                 role: approval_path(routing.route_access(me, manager, resource, role), manager) for role in ROLES
             },
         }
         for resource in await resources.all()
+        if routing.eligible_roles(me, resource)
     ]
     return {"resources": items, "can_request": may_use(ACCESS_TOOL, user.groups)}
 
 
 async def access_request(
-    user: UserContext, resources: Resources, resource_id: str, role: str, reason: str
+    user: UserContext, people: People, resources: Resources, resource_id: str, role: str, reason: str
 ) -> AgentRunRequest:
     if not may_use(ACCESS_TOOL, user.groups):
         raise CatalogForbiddenError("Contractors ask their sponsor or the service desk for access")
@@ -60,6 +69,9 @@ async def access_request(
         raise CatalogNotFoundError("That resource is not in the catalog")
     if role not in ROLES:
         raise CatalogError("Choose read or write access")
+    if not routing.eligible(await people.get(user.user_id), resource, role):
+        owner = await people.get(resource.owner_id) if resource.owner_id else None
+        raise CatalogForbiddenError(routing.refusal(resource, role, owner))
     if len(reason.strip()) < MIN_REASON:
         raise CatalogError("Say in a few words why you need it; your approver reads it")
     arguments = {"system": resource.name, "role": role, "reason": reason.strip()}

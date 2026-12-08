@@ -7,7 +7,12 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from agent.triage import classify_by_rules
-from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow, VerifyAccessWorkflow
+from agent.workflows import (
+    AccessLeaseWorkflow,
+    AgentRunWorkflow,
+    IncidentReportWorkflow,
+    VerifyAccessWorkflow,
+)
 from common.models import (
     AccessLease,
     AgentRunRequest,
@@ -117,6 +122,12 @@ async def fake_open_approval(request: ApprovalOpenRequest) -> str:
 
 
 policy_approved: set[str] = set()
+ineligible: dict[str, str] = {}
+
+
+@activity.defn(name=Activities.CHECK_ELIGIBILITY)
+async def fake_check_eligibility(request: ApprovalOpenRequest) -> str:
+    return ineligible.get(request.user.user_id, "")
 
 
 @activity.defn(name=Activities.APPLY_POLICY)
@@ -159,6 +170,7 @@ def _workers(env: WorkflowEnvironment) -> tuple[Worker, Worker]:
             activities=[
                 fake_revoke_access,
                 fake_execute_tool,
+                fake_check_eligibility,
                 fake_open_approval,
                 fake_apply_policy,
                 fake_escalate_approval,
@@ -469,3 +481,23 @@ async def test_verifying_access_runs_the_check_on_the_tools_queue() -> None:
                 Workflows.VERIFY_ACCESS, "g-2", id="verify-2", task_queue=TOOLS
             )
     assert (live, simulated) == ({"grant_id": "g-1", "live": True}, None)
+
+
+async def test_someone_outside_a_resources_audience_is_told_who_it_is_for_and_no_approval_opens() -> None:
+    opened_approvals.clear()
+    executed.clear()
+    ineligible["kim"] = "Finance ledger read access is for the Finance department. Ask Fiona if you need an exception."
+    preset = ToolCall("request_access", {"system": "Finance ledger", "role": "read", "reason": "curious"}, True)
+    request = AgentRunRequest("Request read access", UserContext("kim", ["employees", "service-desk"]), [], preset)
+    try:
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            agent_worker, tools_worker = _workers(env)
+            async with agent_worker, tools_worker:
+                result = await env.client.execute_workflow(
+                    Workflows.AGENT_RUN, request, id="agent-ineligible", task_queue=AGENT, result_type=AgentRunState
+                )
+    finally:
+        ineligible.clear()
+    assert (result.status, result.answer) == (RunStatus.DENIED, ineligible.get("kim") or result.answer)
+    assert result.answer.startswith("Finance ledger read access is for the Finance department")
+    assert (opened_approvals, executed) == ([], [])

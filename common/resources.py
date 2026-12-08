@@ -3,14 +3,28 @@ from psycopg_pool import AsyncConnectionPool
 from common.models import Resource
 
 RESOURCE_COLUMNS = (
-    "resource_id, name, kind, risk, aliases, auto_approve_read, owner_group, connector, description, locator"
+    "resource_id, name, kind, risk, aliases, auto_approve_read, owner_group, connector, description, locator, "
+    "owner_id, read_audience, write_audience"
 )
 
 
 def resource_from_row(row: tuple) -> Resource:
-    resource_id, name, kind, risk, aliases, auto_read, owner_group, connector, description, locator = row
+    resource_id, name, kind, risk, aliases, auto_read, owner_group, connector, description, locator = row[:10]
+    owner_id, read_audience, write_audience = row[10:]
     return Resource(
-        resource_id, name, kind, risk, tuple(aliases), auto_read, owner_group, connector, description, locator
+        resource_id,
+        name,
+        kind,
+        risk,
+        tuple(aliases),
+        auto_read,
+        owner_group,
+        connector,
+        description,
+        locator,
+        owner_id,
+        tuple(read_audience),
+        tuple(write_audience),
     )
 
 

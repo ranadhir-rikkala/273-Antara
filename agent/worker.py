@@ -5,6 +5,7 @@ from temporalio.worker import Worker
 
 from agent.activities import (
     apply_policy,
+    check_eligibility,
     classify_request,
     escalate_approval,
     execute_tool,
@@ -18,7 +19,12 @@ from agent.activities import (
     store_cached_answer,
     verify_access,
 )
-from agent.workflows import AccessLeaseWorkflow, AgentRunWorkflow, IncidentReportWorkflow, VerifyAccessWorkflow
+from agent.workflows import (
+    AccessLeaseWorkflow,
+    AgentRunWorkflow,
+    IncidentReportWorkflow,
+    VerifyAccessWorkflow,
+)
 from common.config import settings
 from common.queues import AGENT, TOOLS
 from common.temporal_client import connect
@@ -41,6 +47,7 @@ async def main() -> None:
                 expire_approval,
                 report_incident,
                 verify_access,
+                check_eligibility,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),

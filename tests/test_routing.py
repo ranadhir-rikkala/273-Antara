@@ -88,3 +88,49 @@ def test_nobody_is_routed_to_approve_their_own_request() -> None:
 
 def test_an_unknown_requester_goes_to_any_manager() -> None:
     assert routing.route_access(None, None, PROD_DB, "read").approver_id is None
+
+
+LEDGER = Resource(
+    "finance-ledger",
+    "Finance ledger",
+    "data",
+    "high",
+    read_audience=("dept:Finance", "group:auditors"),
+    write_audience=("dept:Finance",),
+)
+CLUSTER = Resource("gke-antara", "Kubernetes", "kubernetes", "medium", write_audience=("group:operators",))
+LOCKED = Resource("hsm", "HSM", "security", "high", read_audience=(), write_audience=())
+KIM = DirectoryEntry("kim", "Kim", "Service desk agent", "IT", "tom", ["employees", "service-desk"])
+UMA = DirectoryEntry("uma", "Uma", "Counsel", "Executive", "maya", ["employees", "auditors"])
+OMAR = DirectoryEntry("omar", "Omar", "SRE", "Engineering", "carol", ["employees", "operators"])
+
+
+@pytest.mark.parametrize(
+    ("person", "resource", "role", "allowed"),
+    [
+        (ALICE, LEDGER, "read", True),
+        (ALICE, LEDGER, "write", True),
+        (KIM, LEDGER, "read", False),
+        (UMA, LEDGER, "read", True),
+        (UMA, LEDGER, "write", False),
+        (KIM, CLUSTER, "read", True),
+        (KIM, CLUSTER, "write", False),
+        (OMAR, CLUSTER, "write", True),
+        (OMAR, LOCKED, "read", False),
+        (None, CLUSTER, "read", True),
+        (None, LEDGER, "read", False),
+    ],
+)
+def test_only_the_audience_a_resource_names_may_ask_for_it(
+    person: DirectoryEntry | None, resource: Resource, role: str, allowed: bool
+) -> None:
+    assert routing.eligible(person, resource, role) is allowed
+
+
+def test_the_audience_reads_as_plain_words() -> None:
+    assert routing.audience(LEDGER, "read") == "the Finance department and auditors"
+    assert routing.audience(CLUSTER, "write") == "operators"
+    assert routing.audience(CLUSTER, "read") == "everyone"
+    assert routing.audience(LOCKED, "write") == "nobody by request"
+    assert routing.eligible_roles(ALICE, LEDGER) == ["read", "write"]
+    assert routing.eligible_roles(KIM, CLUSTER) == ["read"]

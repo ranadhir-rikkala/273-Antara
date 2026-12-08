@@ -234,6 +234,24 @@ class AgentRunWorkflow:
             self._state.status = RunStatus.DENIED
             self._state.answer = f"You are not allowed to use {call.name}. Ask your manager or the IT helpdesk."
             return self._state
+        if call.requires_approval and workflow.patched("request-policy"):
+            refusal = await workflow.execute_activity(
+                Activities.CHECK_ELIGIBILITY,
+                ApprovalOpenRequest(
+                    approval_key=f"{workflow.info().workflow_id}:{step}",
+                    run_id=workflow.info().workflow_id,
+                    user=request.user,
+                    call=call,
+                ),
+                result_type=str,
+                task_queue=TOOLS,
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=DEFAULT_RETRY,
+            )
+            if refusal:
+                self._state.status = RunStatus.DENIED
+                self._state.answer = refusal
+                return self._state
         if call.requires_approval:
             outcome = await self._await_approval(request, call, step)
             if outcome == DENIED:

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from agent import services
@@ -229,6 +231,27 @@ async def test_an_approval_is_routed_to_the_requesters_manager_who_is_told() -> 
         (("carol",), "approval", "Alice asks for write access to Production database", route.note, "#approvals")
     ]
     assert audit.entries[-1][2]["approver"] == "carol"
+
+
+async def test_a_request_outside_the_resources_audience_is_refused_before_any_approval() -> None:
+    finance_only = Resource(
+        "prod-db",
+        "Production database",
+        "database",
+        "medium",
+        ("production database",),
+        owner_id="carol",
+        read_audience=("dept:Platform",),
+        write_audience=("group:operators",),
+    )
+    people, resources = FakeDirectory(), FakeResources([finance_only])
+    refusal = await services.check_eligibility(_access("the production database", "write"), people, resources)
+    assert refusal == ("Production database write access is for operators. Ask Carol if you need an exception.")
+    erin = replace(_access("the production database", "write"), user=UserContext("erin", ["employees", "operators"]))
+    assert await services.check_eligibility(erin, people, resources) == ""
+    assert await services.check_eligibility(_access("the coffee machine"), people, resources) == ""
+    other = replace(_access("prod-db"), call=ToolCall("create_ticket", {"title": "x"}, False))
+    assert await services.check_eligibility(other, people, resources) == ""
 
 
 async def test_a_high_risk_request_tells_the_security_leads() -> None:
