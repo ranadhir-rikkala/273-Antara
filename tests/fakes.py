@@ -676,3 +676,15 @@ class FakeGrantRecords:
             if grant_id != provisioning.grant_id and grant_id in self.live and mine == same:
                 return grant_id
         return None
+
+
+class FakeAccessGrants:
+    def __init__(self, rows: Sequence[dict[str, Any]] = ()) -> None:
+        self.rows = [dict(row) for row in rows]
+
+    async def live(self) -> list[dict[str, Any]]:
+        return [{k: v for k, v in row.items() if k != "revoked_at"} for row in self.rows if row["revoked_at"] is None]
+
+    async def find(self, grant_id: str) -> dict[str, Any] | None:
+        row = next((row for row in self.rows if row["grant_id"] == grant_id), None)
+        return {**row, "live": row["revoked_at"] is None} if row else None
