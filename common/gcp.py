@@ -110,12 +110,15 @@ class GoogleConnector:
             response = await client.request(method, url, json=body, headers={"Authorization": f"Bearer {token}"})
         return permission in response.raise_for_status().json().get("permissions", [])
 
+    async def _read(self, client: httpx.AsyncClient, locator: str, headers: dict[str, str]) -> dict[str, Any]:
+        method, url, _ = self.read_request(locator)
+        return (await client.request(method, url, headers=headers)).raise_for_status().json()
+
     async def _change(self, provisioning: Provisioning, add: bool) -> bool:
         for _ in range(ATTEMPTS):
             headers = {"Authorization": f"Bearer {await self._credentials.token()}"}
             async with self._client() as client:
-                method, url, body = self.read_request(provisioning.locator)
-                document = (await client.request(method, url, headers=headers)).raise_for_status().json()
+                document = await self._read(client, provisioning.locator, headers)
                 if not self.edit(document, provisioning, add):
                     return False
                 method, url, body = self.write_request(provisioning.locator, document)
@@ -180,7 +183,13 @@ class BucketConnector(IamPolicyConnector):
 
 class InstanceConnector(IamPolicyConnector):
     roles = {"read": "roles/compute.osLogin", "write": "roles/compute.osAdminLogin"}
-    checks = {"read": "compute.instances.osLogin", "write": "compute.instances.osAdminLogin"}
+
+    async def check(self, provisioning: Provisioning) -> bool:
+        who, role = member(provisioning.principal), self.roles[provisioning.role]
+        headers = {"Authorization": f"Bearer {await self._credentials.token()}"}
+        async with self._client() as client:
+            policy = await self._read(client, provisioning.locator, headers)
+        return any(item["role"] == role and who in item.get("members", []) for item in policy.get("bindings", []))
 
     @staticmethod
     def _base(locator: str) -> str:
@@ -192,9 +201,6 @@ class InstanceConnector(IamPolicyConnector):
 
     def write_request(self, locator: str, document: dict[str, Any]) -> Request:
         return "POST", f"{self._base(locator)}/setIamPolicy", {"policy": document}
-
-    def test_request(self, locator: str, permission: str) -> Request:
-        return "POST", f"{self._base(locator)}/testIamPermissions", {"permissions": [permission]}
 
 
 class TopicConnector(IamPolicyConnector):
