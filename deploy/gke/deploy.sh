@@ -96,6 +96,9 @@ for _ in $(seq 1 90); do
 done
 curl -fs -o /dev/null "https://$HOST/healthz" || { echo "https://$HOST is not answering yet" >&2; exit 1; }
 
+echo "==> Applying the in-place schema migrations"
+KUBECONFIG="$KUBECONFIG" scripts/migrate.sh k3s
+
 echo "==> Loading the demo documents"
 ANTARA_URL="https://$HOST" scripts/seed.sh
 

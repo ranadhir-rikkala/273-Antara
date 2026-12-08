@@ -4,6 +4,7 @@ resources:
   - ../../local/overlay
   - storage.yaml
   - disruption.yaml
+  - dns.yaml
 patches:
   - target: {kind: ConfigMap, name: antara-config}
     patch: |-
@@ -33,6 +34,9 @@ patches:
       - {op: add, path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds, value: 5}
       - {op: add, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: antara-hyperdisk}
       - {op: replace, path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage, value: 20Gi}
+  - target: {kind: StatefulSet, name: "app-db-standby|temporal-db-standby"}
+    patch: |-
+      - {op: add, path: /spec/template/spec/securityContext, value: {fsGroup: 999, fsGroupChangePolicy: OnRootMismatch}}
   - target: {kind: Deployment, name: "agent|ingest-cpu"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 750m, memory: 256Mi}}}
