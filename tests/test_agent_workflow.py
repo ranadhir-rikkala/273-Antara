@@ -429,3 +429,27 @@ async def test_follow_ups_search_with_context_and_skip_the_cache() -> None:
     assert retrievals == ["Who approves read access to production databases? and what about write access?"]
     assert result.status == RunStatus.COMPLETED
     assert cache == {}
+
+
+async def test_a_catalog_request_skips_the_model_but_still_needs_approval() -> None:
+    executed.clear()
+    tool_offers.clear()
+    retrievals.clear()
+    preset = ToolCall("request_access", {"system": "Payroll database", "role": "read", "reason": "audit"}, True)
+    request = AgentRunRequest(
+        "Request read access to Payroll database", UserContext("alice", ["employees"]), [], preset
+    )
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            handle = await env.client.start_workflow(
+                Workflows.AGENT_RUN, request, id="agent-catalog", task_queue=AGENT, result_type=AgentRunState
+            )
+            await env.sleep(timedelta(seconds=5))
+            waiting = await handle.query(Queries.STATE, result_type=AgentRunState)
+            assert waiting.status == RunStatus.WAITING_APPROVAL
+            await handle.signal(Signals.APPROVAL, ApprovalDecision(approved=True, approver_id="dave"))
+            result = await handle.result()
+    assert (result.status, result.intent, executed) == (RunStatus.COMPLETED, "action", ["agent-catalog:0"])
+    assert (tool_offers, retrievals) == ([], [])
+    assert "after dave approved it" in result.answer

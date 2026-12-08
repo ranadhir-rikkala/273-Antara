@@ -213,6 +213,7 @@ class AgentRunRequest:
     question: str
     user: UserContext
     history: list[ConversationTurn] = field(default_factory=list)
+    preset: ToolCall | None = None
 
 
 @dataclass

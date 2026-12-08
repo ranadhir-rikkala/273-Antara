@@ -83,6 +83,9 @@ class AgentRunWorkflow:
             return self._state
 
     async def _handle(self, request: AgentRunRequest) -> AgentRunState:
+        if request.preset is not None:
+            self._state.intent = Intent.ACTION
+            return await self._run_tool(request, request.preset, 0)
         history = recent(request.history)
         query = contextual_query(request.question, history)
         contextual = query != request.question
@@ -153,51 +156,7 @@ class AgentRunWorkflow:
                         retry_policy=DEFAULT_RETRY,
                     )
                 return self._state
-            if not may_use(turn.tool_call.name, request.user.groups):
-                self._state.status = RunStatus.DENIED
-                self._state.answer = (
-                    f"You are not allowed to use {turn.tool_call.name}. Ask your manager or the IT helpdesk."
-                )
-                return self._state
-            if turn.tool_call.requires_approval:
-                outcome = await self._await_approval(request, turn.tool_call, step)
-                if outcome == DENIED:
-                    self._state.status = RunStatus.DENIED
-                    self._state.answer = "Your request was denied by an approver."
-                    return self._state
-                if outcome == EXPIRED:
-                    self._state.status = RunStatus.EXPIRED
-                    self._state.answer = (
-                        "Your request expired after 24 hours without a decision. Ask again if you still need it."
-                    )
-                    return self._state
-            self._state.status = RunStatus.RUNNING
-            self._running_tool = turn.tool_call.name
-            result = await workflow.execute_activity(
-                Activities.EXECUTE_TOOL,
-                ToolRequest(
-                    idempotency_key=f"{workflow.info().workflow_id}:{step}",
-                    call=with_lease(turn.tool_call, self._approved_lease),
-                    user=request.user,
-                    run_id=workflow.info().workflow_id,
-                ),
-                result_type=ToolResult,
-                task_queue=TOOLS,
-                start_to_close_timeout=timedelta(minutes=1),
-                retry_policy=DEFAULT_RETRY,
-            )
-            self._state.tool_results.append(result)
-            if "lease_seconds" in result.output:
-                await workflow.start_child_workflow(
-                    Workflows.ACCESS_LEASE,
-                    AccessLease(grant_id=result.output["grant_id"], seconds=result.output["lease_seconds"]),
-                    id=f"lease-{result.output['grant_id']}",
-                    task_queue=TOOLS,
-                    parent_close_policy=ParentClosePolicy.ABANDON,
-                )
-            self._state.answer = summarize_tool_result(turn.tool_call.name, result.output, self._approved_by)
-            self._state.status = RunStatus.COMPLETED
-            return self._state
+            return await self._run_tool(request, turn.tool_call, step)
         self._state.status = RunStatus.FAILED
         return self._state
 
@@ -268,6 +227,51 @@ class AgentRunWorkflow:
                         start_to_close_timeout=timedelta(seconds=30),
                         retry_policy=GUIDANCE_RETRY,
                     )
+
+    async def _run_tool(self, request: AgentRunRequest, call: ToolCall, step: int) -> AgentRunState:
+        if not may_use(call.name, request.user.groups):
+            self._state.status = RunStatus.DENIED
+            self._state.answer = f"You are not allowed to use {call.name}. Ask your manager or the IT helpdesk."
+            return self._state
+        if call.requires_approval:
+            outcome = await self._await_approval(request, call, step)
+            if outcome == DENIED:
+                self._state.status = RunStatus.DENIED
+                self._state.answer = "Your request was denied by an approver."
+                return self._state
+            if outcome == EXPIRED:
+                self._state.status = RunStatus.EXPIRED
+                self._state.answer = (
+                    "Your request expired after 24 hours without a decision. Ask again if you still need it."
+                )
+                return self._state
+        self._state.status = RunStatus.RUNNING
+        self._running_tool = call.name
+        result = await workflow.execute_activity(
+            Activities.EXECUTE_TOOL,
+            ToolRequest(
+                idempotency_key=f"{workflow.info().workflow_id}:{step}",
+                call=with_lease(call, self._approved_lease),
+                user=request.user,
+                run_id=workflow.info().workflow_id,
+            ),
+            result_type=ToolResult,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(minutes=1),
+            retry_policy=DEFAULT_RETRY,
+        )
+        self._state.tool_results.append(result)
+        if "lease_seconds" in result.output:
+            await workflow.start_child_workflow(
+                Workflows.ACCESS_LEASE,
+                AccessLease(grant_id=result.output["grant_id"], seconds=result.output["lease_seconds"]),
+                id=f"lease-{result.output['grant_id']}",
+                task_queue=TOOLS,
+                parent_close_policy=ParentClosePolicy.ABANDON,
+            )
+        self._state.answer = summarize_tool_result(call.name, result.output, self._approved_by)
+        self._state.status = RunStatus.COMPLETED
+        return self._state
 
     async def _await_approval(self, request: AgentRunRequest, call: ToolCall, step: int) -> str:
         run_id = workflow.info().workflow_id
