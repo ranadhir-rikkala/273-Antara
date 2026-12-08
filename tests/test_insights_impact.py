@@ -178,12 +178,14 @@ async def month(store: Store | None = None, assume: impact.Assumptions | None = 
         (["security-leads"], True),
         (["operators"], True),
         (["executives"], True),
+        (["auditors"], True),
         (["service-desk"], False),
+        (["service-desk", "employees"], False),
         (["employees"], False),
         (["contractors"], False),
     ],
 )
-def test_impact_is_for_managers_security_leads_operators_and_executives(groups: list[str], allowed: bool) -> None:
+def test_impact_is_for_leaders_and_auditors_never_the_service_desk(groups: list[str], allowed: bool) -> None:
     assert impact.can_view(UserContext(user_id="someone", groups=groups)) is allowed
 
 

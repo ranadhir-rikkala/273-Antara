@@ -73,7 +73,7 @@ async def test_impact_is_for_leaders_not_the_desk_or_employees(client: httpx.Asy
     assert (await client.get("/insights/impact")).status_code == 401
     for headers in (SAM, ALICE):
         denied = await client.get("/insights/impact", headers=headers)
-        assert denied.status_code == 403 and "executives" in denied.json()["detail"]
+        assert denied.status_code == 403 and "auditors" in denied.json()["detail"]
 
 
 async def test_impact_rejects_other_windows_and_impossible_assumptions(client: httpx.AsyncClient) -> None:

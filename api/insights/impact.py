@@ -11,7 +11,7 @@ from api.insights.services import OUTCOMES, UnknownWindowError, floor_time, rati
 from common.models import UserContext
 from common.names import POLICY_APPROVER
 
-VIEWERS = frozenset({"managers", "security-leads", "operators", "executives"})
+VIEWERS = frozenset({"managers", "security-leads", "operators", "executives", "auditors"})
 DAY = timedelta(days=1)
 WEEK = timedelta(days=7)
 COMPARE = timedelta(days=14)

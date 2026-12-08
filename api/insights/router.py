@@ -94,9 +94,7 @@ async def activity(
 
 def leader(user: UserContext = Depends(current_user)) -> UserContext:
     if not impact.can_view(user):
-        raise HTTPException(
-            status_code=403, detail="Business impact is for managers, security leads, operators and executives"
-        )
+        raise HTTPException(status_code=403, detail="Business impact is for leaders, operators and auditors")
     return user
 
 
