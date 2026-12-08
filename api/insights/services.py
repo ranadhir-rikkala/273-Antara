@@ -34,6 +34,7 @@ REPORT_BINS = [("1", 2), ("2", 3), ("3–5", 6), ("6–10", 11), ("11+", INF)]
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 EXPIRING_WITHIN = timedelta(hours=24)
 REVOKE_GRACE = timedelta(minutes=2)
+STALE_AFTER = timedelta(minutes=5)
 TOP = 8
 LIST_LIMIT = 8
 ATTENTION_LIMIT = 12
@@ -443,6 +444,10 @@ async def incidents(store: IncidentStats, win: Window, now: datetime) -> dict[st
     }
 
 
+def _stuck(documents: list[Row], now: datetime, stale_after: timedelta) -> list[Row]:
+    return [row for row in documents if row["status"] in IN_FLIGHT and row["updated_at"] <= now - stale_after]
+
+
 def _coverage(documents: list[Row]) -> tuple[int, int, list[Row]]:
     chunks = sum(row["chunks"] for row in documents)
     embedded = sum(row["embedded"] for row in documents)
@@ -450,7 +455,9 @@ def _coverage(documents: list[Row]) -> tuple[int, int, list[Row]]:
     return chunks, embedded, missing
 
 
-async def knowledge(store: KnowledgeStats, win: Window, now: datetime) -> dict[str, Any]:
+async def knowledge(
+    store: KnowledgeStats, win: Window, now: datetime, stale_after: timedelta = STALE_AFTER
+) -> dict[str, Any]:
     starts = bucket_starts(win, now)
     documents = await store.documents()
     versions = await store.versions_since(starts[0])
@@ -460,6 +467,7 @@ async def knowledge(store: KnowledgeStats, win: Window, now: datetime) -> dict[s
     status = Counter(row["status"] for row in documents)
     chunks, embedded, missing = _coverage(documents)
     cold = [row for row in documents if row["status"] == "READY" and not retrieved.get(row["document_id"])]
+    stuck = _stuck(documents, now, stale_after)
     ready = [row for row in versions if row["status"] == "READY"]
     finished = [row for row in deletions if row["finished_at"] is not None]
     return {
@@ -472,6 +480,7 @@ async def knowledge(store: KnowledgeStats, win: Window, now: datetime) -> dict[s
             "embedded": embedded,
             "coverage": ratio(embedded, chunks),
             "missing": len(missing),
+            "stuck": len(stuck),
             "cold": len(cold),
             "uploads": len(versions),
         },
@@ -484,6 +493,15 @@ async def knowledge(store: KnowledgeStats, win: Window, now: datetime) -> dict[s
                 "embedded": row["embedded"],
             }
             for row in missing[:LIST_LIMIT]
+        ],
+        "stuck": [
+            {
+                "document_id": row["document_id"],
+                "title": row["title"],
+                "status": row["status"],
+                "since": _iso(row["updated_at"]),
+            }
+            for row in stuck[:LIST_LIMIT]
         ],
         "groups": ranked(Counter(group for row in documents for group in row["groups"]), TOP),
         "uploads": series(
@@ -542,7 +560,9 @@ def _item(kind: str, tone: str, title: str, detail: str, moment: datetime, href:
     return {"kind": kind, "tone": tone, "title": title, "detail": detail, "at": moment, "href": href}
 
 
-async def overview(store: OverviewStats, win: Window, now: datetime) -> dict[str, Any]:
+async def overview(
+    store: OverviewStats, win: Window, now: datetime, stale_after: timedelta = STALE_AFTER
+) -> dict[str, Any]:
     starts = bucket_starts(win, now)
     before = bucket_starts(win, now - win.span)
     events = await store.outcomes(before[0], win.step)
@@ -625,6 +645,17 @@ async def overview(store: OverviewStats, win: Window, now: datetime) -> dict[str
                 "#operations",
             )
             for row in missing
+        ),
+        *(
+            _item(
+                "document",
+                "warn",
+                row["title"],
+                f"Stuck in {row['status']} · the reconciler should pick it up",
+                row["updated_at"],
+                "#operations",
+            )
+            for row in _stuck(documents, now, stale_after)
         ),
     ]
     attention.sort(key=lambda item: (TONE_ORDER[item["tone"]], item["at"]))

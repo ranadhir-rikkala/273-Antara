@@ -563,9 +563,15 @@ async def test_knowledge_covers_status_embeddings_retrieval_and_gaps() -> None:
         "embedded": 5,
         "coverage": 0.7143,
         "missing": 1,
+        "stuck": 1,
         "cold": 1,
         "uploads": 4,
     }
+    assert view["stuck"] == [
+        {"document_id": "d3", "title": "new.pdf", "status": "PROCESSING", "since": at(-9 * M).isoformat()}
+    ]
+    calmer = await services.knowledge(everything(), DAY, NOW, stale_after=10 * M)
+    assert (calmer["tiles"]["stuck"], calmer["stuck"]) == (0, [])
     assert view["status"] == [
         {"key": "READY", "count": 2},
         {"key": "PROCESSING", "count": 1},
@@ -636,7 +642,10 @@ async def test_the_overview_leads_with_headline_numbers_and_what_needs_attention
         ("document", "bad", "#documents"),
     ]
     assert ("incident", "warn", "#operations") in kinds and ("grant", "", "#approvals") in kinds
-    assert ("document", "warn", "#operations") in kinds
+    assert [item["detail"] for item in view["attention"] if item["kind"] == "document" and item["tone"] == "warn"] == [
+        "1 of 3 passages searchable · the reconciler should repair it",
+        "Stuck in PROCESSING · the reconciler should pick it up",
+    ]
     assert len(view["attention"]) <= services.ATTENTION_LIMIT
     assert all(isinstance(item["at"], str) for item in view["attention"])
 
