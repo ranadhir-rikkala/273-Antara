@@ -32,3 +32,4 @@ configMapGenerator:
       - ../sql/010_approval_notes.sql
       - ../sql/011_document_versions.sql
       - ../sql/012_directory.sql
+      - ../sql/013_routing.sql
