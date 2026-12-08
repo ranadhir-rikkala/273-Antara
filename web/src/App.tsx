@@ -6,6 +6,7 @@ import {
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
 import { NotificationBell } from "@/components/notification-bell";
+import { PersonInitial } from "@/components/person";
 import { PreviewProvider } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -126,7 +127,7 @@ function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; ch
     <SidebarProvider className="bg-shell">
       <AppSidebar page={page} startChat={startChat} />
       <main className="flex h-svh min-w-0 flex-1 flex-col p-2 ps-0 max-md:ps-2">
-        <div className="bg-background relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+        <div className="bg-background shadow-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
           <TopBar />
           <div className={cn("min-h-0 flex-1", page === "assistant" ? "overflow-hidden" : "overflow-y-auto")}>
             {identity ? <Current key={identity.user} /> : null}
@@ -166,24 +167,42 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
     documents: [(docs || []).length, false],
     approvals: [(approvals || []).length, true],
   };
-  const nav: { key: PageKey; label: string; icon: ComponentType; show: boolean }[] = [
-    { key: "requests", label: "My requests", icon: ClipboardListIcon, show: true },
-    { key: "catalog", label: "Access catalog", icon: KeyRoundIcon, show: true },
-    { key: "documents", label: "Documents", icon: FileTextIcon, show: true },
-    { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
-    { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
-    { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
-    { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk") },
-    { key: "people", label: "People & roles", icon: UsersIcon, show: true },
-    { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
+  const sections: { label?: string; items: { key: PageKey; label: string; icon: ComponentType; show: boolean }[] }[] = [
+    {
+      items: [
+        { key: "requests", label: "My requests", icon: ClipboardListIcon, show: true },
+        { key: "catalog", label: "Access catalog", icon: KeyRoundIcon, show: true },
+        { key: "documents", label: "Documents", icon: FileTextIcon, show: true },
+      ],
+    },
+    {
+      label: "Teams",
+      items: [
+        { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
+        { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
+        { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
+        { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk") },
+      ],
+    },
+    {
+      label: "Company",
+      items: [
+        { key: "people", label: "People & roles", icon: UsersIcon, show: true },
+        { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
+      ],
+    },
   ];
 
   return (
     <Sidebar collapsible="offcanvas" className="border-none">
-      <SidebarHeader className="gap-3 px-3 pt-3">
+      <SidebarHeader className="gap-4 px-3 pt-3.5">
         <div className="flex items-center justify-between">
-          <a href="#assistant" aria-label="Antara home" className="bg-foreground text-background flex size-8 items-center justify-center rounded-lg">
-            <svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="9" fill="none" stroke="currentColor" strokeWidth="3.4" /><circle cx="16" cy="16" r="5" fill="currentColor" /></svg>
+          <a href="#assistant" aria-label="Antara home" className="flex items-center gap-2.5 rounded-lg pe-2">
+            <BoundaryMark />
+            <span className="grid leading-none">
+              <span className="font-wordmark text-[13px] font-[700] tracking-[0.14em]">ANTARA</span>
+              <span className="text-faint mt-1 text-[11px] whitespace-nowrap">Private IT desk</span>
+            </span>
           </a>
           <div className="flex items-center gap-0.5">
             <NotificationBell />
@@ -195,39 +214,59 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         <button
           type="button"
           onClick={startChat}
-          className="bg-background/40 hover:bg-sidebar-accent flex h-10 items-center gap-2.5 rounded-xl border px-3 text-sm transition-colors"
+          className="bg-primary text-primary-foreground hover:bg-primary/90 flex h-10 items-center gap-2.5 rounded-xl px-3.5 text-sm font-medium shadow-[0_1px_2px_rgb(30_34_56/0.18)] transition-[background-color,scale] active:scale-[0.98]"
         >
           <MessageSquarePlusIcon className="size-4" />
           New chat
           <span className="ms-auto flex gap-1">
-            <kbd className="text-faint bg-sidebar-accent/70 rounded px-1.5 font-sans text-[11px] leading-5">⌘</kbd>
-            <kbd className="text-faint bg-sidebar-accent/70 rounded px-1.5 font-sans text-[11px] leading-5">K</kbd>
+            <kbd className="bg-primary-foreground/15 text-primary-foreground/80 rounded px-1.5 font-sans text-[11px] leading-5">⌘</kbd>
+            <kbd className="bg-primary-foreground/15 text-primary-foreground/80 rounded px-1.5 font-sans text-[11px] leading-5">K</kbd>
           </span>
         </button>
       </SidebarHeader>
-      <SidebarContent className="side-nav gap-0 px-1">
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu className="gap-0.5">
-              {nav.filter((item) => item.show).map((item) => {
-                const [count, alert] = counts[item.key] || [0, false];
-                return (
-                  <SidebarMenuItem key={item.key}>
-                    <SidebarMenuButton asChild isActive={page === item.key} className="h-9 rounded-lg">
-                      <a href={`#${item.key}`} data-page={item.key} id={item.key === "approvals" ? "nav-approvals" : undefined}>
-                        <item.icon />
-                        {item.label}
-                      </a>
-                    </SidebarMenuButton>
-                    {count > 0 && <SidebarMenuBadge className={cn("text-faint font-normal", alert && "text-waiting")}>{count}</SidebarMenuBadge>}
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup className="min-h-0 flex-1">
-          <SidebarGroupLabel className="text-faint px-2 text-xs font-normal">Chats</SidebarGroupLabel>
+      <SidebarContent className="side-nav gap-0 px-1 pt-1">
+        {sections.map((section) => {
+          const shown = section.items.filter((item) => item.show);
+          if (!shown.length) return null;
+          return (
+            <SidebarGroup key={section.label ?? "you"} className="py-1.5">
+              {section.label && <SidebarGroupLabel className="text-faint h-7 px-2.5 text-[11px] font-medium tracking-[0.08em] uppercase">{section.label}</SidebarGroupLabel>}
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-0.5">
+                  {shown.map((item) => {
+                    const [count, alert] = counts[item.key] || [0, false];
+                    return (
+                      <SidebarMenuItem key={item.key}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={page === item.key}
+                          className="text-sidebar-foreground hover:bg-foreground/[0.045] hover:text-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&_svg]:text-faint data-active:[&_svg]:text-sidebar-accent-foreground h-9 rounded-lg px-2.5"
+                        >
+                          <a href={`#${item.key}`} data-page={item.key} id={item.key === "approvals" ? "nav-approvals" : undefined}>
+                            <item.icon />
+                            {item.label}
+                          </a>
+                        </SidebarMenuButton>
+                        {count > 0 && (
+                          <SidebarMenuBadge
+                            className={cn(
+                              "top-2! right-2 h-5 rounded-full px-1.5 text-[11px] font-medium",
+                              alert ? "bg-waiting/15 text-waiting peer-hover/menu-button:text-waiting peer-data-active/menu-button:text-waiting" : "text-faint",
+                            )}
+                          >
+                            {count}
+                          </SidebarMenuBadge>
+                        )}
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
+        <SidebarGroup className="min-h-0 flex-1 py-1.5">
+          <SidebarGroupLabel className="text-faint h-7 px-2.5 text-[11px] font-medium tracking-[0.08em] uppercase">Chats</SidebarGroupLabel>
           <SidebarGroupContent className="min-h-0 overflow-y-auto" onClickCapture={() => page !== "assistant" && (location.hash = "assistant")}>
             <ThreadListRoot>
               <ThreadListItems />
@@ -244,6 +283,15 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
   );
 }
 
+/** Antara's mark: a sealed boundary with the work held inside it. */
+function BoundaryMark({ className }: { className?: string }) {
+  return (
+    <span className={cn("bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-[10px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]", className)} aria-hidden>
+      <svg width="18" height="18" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="9" fill="none" stroke="currentColor" strokeWidth="3.4" /><circle cx="16" cy="16" r="5" fill="currentColor" /></svg>
+    </span>
+  );
+}
+
 function ChatsEmpty() {
   return <p className="text-faint px-2 py-1 text-xs only:block [:not(:only-child)]:hidden">Your chats appear here.</p>;
 }
@@ -251,12 +299,12 @@ function ChatsEmpty() {
 function MenuRow({ icon: Icon, children, href, onClick }: { icon: ComponentType<{ className?: string }>; children: ReactNode; href?: string; onClick?: () => void }) {
   const body = (
     <>
-      <Icon className="size-4" />
+      <Icon className="text-faint size-4" />
       <span className="flex-1 text-start">{children}</span>
       <ChevronRightIcon className="text-faint size-3.5" />
     </>
   );
-  const className = "hover:bg-sidebar-accent flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors";
+  const className = "hover:bg-foreground/[0.045] text-sidebar-foreground flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors";
   return href ? (
     <a href={href} target="_blank" rel="noopener" className={className}>{body}</a>
   ) : (
@@ -276,7 +324,7 @@ function MenuCard() {
     }
   }, [dark]);
   return (
-    <div className="bg-background/40 rounded-xl border p-1">
+    <div className="bg-background/55 shadow-raised rounded-xl p-1">
       {has("operators") && config?.signoz_url && <MenuRow icon={ActivityIcon} href="/ops">Dashboards</MenuRow>}
       {has("operators") && config?.signoz_url && config.environment.includes("k3s") && <MenuRow icon={BoxesIcon} href="/ops/kubernetes">Kubernetes</MenuRow>}
       {has("operators") && config?.temporal_url && <MenuRow icon={WorkflowIcon} href={config.temporal_url}>Workflows</MenuRow>}
@@ -284,22 +332,31 @@ function MenuCard() {
         type="button"
         onClick={() => setDark(!dark)}
         aria-label={dark ? "Use light theme" : "Use dark theme"}
-        className="theme-toggle hover:bg-sidebar-accent flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors"
+        className="theme-toggle hover:bg-foreground/[0.045] text-sidebar-foreground flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors"
       >
-        {dark ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
+        {dark ? <MoonIcon className="text-faint size-4" /> : <SunIcon className="text-faint size-4" />}
         <span className="flex-1 text-start">Theme</span>
         <span className="text-faint text-xs">{dark ? "Night" : "Day"}</span>
       </button>
+      <BoundaryStatus />
+    </div>
+  );
+}
+
+/** The promise the product is built on, kept in view: answers stay inside the network. */
+function BoundaryStatus() {
+  const { config } = useSession();
+  return (
+    <div className="border-border/70 mt-1 flex items-center gap-2 border-t px-2.5 pt-2 pb-1.5 text-[11px]" title="The model, the documents and every answer stay inside this cluster">
+      <span className="bg-signal live-dot size-1.5 shrink-0 rounded-full" aria-hidden />
+      <span className="text-muted-foreground">Sealed network</span>
+      {config?.environment && <span className="text-faint ms-auto truncate">{config.environment}</span>}
     </div>
   );
 }
 
 function Avatar({ name }: { name: string }) {
-  return (
-    <span className="bg-sidebar-accent text-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium uppercase" aria-hidden>
-      {name.slice(0, 1)}
-    </span>
-  );
+  return <PersonInitial name={name} />;
 }
 
 function Identity() {
@@ -308,7 +365,7 @@ function Identity() {
   if (!config || !identity) return null;
   const role = roleOf(identity.groups);
   const trigger = (
-    <button id="who" type="button" aria-label="Signed in as" className="hover:bg-sidebar-accent flex h-12 w-full items-center gap-2.5 rounded-xl px-1.5 text-start transition-colors">
+    <button id="who" type="button" aria-label="Signed in as" className="hover:bg-foreground/[0.045] flex h-12 w-full items-center gap-2.5 rounded-xl px-1.5 text-start transition-colors">
       <Avatar name={identity.user} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{identity.user}</span>
@@ -390,7 +447,7 @@ function SignInDialog() {
           }}
         >
           <DialogHeader>
-            <DialogTitle className="font-wordmark text-xl tracking-wide">ANTARA</DialogTitle>
+            <DialogTitle className="font-wordmark text-xl tracking-[0.12em]">ANTARA</DialogTitle>
             <DialogDescription>{signInMessage}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
