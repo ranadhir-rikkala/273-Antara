@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Page } from "@/components/page";
 import { LOGOS, type LogoName } from "@/lib/logos";
 import { useSession } from "@/lib/session";
+import { FlowDiagram } from "@/pages/architecture-flow";
 import { cn } from "@/lib/utils";
 
 type Glyph = LogoName | LucideIcon;
@@ -113,7 +114,7 @@ function TileView({ tile, lit }: { tile: Tile; lit: boolean | null }) {
       <Mark glyph={tile.glyph} className={cn("mt-0.5", typeof tile.glyph !== "string" && (tile.standby ? "text-waiting" : "text-foreground"))} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-sm font-medium">{tile.name}</span>
+          <span className="text-sm leading-snug font-medium">{tile.name}</span>
           {tile.pods && <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{tile.pods.includes("–") ? `${tile.pods} pods` : `×${tile.pods}`}</span>}
           {tile.standby && <span className="text-waiting shrink-0 text-xs">standby</span>}
         </div>
@@ -180,28 +181,25 @@ export function ArchitecturePage() {
       </header>
 
       <section aria-labelledby="path-title" className="mb-10">
-        <h2 id="path-title" className="mb-4 text-base font-semibold">How a question travels</h2>
-        <ol className="flex flex-col gap-0 md:flex-row">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="path-title" className="text-base font-semibold">How work flows</h2>
+          <p className="text-muted-foreground text-sm">Follow a question or a document through the cluster.</p>
+        </div>
+        <FlowDiagram lit={lit} />
+        <ol className="mt-4 flex flex-col md:hidden">
           {PATH.map((step, index) => (
-            <li key={step.name} className="relative flex flex-1 items-start gap-3 pb-5 md:flex-col md:items-center md:gap-2 md:pb-0 md:text-center">
-              {index < PATH.length - 1 && <span aria-hidden className="bg-signal absolute top-9 bottom-0 left-[1.0625rem] w-0.5 md:top-[1.0625rem] md:bottom-auto md:left-1/2 md:h-0.5 md:w-full" />}
+            <li key={step.name} className="relative flex items-start gap-3 pb-5">
+              {index < PATH.length - 1 && <span aria-hidden className="bg-signal absolute top-9 bottom-0 left-[1.0625rem] w-0.5" />}
               <span className="bg-background border-signal/60 relative z-10 grid size-9 shrink-0 place-items-center rounded-full border-2">
                 <Mark glyph={step.glyph} className={cn("size-4.5", typeof step.glyph !== "string" && "text-foreground")} />
               </span>
-              <span className="pt-1 md:pt-0">
+              <span className="pt-1">
                 <span className="block text-sm font-medium">{step.name}</span>
                 <span className="text-muted-foreground block text-xs">{step.note}</span>
               </span>
             </li>
           ))}
         </ol>
-        <div className="text-muted-foreground mt-5 flex flex-col gap-1.5 text-sm md:flex-row md:justify-between md:gap-6">
-          <p className="inline-flex items-start gap-2">
-            <Mark glyph="postgres" className="mt-0.5 size-4" />
-            <span>Postgres with pgvector keeps chunks, tickets and the answer cache. SeaweedFS keeps the uploaded files.</span>
-          </p>
-          <p className="text-waiting shrink-0">If both copies fail, the gateway fails over to ollama-1.</p>
-        </div>
       </section>
 
       <section aria-labelledby="mech-title" className="mb-6">
@@ -280,7 +278,7 @@ export function ArchitecturePage() {
             <h3 id="both-title" className="font-wordmark text-lg font-[600] tracking-wide">On both nodes</h3>
             <p className="text-muted-foreground text-xs">One pod on each machine, active and active. KEDA adds pods to the workers when their queue backs up.</p>
           </header>
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {BOTH.map((tile) => <TileView key={tile.id} tile={tile} lit={lit(tile.id)} />)}
           </ul>
         </section>
