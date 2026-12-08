@@ -10,7 +10,7 @@ from common.names import Synthetic
 BUCKET = "date_bin(%s::interval, created_at, timestamptz '2000-01-01 00:00:00+00')"
 MATCH_WINDOW = "3 minutes"
 OUTCOME_ACTIONS = [f"harness.{event}" for event in OUTCOMES]
-MARKED = "count(*) FILTER (WHERE starts_with({key}::text, %(prefix)s)), count(*) FROM {table} WHERE {at} >= %(since)s"
+MARKED = "count(*) FILTER (WHERE {key}::text LIKE %(pattern)s), count(*) FROM {table} WHERE {at} >= %(since)s"
 
 
 def _named(keys: tuple[str, ...], rows: list[tuple]) -> list[dict[str, Any]]:
@@ -288,7 +288,7 @@ class PostgresInsights:
         ]
         marked, total = await self._one(
             f"SELECT coalesce(sum(m), 0)::int, coalesce(sum(t), 0)::int FROM ({' UNION ALL '.join(parts)}) c (m, t)",
-            {"flag": Jsonb({Synthetic.FLAG: True}), "prefix": Synthetic.UUID_PREFIX, "since": since},
+            {"flag": Jsonb({Synthetic.FLAG: True}), "pattern": Synthetic.UUID_PATTERN, "since": since},
         )
         return {"synthetic": marked, "total": total}
 

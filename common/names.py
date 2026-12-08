@@ -3,6 +3,7 @@ POLICY_APPROVER = "policy"
 
 class Synthetic:
     UUID_PREFIX = "5eed5eed"
+    UUID_PATTERN = "5eed5eed-____-0%"
     KEY_PREFIX = "seed-"
     FLAG = "synthetic"
 

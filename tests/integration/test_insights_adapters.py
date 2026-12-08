@@ -371,26 +371,27 @@ async def test_impact_counts_people_and_the_synthetic_share_of_the_window(db) ->
     await run(
         db,
         "INSERT INTO tickets (ticket_id, title, description, requester_id) VALUES "
-        "('5eed5eed-0000-4000-8000-000000000001', 'Synthetic', 'd', 'alice'), "
-        "('00000000-0000-4000-8000-000000000002', 'Real', 'd', 'alice')",
+        "('5eed5eed-0000-0000-8000-000000000001', 'Synthetic', 'd', 'alice'), "
+        "('00000000-0000-4000-8000-000000000002', 'Real', 'd', 'alice'), "
+        "('5eed5eed-0000-4000-8000-000000000007', 'Random v4 that happens to match the prefix', 'd', 'alice')",
     )
     await run(
         db,
         "INSERT INTO approvals (approval_id, requester_id, system, role, status) VALUES "
-        "('5eed5eed-0000-4000-8000-000000000003', 'alice', 'Jira', 'read', 'DENIED')",
+        "('5eed5eed-0000-0000-8000-000000000003', 'alice', 'Jira', 'read', 'DENIED')",
     )
     await run(
         db,
         "INSERT INTO access_grants (grant_id, run_id, requester_id, system, role) VALUES "
-        "('5eed5eed-0000-4000-8000-000000000004', 'seed-run', 'alice', 'Jira', 'read'), "
+        "('5eed5eed-0000-0000-8000-000000000004', 'seed-run', 'alice', 'Jira', 'read'), "
         "('00000000-0000-4000-8000-000000000005', 'real-run', 'alice', 'Jira', 'read')",
     )
     await run(
         db,
         "INSERT INTO incidents (incident_id, title, embedding) VALUES "
-        "('5eed5eed-0000-4000-8000-000000000006', 'VPN down', %s::vector)",
+        "('5eed5eed-0000-0000-8000-000000000006', 'VPN down', %s::vector)",
         str(vector(1)),
     )
     insights = PostgresInsights(db)
     assert await insights.headcount() == people
-    assert await insights.synthetic_rows(since()) == {"synthetic": 5, "total": 8}
+    assert await insights.synthetic_rows(since()) == {"synthetic": 5, "total": 9}
