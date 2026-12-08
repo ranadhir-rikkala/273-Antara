@@ -270,7 +270,7 @@ function MenuCard() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     try {
-      localStorage.setItem("antara.theme", dark ? "dark" : "light");
+      localStorage.setItem("antara.look", dark ? "night" : "day");
     } catch {
       /* private mode */
     }
@@ -288,7 +288,7 @@ function MenuCard() {
       >
         {dark ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
         <span className="flex-1 text-start">Theme</span>
-        <span className="text-faint text-xs">{dark ? "Dark" : "Light"}</span>
+        <span className="text-faint text-xs">{dark ? "Night" : "Day"}</span>
       </button>
     </div>
   );

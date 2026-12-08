@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/unbounded";
+@import "@fontsource-variable/fraunces/opsz.css";
 @import "tw-shimmer";
 
 @custom-variant dark (&:is(.dark *));
@@ -11,6 +12,9 @@
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
     --font-wordmark: 'Unbounded Variable', 'Geist Variable', sans-serif;
+    --font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+    --shadow-sheet: var(--sheet-shadow);
+    --shadow-raised: var(--raised-shadow);
     --color-shell: var(--shell);
     --color-faint: var(--faint);
     --color-signal: var(--signal);
@@ -72,88 +76,94 @@
 }
 
 :root {
-    /* Light: cool paper, ink text. */
-    --shell: #E9EAEC;
-    --background: #FFFFFF;
-    --foreground: #17181A;
-    --card: #F4F5F6;
-    --card-foreground: #17181A;
+    /* Ivory: indigo ink on a warm paper sheet that sits on a parchment desk. */
+    --shell: #F1EEE6;
+    --background: #FAF8F3;
+    --foreground: #1E2238;
+    --card: #FFFFFF;
+    --card-foreground: #1E2238;
     --popover: #FFFFFF;
-    --popover-foreground: #17181A;
-    --primary: #17181A;
+    --popover-foreground: #1E2238;
+    --primary: #3A4BC9;
     --primary-foreground: #FFFFFF;
-    --secondary: #ECEDEF;
-    --secondary-foreground: #17181A;
-    --muted: #F1F2F3;
-    --muted-foreground: #6B6D73;
-    --faint: #9A9CA2;
-    --accent: #ECEDEF;
-    --accent-foreground: #17181A;
-    --destructive: #C8473F;
-    --signal: #2E8C78;
-    --waiting: #A86F1D;
-    --border: #DCDDE0;
-    --input: #D3D4D8;
-    --ring: #8E8F96;
-    --chart-1: #2E8C78;
-    --chart-2: #6B6D73;
-    --chart-3: #A86F1D;
-    --chart-4: #C8473F;
-    --chart-5: #17181A;
-    --series-1: #257de0;
-    --series-2: #f47230;
-    --series-3: #00b894;
+    --secondary: #EFECE4;
+    --secondary-foreground: #1E2238;
+    --muted: #F2EFE8;
+    --muted-foreground: #5F6278;
+    --faint: #9294A8;
+    --accent: #ECEDF8;
+    --accent-foreground: #1E2238;
+    --destructive: #C23B2A;
+    --signal: #12806A;
+    --waiting: #B26A00;
+    --border: #E6E1D6;
+    --input: #DAD5C9;
+    --ring: #3A4BC9;
+    --chart-1: #12806A;
+    --chart-2: #3A4BC9;
+    --chart-3: #B26A00;
+    --chart-4: #C23B2A;
+    --chart-5: #1E2238;
+    --series-1: #3A4BC9;
+    --series-2: #E0861A;
+    --series-3: #17A07E;
+    --series-4: #9A4FC0;
     --radius: 0.75rem;
+    --sheet-shadow: 0 0 0 1px rgb(30 34 56 / 0.05), 0 1px 2px rgb(30 34 56 / 0.04), 0 12px 32px -18px rgb(30 34 56 / 0.18);
+    --raised-shadow: 0 0 0 1px rgb(30 34 56 / 0.06), 0 1px 2px -1px rgb(30 34 56 / 0.08), 0 2px 6px rgb(30 34 56 / 0.04);
     --sidebar: var(--shell);
-    --sidebar-foreground: #2A2B2E;
-    --sidebar-primary: #17181A;
+    --sidebar-foreground: #3A3D52;
+    --sidebar-primary: #3A4BC9;
     --sidebar-primary-foreground: #FFFFFF;
-    --sidebar-accent: #DDDEE1;
-    --sidebar-accent-foreground: #17181A;
-    --sidebar-border: #D3D4D8;
-    --sidebar-ring: #8E8F96;
+    --sidebar-accent: #E6E5F3;
+    --sidebar-accent-foreground: #2B3AA6;
+    --sidebar-border: #E1DCD0;
+    --sidebar-ring: #3A4BC9;
 }
 
 .dark {
-    /* Dark: a graphite shell around a deeper inset panel, like a sealed room. */
-    --shell: #1B1C1E;
-    --background: #141517;
-    --foreground: #E8E8EA;
-    --card: #202124;
-    --card-foreground: #E8E8EA;
-    --popover: #232427;
-    --popover-foreground: #E8E8EA;
-    --primary: #E8E8EA;
-    --primary-foreground: #141517;
-    --secondary: #26272B;
-    --secondary-foreground: #E8E8EA;
-    --muted: #1E1F22;
-    --muted-foreground: #8E8F96;
-    --faint: #5E5F66;
-    --accent: #2A2B2F;
-    --accent-foreground: #E8E8EA;
-    --destructive: #E06A6A;
-    --signal: #6FC3B0;
-    --waiting: #D9A55B;
-    --border: #2C2D31;
-    --input: #34353A;
-    --ring: #5E5F66;
-    --chart-1: #6FC3B0;
-    --chart-2: #8E8F96;
-    --chart-3: #D9A55B;
-    --chart-4: #E06A6A;
-    --chart-5: #E8E8EA;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --series-3: #00a888;
+    /* Night: the same ink after dark. Deep indigo, never black. */
+    --shell: #12162B;
+    --background: #181D36;
+    --foreground: #E9E9F4;
+    --card: #1F2542;
+    --card-foreground: #E9E9F4;
+    --popover: #222947;
+    --popover-foreground: #E9E9F4;
+    --primary: #8E9BFF;
+    --primary-foreground: #10142A;
+    --secondary: #252C4D;
+    --secondary-foreground: #E9E9F4;
+    --muted: #1C2140;
+    --muted-foreground: #A2A6C6;
+    --faint: #6E7399;
+    --accent: #283057;
+    --accent-foreground: #E9E9F4;
+    --destructive: #FF7B6B;
+    --signal: #4FD0AE;
+    --waiting: #F3B54A;
+    --border: #2A3155;
+    --input: #353D66;
+    --ring: #8E9BFF;
+    --chart-1: #4FD0AE;
+    --chart-2: #8E9BFF;
+    --chart-3: #F3B54A;
+    --chart-4: #FF7B6B;
+    --chart-5: #E9E9F4;
+    --series-1: #8E9BFF;
+    --series-2: #F2A541;
+    --series-3: #3FC9A2;
+    --series-4: #C990EE;
+    --sheet-shadow: 0 0 0 1px rgb(255 255 255 / 0.04);
+    --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
     --sidebar: var(--shell);
-    --sidebar-foreground: #C9CACE;
-    --sidebar-primary: #E8E8EA;
-    --sidebar-primary-foreground: #141517;
-    --sidebar-accent: #26272B;
-    --sidebar-accent-foreground: #E8E8EA;
-    --sidebar-border: #2C2D31;
-    --sidebar-ring: #5E5F66;
+    --sidebar-foreground: #C4C7E0;
+    --sidebar-primary: #8E9BFF;
+    --sidebar-primary-foreground: #10142A;
+    --sidebar-accent: #222A4D;
+    --sidebar-accent-foreground: #E9E9F4;
+    --sidebar-border: #262D50;
+    --sidebar-ring: #8E9BFF;
 }
 
 @layer base {
@@ -165,7 +175,7 @@
     font-feature-settings: "ss01", "cv11";
     }
   ::selection {
-    background: color-mix(in oklab, var(--signal) 35%, transparent);
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
     }
   /* Thin, quiet scrollbars everywhere. */
   * {
@@ -181,6 +191,12 @@
     }
   html {
     @apply font-sans;
+    }
+  h1, h2, h3 {
+    text-wrap: balance;
+    }
+  p {
+    text-wrap: pretty;
     }
 }
 
