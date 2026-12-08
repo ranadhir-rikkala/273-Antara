@@ -4,10 +4,14 @@ from functools import lru_cache
 from typing import Annotated, Any
 
 import jwt
-from fastapi import Cookie, Header, HTTPException
+from fastapi import Cookie, Depends, Header, HTTPException
 from jwt import PyJWKClient
 
+from api.directory.ports import Directory
+from api.directory.postgres import CachedDirectory, PostgresDirectory
+from api.directory.services import AccountDisabledError, effective_user
 from common.config import settings
+from common.db import pool
 from common.models import UserContext
 from common.passwords import verify_password
 
@@ -84,7 +88,7 @@ def tool_access(group: str, session: str) -> int:
     return 204 if group in user.groups else 403
 
 
-def current_user(
+def claimed_user(
     authorization: Annotated[str, Header()] = "",
     x_user_id: Annotated[str, Header()] = "",
     x_user_groups: Annotated[str, Header()] = "",
@@ -110,3 +114,21 @@ def current_user(
     except (jwt.PyJWTError, jwt.PyJWKClientError) as error:
         raise _unauthorized(f"Invalid token: {error}") from error
     return UserContext(user_id=claims.get("preferred_username") or claims["sub"], groups=groups_from_claims(claims))
+
+
+_directory: list[Directory] = []
+
+
+async def directory_lookup() -> Directory:
+    if not _directory:
+        _directory.append(CachedDirectory(PostgresDirectory(await pool())))
+    return _directory[0]
+
+
+async def current_user(
+    claimed: UserContext = Depends(claimed_user), directory: Directory = Depends(directory_lookup)
+) -> UserContext:
+    try:
+        return effective_user(claimed, await directory.get(claimed.user_id))
+    except AccountDisabledError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error

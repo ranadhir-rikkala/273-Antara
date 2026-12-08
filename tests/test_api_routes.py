@@ -4,8 +4,10 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 from api import app as api_app
+from api import auth
+from api.directory import router as directory_router
 from common.models import AgentRunState
-from tests.fakes import FakeCatalog, FakeObjectStore
+from tests.fakes import FakeCatalog, FakeDirectory, FakeObjectStore, FakeRoleChanges
 
 ALICE = {"X-User-Id": "alice", "X-User-Groups": "employees"}
 BOB = {"X-User-Id": "bob", "X-User-Groups": "contractors"}
@@ -65,6 +67,7 @@ async def client(temporal: Temporal):
         api_app.objects: lambda: FakeObjectStore(),
         api_app.admission: lambda: None,
         api_app.admit_ingest: lambda: None,
+        auth.directory_lookup: lambda: FakeDirectory(()),
     }
     transport = httpx.ASGITransport(app=api_app.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
@@ -433,3 +436,63 @@ async def test_the_kubernetes_dashboard_has_its_own_short_link(client: httpx.Asy
     api_app.app.dependency_overrides[api_app.dashboards] = lambda: Dashboards("k8s", "Antara Kubernetes")
     response = await client.get("/ops/kubernetes")
     assert response.status_code == 302 and response.headers["location"] == "/signoz/dashboard/k8s"
+
+
+@pytest.fixture
+def directory(client: httpx.AsyncClient) -> FakeRoleChanges:
+    people = FakeDirectory()
+    changes = FakeRoleChanges(people)
+    api_app.app.dependency_overrides[auth.directory_lookup] = lambda: people
+    api_app.app.dependency_overrides[directory_router.people] = lambda: people
+    api_app.app.dependency_overrides[directory_router.role_changes] = lambda: changes
+    return changes
+
+
+def as_user(user: str, groups: str = "employees") -> dict[str, str]:
+    return {"X-User-Id": user, "X-User-Groups": groups}
+
+
+async def test_roles_come_from_the_directory_not_from_what_the_browser_claims(
+    client: httpx.AsyncClient, directory: FakeRoleChanges
+) -> None:
+    directory.directory.entries["alice"].groups = ["employees", "managers"]
+    me = (await client.get("/auth/me", headers=as_user("alice", "operators"))).json()
+    assert (me["groups"], me["display_name"], me["title"], me["manager_id"]) == (
+        ["employees", "managers"],
+        "Alice",
+        "Analyst",
+        "carol",
+    )
+
+
+async def test_a_disabled_account_is_refused(client: httpx.AsyncClient, directory: FakeRoleChanges) -> None:
+    directory.directory.entries["bob"].active = False
+    assert (await client.get("/auth/me", headers=as_user("bob", "contractors"))).status_code == 403
+
+
+async def test_promoting_alice_takes_a_manager_request_and_a_security_lead_approval(
+    client: httpx.AsyncClient, directory: FakeRoleChanges
+) -> None:
+    body = {"add": ["managers"], "remove": [], "reason": "Takes over the finance approvals"}
+    asked = await client.post("/directory/users/alice/role-changes", json=body, headers=as_user("carol"))
+    change_id = asked.json()["change_id"]
+    decided = await client.post(
+        f"/directory/role-changes/{change_id}/decision", json={"approve": True}, headers=as_user("dave")
+    )
+    me = (await client.get("/auth/me", headers=as_user("alice"))).json()
+    people = (await client.get("/directory", headers=as_user("dave"))).json()
+    assert (asked.status_code, decided.json()["status"], me["groups"]) == (201, "APPROVED", ["employees", "managers"])
+    assert people["changes"][0]["status"] == "APPROVED"
+
+
+async def test_role_change_errors_map_to_http_codes(client: httpx.AsyncClient, directory: FakeRoleChanges) -> None:
+    body = {"add": ["managers"], "remove": [], "reason": "Takes over the finance approvals"}
+    forbidden = await client.post("/directory/users/erin/role-changes", json=body, headers=as_user("alice"))
+    missing = await client.post("/directory/users/nobody/role-changes", json=body, headers=as_user("dave"))
+    invalid = await client.post(
+        "/directory/users/alice/role-changes", json={**body, "add": ["employees"]}, headers=as_user("carol")
+    )
+    unknown = await client.post(
+        "/directory/role-changes/chg-9/decision", json={"approve": True}, headers=as_user("dave")
+    )
+    assert [r.status_code for r in (forbidden, missing, invalid, unknown)] == [403, 404, 422, 404]

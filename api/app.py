@@ -20,7 +20,9 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from api import services
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
-from api.auth import SESSION_COOKIE, current_user, issue_session, login, tool_access
+from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
+from api.directory.ports import Directory
+from api.directory.router import router as directory_router
 from api.metrics import PrometheusAdmissionMetrics, PrometheusLoadGauges
 from api.ops import services as ops_services
 from api.ops.adapters import PostgresOpsStore
@@ -100,6 +102,7 @@ app = FastAPI(title="Antara API", lifespan=lifespan)
 app.mount("/metrics", make_asgi_app())
 app.mount("/a2ui", StaticFiles(directory=STATIC_DIR / "a2ui"), name="a2ui")
 app.include_router(ops_router)
+app.include_router(directory_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 
@@ -256,8 +259,14 @@ async def sign_out() -> Response:
 
 
 @app.get("/auth/me")
-async def who_am_i(user: UserContext = Depends(current_user)) -> dict[str, object]:
-    return {"user_id": user.user_id, "groups": user.groups}
+async def who_am_i(
+    user: UserContext = Depends(current_user), directory: Directory = Depends(directory_lookup)
+) -> dict[str, object]:
+    entry = await directory.get(user.user_id)
+    profile = (
+        {"display_name": entry.display_name, "title": entry.title, "manager_id": entry.manager_id} if entry else {}
+    )
+    return {"user_id": user.user_id, "groups": user.groups, **profile}
 
 
 @app.get("/auth/check/{group}", include_in_schema=False)

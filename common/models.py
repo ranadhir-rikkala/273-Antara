@@ -40,6 +40,32 @@ class UserContext:
     groups: list[str] = field(default_factory=list)
 
 
+@dataclass
+class DirectoryEntry:
+    user_id: str
+    display_name: str
+    title: str = ""
+    department: str = ""
+    manager_id: str | None = None
+    groups: list[str] = field(default_factory=list)
+    source: str = "local"
+    active: bool = True
+
+
+@dataclass
+class RoleChange:
+    change_id: str
+    user_id: str
+    add: list[str]
+    remove: list[str]
+    reason: str
+    requested_by: str
+    status: str
+    decided_by: str | None = None
+    created_at: str | None = None
+    decided_at: str | None = None
+
+
 @dataclass(frozen=True)
 class QueueStats:
     backlog: int

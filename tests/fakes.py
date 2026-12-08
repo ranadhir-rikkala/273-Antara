@@ -5,7 +5,16 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
-from common.models import CachedAnswer, ChunkResult, IncidentResult, IngestRequest, QueueStats, ToolCall
+from common.models import (
+    CachedAnswer,
+    ChunkResult,
+    DirectoryEntry,
+    IncidentResult,
+    IngestRequest,
+    QueueStats,
+    RoleChange,
+    ToolCall,
+)
 from ingest.services import CorruptDocumentError
 
 VOCABULARY = ("vpn", "down", "password", "laptop", "access", "database", "printer", "salary")
@@ -502,3 +511,55 @@ class FakeLoadGauges:
 
     def documents_processing(self, value: int) -> None:
         self.processing.append(value)
+
+
+DEMO_DIRECTORY = (
+    DirectoryEntry("dave", "Dave", "Security lead", "Security", None, ["employees", "security-leads"]),
+    DirectoryEntry("carol", "Carol", "IT manager", "IT", "dave", ["employees", "managers"]),
+    DirectoryEntry("alice", "Alice", "Analyst", "Finance", "carol", ["employees"]),
+    DirectoryEntry("bob", "Bob", "Contractor", "Finance", "carol", ["contractors"]),
+    DirectoryEntry("erin", "Erin", "SRE", "Platform", "dave", ["employees", "operators"]),
+)
+
+
+class FakeDirectory:
+    def __init__(self, entries: Sequence[DirectoryEntry] = DEMO_DIRECTORY) -> None:
+        self.entries = {entry.user_id: copy.deepcopy(entry) for entry in entries}
+        self.lookups = 0
+
+    async def get(self, user_id: str) -> DirectoryEntry | None:
+        self.lookups += 1
+        return copy.deepcopy(self.entries.get(user_id))
+
+    async def all(self) -> list[DirectoryEntry]:
+        return [copy.deepcopy(entry) for entry in self.entries.values()]
+
+
+class FakeRoleChanges:
+    def __init__(self, directory: FakeDirectory, lose_race: bool = False) -> None:
+        self.directory = directory
+        self.changes: dict[str, RoleChange] = {}
+        self.lose_race = lose_race
+
+    async def create(self, user_id: str, add: list[str], remove: list[str], reason: str, requested_by: str) -> str:
+        change_id = f"chg-{len(self.changes) + 1}"
+        self.changes[change_id] = RoleChange(change_id, user_id, add, remove, reason, requested_by, "PENDING")
+        return change_id
+
+    async def get(self, change_id: str) -> RoleChange | None:
+        return copy.deepcopy(self.changes.get(change_id))
+
+    async def pending_for(self, user_id: str) -> RoleChange | None:
+        return next((c for c in self.changes.values() if c.user_id == user_id and c.status == "PENDING"), None)
+
+    async def recent(self, limit: int) -> list[RoleChange]:
+        return list(reversed(self.changes.values()))[:limit]
+
+    async def complete(self, change_id: str, decided_by: str, approved: bool, groups: list[str] | None) -> bool:
+        change = self.changes[change_id]
+        if self.lose_race or change.status != "PENDING":
+            return False
+        change.status, change.decided_by = ("APPROVED" if approved else "REJECTED"), decided_by
+        if groups is not None:
+            self.directory.entries[change.user_id].groups = groups
+        return True
