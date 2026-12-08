@@ -1,4 +1,4 @@
-import { ActivityIcon, BotIcon, CpuIcon, FileStackIcon, FileUpIcon, GaugeIcon, GlobeIcon, HardDriveIcon, MessageSquareTextIcon, RefreshCwIcon, RouteIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, CpuIcon, FileUpIcon, GaugeIcon, GlobeIcon, HardDriveIcon, MessageSquareTextIcon, RefreshCwIcon, RouteIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LOGOS, type LogoName } from "@/lib/logos";
 import { cn } from "@/lib/utils";
@@ -18,19 +18,18 @@ const NODES: Box[] = [
   { id: "gateway", x: 900, y: 196, w: 116, h: 56, glyph: RouteIcon, title: "Gateway", pods: "×2", note: "Model lanes", badge: "429" },
   { id: "ollama0", x: 1076, y: 116, w: 112, h: 56, glyph: "ollama", title: "ollama-0", note: "qwen2.5:7b" },
   { id: "ollamab", x: 1076, y: 196, w: 112, h: 56, glyph: "ollama", title: "ollama-b", note: "qwen2.5:7b" },
-  { id: "ollama1", x: 1076, y: 296, w: 112, h: 56, glyph: "ollama", title: "ollama-1", note: "Standby copy", standby: true },
-  { id: "s3", x: 292, y: 452, w: 120, h: 56, glyph: HardDriveIcon, title: "SeaweedFS", note: "Uploaded files" },
-  { id: "keda", x: 468, y: 452, w: 168, h: 56, glyph: GaugeIcon, title: "KEDA", note: "Scales on backlog" },
-  { id: "appdb", x: 690, y: 452, w: 150, h: 56, glyph: "postgres", title: "Postgres", note: "pgvector, tickets" },
-  { id: "reconciler", x: 900, y: 452, w: 116, h: 56, glyph: RefreshCwIcon, title: "Reconciler", note: "Repairs drift" },
-  { id: "signoz", x: 1076, y: 452, w: 112, h: 56, glyph: ActivityIcon, title: "SigNoz", note: "OTel, every pod" },
+  { id: "ollama1", x: 1076, y: 276, w: 112, h: 56, glyph: "ollama", title: "ollama-1", note: "Standby copy", standby: true },
+  { id: "s3", x: 292, y: 364, w: 120, h: 56, glyph: HardDriveIcon, title: "SeaweedFS", note: "Uploaded files" },
+  { id: "keda", x: 468, y: 364, w: 168, h: 56, glyph: GaugeIcon, title: "KEDA", note: "Scales on backlog" },
+  { id: "appdb", x: 690, y: 364, w: 150, h: 56, glyph: "postgres", title: "Postgres", note: "pgvector, tickets" },
+  { id: "reconciler", x: 900, y: 364, w: 116, h: 56, glyph: RefreshCwIcon, title: "Reconciler", note: "Repairs drift" },
+  { id: "signoz", x: 1076, y: 364, w: 112, h: 56, glyph: ActivityIcon, title: "SigNoz", note: "OTel, every pod" },
 ];
 
 const QUEUES = [
   { id: "agent", queue: "agent", y: 104, worker: "Agent", glyph: BotIcon, pods: "2–4" },
-  { id: "tools", queue: "tools", y: 160, worker: "Tools", glyph: WrenchIcon, pods: "2–3" },
-  { id: "ingestgpu", queue: "ingest-gpu", y: 250, worker: "Ingest GPU", glyph: CpuIcon, pods: "2" },
-  { id: "ingestcpu", queue: "ingest-cpu", y: 340, worker: "Ingest CPU", glyph: FileStackIcon, pods: "2–4" },
+  { id: "tools", queue: "tools", y: 168, worker: "Tools", glyph: WrenchIcon, pods: "2–3" },
+  { id: "ingestgpu", queue: "ingest-gpu", y: 232, worker: "Ingest GPU", glyph: CpuIcon, pods: "2" },
 ];
 
 const EDGES: Edge[] = [
@@ -39,17 +38,15 @@ const EDGES: Edge[] = [
   { from: "api", to: "temporal", d: "M412 224 H468", kind: "main", label: "workflow", lx: 440, ly: 216 },
   ...QUEUES.map((q) => ({ from: "temporal", to: q.id, d: `M622 ${q.y + 20} H690`, kind: "main" as Kind, label: q.id === "agent" ? "pull" : undefined, lx: 656, ly: q.y + 12 })),
   { from: "agent", to: "gateway", d: "M840 124 C870 124 870 214 900 214", kind: "main", label: "chat", lx: 878, ly: 150 },
-  { from: "ingestgpu", to: "gateway", d: "M840 270 C870 270 870 234 900 234", kind: "data" },
-  { from: "ingestcpu", to: "gateway", d: "M840 360 C878 360 870 240 900 240", kind: "data", label: "embed", lx: 880, ly: 318 },
+  { from: "ingestgpu", to: "gateway", d: "M840 252 C870 252 870 236 900 236", kind: "data", label: "embed", lx: 872, ly: 272 },
   { from: "gateway", to: "ollama0", d: "M1016 214 C1046 214 1046 144 1076 144", kind: "main", label: "balanced", lx: 1046, ly: 168 },
   { from: "gateway", to: "ollamab", d: "M1016 224 H1076", kind: "main" },
-  { from: "gateway", to: "ollama1", d: "M1016 240 C1046 240 1046 324 1076 324", kind: "fallback", label: "failover", lx: 1046, ly: 296 },
-  { from: "ingestgpu", to: "ingestcpu", d: "M496 290 V340", kind: "fallback", label: "20 s, no GPU", lx: 558, ly: 320 },
-  { from: "api", to: "s3", d: "M352 252 V452", kind: "data", label: "upload", lx: 352, ly: 360 },
-  { from: "ingestcpu", to: "appdb", d: "M765 380 V452", kind: "data", label: "vectors, cache, ledger", lx: 765, ly: 422 },
-  { from: "temporal", to: "keda", d: "M552 396 V452", kind: "control", label: "backlog", lx: 552, ly: 428 },
-  { from: "keda", to: "ingestcpu", d: "M636 470 C672 470 672 372 690 372", kind: "control", label: "adds pods", lx: 668, ly: 432 },
-  { from: "reconciler", to: "appdb", d: "M900 480 H840", kind: "control", label: "repair", lx: 870, ly: 472 },
+  { from: "gateway", to: "ollama1", d: "M1016 240 C1046 240 1046 304 1076 304", kind: "fallback", label: "failover", lx: 1046, ly: 284 },
+  { from: "api", to: "s3", d: "M352 252 V364", kind: "data", label: "upload", lx: 352, ly: 312 },
+  { from: "ingestgpu", to: "appdb", d: "M765 272 V364", kind: "data", label: "vectors, cache, ledger", lx: 765, ly: 322 },
+  { from: "temporal", to: "keda", d: "M552 304 V364", kind: "control", label: "backlog", lx: 552, ly: 338 },
+  { from: "keda", to: "ingestgpu", d: "M636 382 C672 382 672 264 690 264", kind: "control", label: "adds pods", lx: 668, ly: 330 },
+  { from: "reconciler", to: "appdb", d: "M900 392 H840", kind: "control", label: "repair", lx: 870, ly: 384 },
 ];
 
 const TRACES: Trace[] = [
@@ -72,12 +69,11 @@ const TRACES: Trace[] = [
     key: "document",
     label: "Follow a document",
     icon: FileUpIcon,
-    path: "M64 224 H352 V480 V224 H552 V270 V360 H765 L958 234 L1132 224 L958 234 L765 360 V480",
-    seconds: 5,
+    path: "M64 224 H352 V392 V224 H552 V252 H765 L958 234 L1132 224 L958 234 L765 252 V392",
+    seconds: 4.5,
     steps: [
       "The file arrives at an API pod, which stores it in SeaweedFS.",
-      "Temporal puts the work on the GPU lane first.",
-      "If no GPU worker starts it within 20 seconds, the CPU lane takes it.",
+      "Temporal puts the work on the GPU lane, with a fallback to CPU if no GPU worker starts it within 20 seconds.",
       "An ingest pod splits it into chunks and asks the gateway for embeddings.",
       "The vectors land in Postgres with pgvector, and the document is ready to answer from.",
     ],
@@ -149,7 +145,7 @@ export function FlowDiagram({ lit }: { lit: (id: string) => boolean | null }) {
       </div>
 
       <div className="bg-card hidden overflow-x-auto rounded-2xl border p-2 md:block">
-        <svg viewBox="0 50 1200 470" className="h-auto w-full min-w-[920px]" role="img" aria-label="How requests and documents flow: browser, Traefik, two API pods, Temporal task queues, worker pools scaled by KEDA, the model gateway and the model copies, with Postgres, SeaweedFS, the reconciler and SigNoz alongside.">
+        <svg viewBox="0 50 1200 380" className="h-auto w-full min-w-[920px]" role="img" aria-label="How requests and documents flow: browser, Traefik, two API pods, Temporal task queues, worker pools scaled by KEDA, the model gateway and the model copies, with Postgres, SeaweedFS, the reconciler and SigNoz alongside.">
           <defs>
             {(Object.keys(STROKE) as Kind[]).map((kind) => (
               <marker key={kind} id={`flow-arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -159,7 +155,7 @@ export function FlowDiagram({ lit }: { lit: (id: string) => boolean | null }) {
           </defs>
 
           <g className={cn("transition-opacity duration-300", dim("temporal") && "opacity-25")}>
-            <rect x={468} y={60} width={168} height={336} rx={16} className="fill-background stroke-border" strokeWidth={1.5} />
+            <rect x={468} y={60} width={168} height={244} rx={16} className="fill-background stroke-border" strokeWidth={1.5} />
             <FlowGlyph glyph="temporal" x={482} y={72} size={18} className="text-foreground" />
             <text x={506} y={86} className="fill-foreground text-[13px] font-semibold">Temporal ×2</text>
             {QUEUES.map((q) => (
@@ -169,6 +165,7 @@ export function FlowDiagram({ lit }: { lit: (id: string) => boolean | null }) {
                 <text x={608} y={q.y + 25} textAnchor="end" className="fill-faint text-[11px]">queue</text>
               </g>
             ))}
+            <text x={496} y={292} className="fill-waiting text-[11px]">CPU fallback after 20 s</text>
           </g>
 
           {EDGES.map((edge, index) => (
