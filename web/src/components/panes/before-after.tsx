@@ -1,0 +1,70 @@
+import { ArrowRightIcon } from "lucide-react";
+import { Change, Pane, Standalone } from "./impact";
+import { shown, span, type Impact } from "./impact-data";
+
+const LABELS: Record<string, string> = {
+  deflection_rate: "Questions solved without a ticket",
+  time_to_access_seconds: "Median time to access",
+  auto_approval_rate: "Requests approved by policy",
+  within_sla_rate: "Requests decided within SLA",
+  resolve_seconds: "Median ticket resolution",
+  time_boxed_share: "Grants that expire on their own",
+  standing_privileged: "Standing write or admin grants",
+  weekly_active: "People using Antara each week",
+  questions_per_active_user: "Questions per active person",
+  hours_saved_per_week: "Hours saved per week",
+};
+
+function label(data: Impact, key: string): string {
+  return key === "within_sla_rate" ? `Requests decided within ${data.assumptions.approval_sla_hours} h` : LABELS[key] || key;
+}
+
+function Comparison({ data }: { data: Impact }) {
+  const { before, after, metrics } = data.before_after;
+  return (
+    <table className="w-full text-sm">
+      <caption className="sr-only">Each measure in the first two weeks and the last two weeks of the window</caption>
+      <thead className="text-faint text-xs">
+        <tr>
+          <th scope="col" className="pb-2 text-start font-normal">Measure</th>
+          <th scope="col" className="pb-2 ps-3 text-end font-normal whitespace-nowrap">First 2 weeks<span className="block text-[10px]">{span(before)}</span></th>
+          <th scope="col" className="w-6 pb-2" aria-hidden />
+          <th scope="col" className="pb-2 text-end font-normal whitespace-nowrap">Last 2 weeks<span className="block text-[10px]">{span(after)}</span></th>
+          <th scope="col" className="pb-2 ps-3 text-end font-normal">Change</th>
+        </tr>
+      </thead>
+      <tbody>
+        {metrics.map((item) => (
+          <tr key={item.key} className="border-t">
+            <th scope="row" className="text-muted-foreground py-2 text-start text-xs font-normal">{label(data, item.key)}</th>
+            <td className="text-muted-foreground py-2 ps-3 text-end tabular-nums">{shown(item.before, item.unit)}</td>
+            <td className="text-faint py-2 text-center" aria-hidden><ArrowRightIcon className="mx-auto size-3.5" /></td>
+            <td className="py-2 text-end font-medium tabular-nums">{shown(item.after, item.unit)}</td>
+            <td className="py-2 ps-3 text-end"><Change item={item} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function BeforeAfterPane({ className }: { className?: string }) {
+  return (
+    <Pane
+      className={className}
+      title="Before and after"
+      why="The same measures in the first and last two weeks of the window, so the change shows the trend rather than a single good day."
+      empty={(data) => (data.before_after.metrics.every((item) => item.before == null && item.after == null) ? "Not enough history to compare yet." : null)}
+    >
+      {(data) => <div className="-mx-1 overflow-x-auto px-1"><Comparison data={data} /></div>}
+    </Pane>
+  );
+}
+
+export function BeforeAfter({ className }: { className?: string }) {
+  return (
+    <Standalone>
+      <BeforeAfterPane className={className} />
+    </Standalone>
+  );
+}
