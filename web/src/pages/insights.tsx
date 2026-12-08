@@ -53,7 +53,6 @@ const TABS: { key: string; label: string; icon: typeof BotIcon }[] = [
   { key: "activity", label: "Activity", icon: ActivityIcon },
 ];
 const WHEN: Record<string, string> = { ticket: "due", grant: "lease ends", approval: "asked", incident: "opened", document: "since" };
-const PALETTE = `.insights-root{--series-4:#f2a600}.dark .insights-root{--series-4:#d28e05}`;
 
 function remembered<T extends string>(key: string, fallback: T, allowed: readonly string[]): T {
   try {
@@ -85,8 +84,7 @@ export function InsightsPage() {
   }
   return (
     <Page className="insights-root max-w-7xl">
-      <style>{PALETTE}</style>
-      <PageHeader title="Insights">
+      <PageHeader eyebrow="Teams" title="Insights">
         <span className="text-muted-foreground hidden items-center gap-2 text-xs sm:flex">
           <i className="live-dot bg-signal size-2 rounded-full" aria-hidden />
           Live · refreshes every 5 s
@@ -135,7 +133,7 @@ function Frame({ data, stale, error, children }: { data: { generated_at: string 
 }
 
 function Tiles({ children }: { children: ReactNode }) {
-  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
+  return <div className="bg-border grid gap-px overflow-hidden rounded-2xl border sm:grid-cols-2 lg:grid-cols-4">{children}</div>;
 }
 
 function Pair({ children }: { children: ReactNode }) {

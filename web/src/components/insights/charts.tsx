@@ -40,7 +40,7 @@ export function ChartCard({
 }: { title: string; about: string; table?: ReactNode; children: ReactNode; className?: string; aside?: ReactNode }) {
   const [asTable, setAsTable] = useState(false);
   return (
-    <figure className={cn("bg-background flex min-w-0 flex-col rounded-2xl border px-4 pt-3.5 pb-3", className)}>
+    <figure className={cn("bg-card flex min-w-0 flex-col rounded-2xl border px-4 pt-3.5 pb-3", className)}>
       <figcaption className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-medium">{title}</div>
@@ -550,7 +550,7 @@ function Sparkline({ values }: { values: number[] }) {
   const last = values.length - 1;
   return (
     <svg width={W} height={H} aria-hidden className="shrink-0">
-      <path d={values.map((value, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join("")} fill="none" stroke="var(--faint)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={values.map((value, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join("")} fill="none" stroke="color-mix(in oklab, var(--series-1) 55%, transparent)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={x(last)} cy={y(values[last])} r={3} fill="var(--series-1)" stroke="var(--background)" strokeWidth={1.5} />
     </svg>
   );
@@ -562,14 +562,14 @@ export function StatTile({
   label, value, sub, delta, trend, tone = "",
 }: { label: string; value: string; sub?: ReactNode; delta?: Delta; trend?: number[]; tone?: Tone }) {
   return (
-    <div className="bg-background flex min-w-0 flex-col justify-between gap-1 rounded-xl border px-3.5 py-3">
+    <div className="bg-card flex min-w-0 flex-col justify-between gap-1 px-4 py-3.5">
       <div className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
         {tone && <i className={cn("size-1.5 shrink-0 rounded-full", tone === "bad" ? "bg-destructive" : tone === "warn" ? "bg-waiting" : "bg-signal")} aria-hidden />}
         {label}
       </div>
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-2xl font-semibold tracking-tight">{value}</div>
+          <div className="text-[1.6rem] leading-tight font-semibold tracking-tight tabular-nums">{value}</div>
           {(sub || delta) && (
             <div className="text-faint mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px]">
               {delta && (
@@ -593,7 +593,7 @@ const WORDS: Record<Tone, string> = { bad: "Urgent", warn: "Needs a look", good:
 export function ActionList({ items, empty }: { items: ActionItem[]; empty: string }) {
   if (!items.length) return <p className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-xs">{empty}</p>;
   return (
-    <List className="bg-background">
+    <List>
       {items.map((item) => {
         const body = (
           <>
