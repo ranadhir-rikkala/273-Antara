@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 cd "$(dirname "$0")/.."
-network=antara-integration
-database=antara-integration-db
+network="${INTEGRATION_NAME:-antara-integration}"
+database="$network-db"
 cleanup() {
   docker rm -f "$database" >/dev/null 2>&1
   docker network rm "$network" >/dev/null 2>&1
