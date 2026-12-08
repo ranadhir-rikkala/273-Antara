@@ -21,6 +21,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from api import services
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
 from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
+from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
 from api.directory.router import router as directory_router
 from api.metrics import PrometheusAdmissionMetrics, PrometheusLoadGauges
@@ -104,6 +105,7 @@ app.mount("/metrics", make_asgi_app())
 app.mount("/a2ui", StaticFiles(directory=STATIC_DIR / "a2ui"), name="a2ui")
 app.include_router(ops_router)
 app.include_router(directory_router)
+app.include_router(catalog_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 

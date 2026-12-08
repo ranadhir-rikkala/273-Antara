@@ -5,6 +5,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from api import app as api_app
 from api import auth
+from api.catalog import router as catalog_router
 from api.directory import router as directory_router
 from common.models import AgentRunState
 from tests.fakes import (
@@ -13,6 +14,7 @@ from tests.fakes import (
     FakeNotificationFeed,
     FakeNotifier,
     FakeObjectStore,
+    FakeResources,
     FakeRoleChanges,
 )
 
@@ -518,3 +520,30 @@ async def test_the_notification_bell_lists_and_clears_your_notifications(client:
     assert feed.marked == [("alice", None)]
     one = await client.post("/notifications/read", json={"ids": [1]}, headers=ALICE)
     assert one.json() == {"marked": 0}
+
+
+@pytest.fixture
+def catalog(client: httpx.AsyncClient, temporal: Temporal) -> Temporal:
+    api_app.app.dependency_overrides[catalog_router.resources] = lambda: FakeResources()
+    api_app.app.dependency_overrides[catalog_router.people] = lambda: FakeDirectory()
+    api_app.app.dependency_overrides[catalog_router.temporal] = lambda: temporal
+    return temporal
+
+
+async def test_the_catalog_lists_resources_with_their_approval_paths(
+    client: httpx.AsyncClient, catalog: Temporal
+) -> None:
+    listed = await client.get("/catalog", headers=ALICE)
+    assert listed.status_code == 200
+    assert {item["resource_id"] for item in listed.json()["resources"]} == {"prod-db", "payroll-db", "jira"}
+
+
+async def test_requesting_access_from_the_catalog_starts_a_run(client: httpx.AsyncClient, catalog: Temporal) -> None:
+    body = {"role": "read", "reason": "Sprint planning for the finance team"}
+    started = await client.post("/catalog/resources/jira/requests", json=body, headers=ALICE)
+    assert started.status_code == 202
+    assert catalog.started == [started.json()["run_id"]]
+    assert (await client.post("/catalog/resources/jira/requests", json=body, headers=BOB)).status_code == 403
+    assert (await client.post("/catalog/resources/nope/requests", json=body, headers=ALICE)).status_code == 404
+    short = {"role": "read", "reason": "x"}
+    assert (await client.post("/catalog/resources/jira/requests", json=short, headers=ALICE)).status_code == 422

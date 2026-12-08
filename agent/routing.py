@@ -12,7 +12,7 @@ def match_resource(system: str, catalog: tuple[Resource, ...] | list[Resource]) 
         return None
     best: tuple[int, Resource] | None = None
     for resource in catalog:
-        for alias in (resource.resource_id, *resource.aliases):
+        for alias in (resource.resource_id, resource.name, *resource.aliases):
             alias = alias.lower()
             if alias and alias in text and (best is None or len(alias) > best[0]):
                 best = (len(alias), resource)
