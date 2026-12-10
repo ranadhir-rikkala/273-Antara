@@ -99,11 +99,13 @@ def test_role_options_leave_out_a_role_the_person_cannot_ask_for() -> None:
 
 def test_duration_options_stay_within_the_policy() -> None:
     assert clarify.duration_options(7 * DAY) == [
+        ClarifyOption("1 hour", "3600"),
         ClarifyOption("1 day", str(DAY)),
         ClarifyOption("7 days", str(7 * DAY)),
     ]
-    assert [option.label for option in clarify.duration_options(30 * DAY)] == ["1 day", "7 days", "30 days"]
+    assert [option.label for option in clarify.duration_options(30 * DAY)] == ["1 hour", "1 day", "7 days", "30 days"]
     assert clarify.duration_options(3600) == [ClarifyOption("1 hour", "3600")]
+    assert clarify.duration_options(1800) == [ClarifyOption("30 minutes", "1800")]
 
 
 def test_durations_are_read_from_plain_words() -> None:
