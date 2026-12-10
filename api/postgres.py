@@ -5,7 +5,8 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from common.models import VersionStatus
+from common.approval_chains import chain_views, locked_steps, record_step
+from common.models import ApprovalStep, VersionStatus
 
 
 class PostgresDocumentCatalog:
@@ -201,6 +202,23 @@ class _DecisionWorkspace:
             ("APPROVED" if approved else "DENIED", approver_id, note, approval_id),
         )
 
+    async def steps(self, approval_id: str) -> list[ApprovalStep]:
+        return await locked_steps(self._conn, approval_id)
+
+    async def record_step(
+        self,
+        approval_id: str,
+        position: int,
+        approver_id: str,
+        approved: bool,
+        note: str,
+        final: bool,
+        on_behalf_of: str | None,
+    ) -> None:
+        await record_step(self._conn, approval_id, position, approver_id, approved, note, on_behalf_of)
+        if final:
+            await self.record(approval_id, approver_id, approved, note)
+
 
 class PostgresApprovalInbox:
     def __init__(self, pool: AsyncConnectionPool) -> None:
@@ -213,7 +231,9 @@ class PostgresApprovalInbox:
                     f"SELECT {APPROVAL_COLUMNS} FROM approvals WHERE status = 'PENDING' ORDER BY created_at"
                 )
             ).fetchall()
-        return [_approval(row) for row in rows]
+            items = [_approval(row) for row in rows]
+            views = await chain_views(conn, [item["approval_id"] for item in items])
+        return [{**item, "chain": views.get(item["approval_id"])} for item in items]
 
     async def for_run(self, run_id: str) -> dict[str, Any] | None:
         async with self._pool.connection() as conn:
@@ -355,7 +375,10 @@ class PostgresRequestLog:
             "revoked_at",
             "decision_note",
         )
-        return [dict(zip(keys, row, strict=True)) for row in rows]
+        items = [dict(zip(keys, row, strict=True)) for row in rows]
+        async with self._pool.connection() as conn:
+            views = await chain_views(conn, [item["approval_id"] for item in items])
+        return [{**item, "chain": views.get(item["approval_id"])} for item in items]
 
 
 TICKET_COLUMNS = (

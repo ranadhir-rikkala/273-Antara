@@ -1,4 +1,5 @@
 import contextlib
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
@@ -27,6 +28,8 @@ with workflow.unsafe.imports_passed_through():
         ModelTurn,
         RetrieveRequest,
         RunStatus,
+        StepRef,
+        StepTicket,
         ToolCall,
         ToolRequest,
         ToolResult,
@@ -51,6 +54,72 @@ APPROVED, DENIED, EXPIRED = "approved", "denied", "expired"
 UNAVAILABLE_ANSWER = "The assistant is temporarily unavailable. Please try again in a minute."
 
 
+class ApprovalChainRunner:
+    def __init__(self) -> None:
+        self.decisions: list[ApprovalDecision] = []
+        self.approvers: list[str] = []
+        self.lease_seconds: int | None = None
+
+    async def run(self, request_id: str, on_escalated: Callable[[], None]) -> str:
+        deadline = workflow.now() + EXPIRE_AFTER
+        ticket = await self._activate(request_id)
+        while ticket is not None:
+            decision = await self._decision_for(request_id, ticket, deadline, on_escalated)
+            if decision is None:
+                await workflow.execute_activity(
+                    Activities.EXPIRE_CHAIN,
+                    request_id,
+                    task_queue=TOOLS,
+                    start_to_close_timeout=timedelta(seconds=30),
+                    retry_policy=DEFAULT_RETRY,
+                )
+                return EXPIRED
+            if not decision.approved:
+                return DENIED
+            self.approvers.append(decision.approver_id)
+            if decision.lease_seconds:
+                self.lease_seconds = min(self.lease_seconds or decision.lease_seconds, decision.lease_seconds)
+            ticket = await self._activate(request_id)
+        return APPROVED
+
+    async def _activate(self, request_id: str) -> StepTicket | None:
+        return await workflow.execute_activity(
+            Activities.ACTIVATE_STEP,
+            request_id,
+            result_type=StepTicket | None,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=DEFAULT_RETRY,
+        )
+
+    async def _decision_for(
+        self, request_id: str, ticket: StepTicket, deadline: Any, on_escalated: Callable[[], None]
+    ) -> ApprovalDecision | None:
+        wait = ticket.wait_seconds
+        while True:
+            remaining = deadline - workflow.now()
+            if remaining <= timedelta(0):
+                return None
+            timeout = min(timedelta(seconds=wait), remaining) if wait else remaining
+            try:
+                await workflow.wait_condition(lambda: bool(self.decisions), timeout=timeout)
+            except TimeoutError:
+                if not wait or workflow.now() >= deadline:
+                    return None
+                on_escalated()
+                ticket = await workflow.execute_activity(
+                    Activities.ESCALATE_STEP,
+                    StepRef(request_id, ticket.position),
+                    result_type=StepTicket,
+                    task_queue=TOOLS,
+                    start_to_close_timeout=timedelta(seconds=30),
+                    retry_policy=DEFAULT_RETRY,
+                )
+                wait = ticket.wait_seconds
+                continue
+            return self.decisions.pop(0)
+
+
 def with_lease(call: ToolCall, lease_seconds: int | None) -> ToolCall:
     if not lease_seconds:
         return call
@@ -70,6 +139,7 @@ class AgentRunWorkflow:
         self._approved_lease: int | None = None
         self._approved_by: str | None = None
         self._running_tool: str | None = None
+        self._chain = ApprovalChainRunner()
 
     @workflow.run
     async def run(self, request: AgentRunRequest) -> AgentRunState:
@@ -275,7 +345,10 @@ class AgentRunWorkflow:
                 self._state.answer = refusal
                 return self._state
         if call.requires_approval:
-            outcome = await self._await_approval(request, call, step)
+            if workflow.patched("approval-chain"):
+                outcome = await self._await_chain(request, call, step)
+            else:
+                outcome = await self._await_approval(request, call, step)
             if outcome == DENIED:
                 self._state.status = RunStatus.DENIED
                 self._state.answer = "Your request was denied by an approver."
@@ -313,6 +386,37 @@ class AgentRunWorkflow:
         self._state.answer = summarize_tool_result(call.name, result.output, self._approved_by)
         self._state.status = RunStatus.COMPLETED
         return self._state
+
+    def _escalated(self) -> None:
+        self._state.escalated = True
+        self._state.status = RunStatus.ESCALATED
+
+    async def _await_chain(self, request: AgentRunRequest, call: ToolCall, step: int) -> str:
+        run_id = workflow.info().workflow_id
+        self._state.approval_id = await workflow.execute_activity(
+            Activities.OPEN_APPROVAL_CHAIN,
+            ApprovalOpenRequest(approval_key=f"{run_id}:{step}", run_id=run_id, user=request.user, call=call),
+            result_type=str,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=DEFAULT_RETRY,
+        )
+        if await workflow.execute_activity(
+            Activities.APPLY_POLICY,
+            self._state.approval_id,
+            result_type=bool,
+            task_queue=TOOLS,
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=DEFAULT_RETRY,
+        ):
+            self._approved_by = POLICY_APPROVER
+            return APPROVED
+        self._state.status = RunStatus.WAITING_APPROVAL
+        outcome = await self._chain.run(self._state.approval_id, self._escalated)
+        if outcome == APPROVED:
+            self._approved_by = " and ".join(self._chain.approvers)
+            self._approved_lease = self._chain.lease_seconds
+        return outcome
 
     async def _await_approval(self, request: AgentRunRequest, call: ToolCall, step: int) -> str:
         run_id = workflow.info().workflow_id
@@ -367,10 +471,25 @@ class AgentRunWorkflow:
     @workflow.signal(name=Signals.APPROVAL)
     def approval(self, decision: ApprovalDecision) -> None:
         self._decision = decision
+        self._chain.decisions.append(decision)
 
     @workflow.query(name=Queries.STATE)
     def state(self) -> AgentRunState:
         return self._state
+
+
+@workflow.defn(name=Workflows.APPROVAL_CHAIN)
+class ApprovalChainWorkflow:
+    def __init__(self) -> None:
+        self._chain = ApprovalChainRunner()
+
+    @workflow.run
+    async def run(self, request_id: str) -> str:
+        return await self._chain.run(request_id, lambda: None)
+
+    @workflow.signal(name=Signals.APPROVAL)
+    def approval(self, decision: ApprovalDecision) -> None:
+        self._chain.decisions.append(decision)
 
 
 @workflow.defn(name=Workflows.INCIDENT_REPORT)

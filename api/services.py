@@ -1,13 +1,14 @@
 import asyncio
 import re
 import uuid
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from textwrap import shorten
 from typing import Any
 from urllib.parse import urlsplit
 
+from agent import chain
 from api.ports import (
     ApprovalInbox,
     BacklogReader,
@@ -22,7 +23,7 @@ from api.ports import (
     TicketDesk,
     TraceStore,
 )
-from common.models import AgentRunState, Clarification, IngestRequest, UserContext, VersionStatus
+from common.models import AgentRunState, ApprovalStep, Clarification, IngestRequest, UserContext, VersionStatus
 
 APPROVER_GROUP = "managers"
 ESCALATION_GROUP = "security-leads"
@@ -71,6 +72,9 @@ class DecisionOutcome:
     requester_id: str = ""
     target: str = ""
     role: str = ""
+    final: bool = True
+    step: int = 1
+    total: int = 1
 
 
 def parse_groups(raw: str) -> list[str]:
@@ -322,22 +326,60 @@ async def register_upload(
     )
 
 
+BETWEEN_STEPS = "The next step is still being routed. Try again in a moment."
+
+
+def chain_steps(item: Mapping[str, Any]) -> list[ApprovalStep]:
+    return chain.steps_of(item.get("chain"))
+
+
+def may_decide(user: UserContext, item: Mapping[str, Any], acting_for: Collection[str] = ()) -> bool:
+    steps = chain_steps(item)
+    if not steps:
+        return item.get("requester_id") != user.user_id and can_decide(user, item)
+    current = chain.current(steps)
+    requester = str(item["requester_id"])
+    return (
+        current is not None
+        and chain.refusal(user.user_id, user.groups, current, steps, requester, requester, acting_for) is None
+    )
+
+
+def _with_step(item: dict[str, Any]) -> dict[str, Any]:
+    current = chain.current(chain_steps(item))
+    if current is None:
+        return item
+    return {**item, "step": current.position, "total": current.total, "escalated": current.escalation_level > 0}
+
+
 async def approvals_for(
-    user: UserContext, inbox: ApprovalInbox, lease_seconds: Mapping[str, int] | None = None
+    user: UserContext,
+    inbox: ApprovalInbox,
+    lease_seconds: Mapping[str, int] | None = None,
+    acting_for: Collection[str] = (),
 ) -> list[dict[str, object]]:
     if not can_view_inbox(user):
         raise ForbiddenError("Only approvers can see the approvals inbox")
-    items = [
-        item for item in await inbox.pending() if item.get("requester_id") != user.user_id and can_decide(user, item)
-    ]
+    items = [_with_step(item) for item in await inbox.pending() if may_decide(user, item, acting_for)]
     if not lease_seconds:
         return items
     shortest = min(lease_seconds.values())
     return [{**item, "lasts_seconds": lease_seconds.get(str(item["role"]), shortest)} for item in items]
 
 
+def _on_behalf(user: UserContext, step: ApprovalStep, acting_for: Collection[str]) -> str | None:
+    if step.approver_id and step.approver_id != user.user_id and step.approver_id in acting_for:
+        return step.approver_id
+    return None
+
+
 async def decide(
-    approval_id: str, user: UserContext, approved: bool, inbox: ApprovalInbox, note: str = ""
+    approval_id: str,
+    user: UserContext,
+    approved: bool,
+    inbox: ApprovalInbox,
+    note: str = "",
+    acting_for: Collection[str] = (),
 ) -> DecisionOutcome:
     async with inbox.begin() as workspace:
         row = await workspace.lock(approval_id)
@@ -347,11 +389,33 @@ async def decide(
             raise ConflictError(f"Approval is already {row['status']}")
         if row["requester_id"] == user.user_id:
             raise ForbiddenError("You cannot approve your own request")
-        if not can_decide(user, row):
-            raise ForbiddenError("This approval was routed to someone else")
-        await workspace.record(approval_id, user.user_id, approved, note.strip())
+        steps = await workspace.steps(approval_id)
+        current = chain.current(steps)
+        if steps and current is None:
+            raise ConflictError(BETWEEN_STEPS)
+        if current is None:
+            if not can_decide(user, row):
+                raise ForbiddenError("This approval was routed to someone else")
+            await workspace.record(approval_id, user.user_id, approved, note.strip())
+            final, position, total = True, 1, 1
+        else:
+            requester = row["requester_id"]
+            problem = chain.refusal(user.user_id, user.groups, current, steps, requester, requester, acting_for)
+            if problem:
+                raise ForbiddenError(problem)
+            final, position, total = not approved or current.position == current.total, current.position, current.total
+            on_behalf = _on_behalf(user, current, acting_for)
+            await workspace.record_step(approval_id, position, user.user_id, approved, note.strip(), final, on_behalf)
     return DecisionOutcome(
-        approval_id, row["run_id"], approved, row["requester_id"], str(row["target"] or ""), str(row["role"] or "")
+        approval_id,
+        row["run_id"],
+        approved,
+        row["requester_id"],
+        str(row["target"] or ""),
+        str(row["role"] or ""),
+        final,
+        position,
+        total,
     )
 
 
@@ -365,6 +429,8 @@ async def mark_notifications_read(user: UserContext, feed: NotificationFeed, ids
 
 
 async def announce_decision(outcome: DecisionOutcome, user: UserContext, note: str, notifier: Notifier) -> None:
+    if not outcome.final:
+        return
     verdict = "approved" if outcome.approved else "denied"
     reason = note.strip()
     await notifier.notify(
@@ -380,8 +446,41 @@ async def incidents_for(user: UserContext, feed: IncidentFeed) -> list[dict[str,
     return await feed.reported_by(user.user_id, MY_INCIDENTS)
 
 
+def _step_names(steps: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for step in steps:
+        for key in ("approver", "escalated_to", "decided_by", "delegated_from"):
+            person = step.get(f"{key}_id" if key == "approver" else key)
+            if person:
+                names[person] = step.get(f"{key}_name") or person
+    return names
+
+
+def _chain_status(row: dict[str, Any]) -> str | None:
+    views = (row.get("chain") or {}).get("steps") or []
+    steps = chain_steps(row)
+    if not steps:
+        return None
+    names = _step_names(views)
+    if row["status"] == "PENDING":
+        current = chain.current(steps)
+        if current is None:
+            return "Moving to the next approver"
+        holder = chain.holder(current, names)
+        if current.total > 1:
+            return f"Step {current.position} of {current.total}: waiting on {holder}"
+        return f"Waiting on {holder}"
+    if row["status"] == "APPROVED":
+        approvers = [names.get(step.decided_by, step.decided_by) for step in steps if step.decided_by]
+        return "Approved by " + " and ".join(approvers)
+    return None
+
+
 def _access_status(row: dict[str, Any], now: datetime) -> tuple[str, bool]:
     status, by = row["status"], row.get("decided_by")
+    chained = _chain_status(row)
+    if chained:
+        return chained, True
     if status == "PENDING":
         return ("Waiting on a security lead" if row["escalated"] else "Waiting on a manager"), True
     if status == "APPROVED":
@@ -397,9 +496,11 @@ def _access_status(row: dict[str, Any], now: datetime) -> tuple[str, bool]:
     return "Active", True
 
 
-def _access_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
+def access_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
     status, still_open = _access_status(row, now)
     expires = row.get("expires_at")
+    current = chain.current(chain_steps(row)) if row["status"] == "PENDING" else None
+    views = (row.get("chain") or {}).get("steps") or []
     return {
         "kind": "access",
         "id": row["approval_id"],
@@ -410,6 +511,8 @@ def _access_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
         "note": row.get("decision_note") or None,
         "updated_at": (row.get("decided_at") or row["created_at"]).isoformat(),
         "expires_at": expires.isoformat() if expires and status == "Active" else None,
+        "chain": row.get("chain"),
+        "due_at": views[current.position - 1].get("due_at") if current else None,
     }
 
 
@@ -455,7 +558,7 @@ async def requests_for(user: UserContext, log: RequestLog, feed: IncidentFeed, n
     incidents = await feed.reported_by(user.user_id, MY_REQUESTS)
     items = (
         [_ticket_item(row) for row in tickets]
-        + [_access_item(row, now) for row in access]
+        + [access_item(row, now) for row in access]
         + [_incident_item(row) for row in incidents]
     )
     items.sort(key=lambda item: item["updated_at"] or "", reverse=True)

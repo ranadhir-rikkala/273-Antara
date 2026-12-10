@@ -1,8 +1,11 @@
+from collections.abc import Collection
 from dataclasses import asdict
 from typing import Any
 
-from api.directory.ports import Directory, Notifier, RoleChanges
-from common.models import DirectoryEntry, RoleChange, UserContext
+from agent import chain
+from agent.approvals import reporting_line
+from api.directory.ports import Directory, Notifier, RoleChains, RoleChanges
+from common.models import ApprovalChain, ApprovalStep, DirectoryEntry, RoleChange, UserContext
 
 KNOWN_GROUPS = (
     "employees",
@@ -19,6 +22,7 @@ IDENTITY_ADMINS = "security-leads"
 MANAGERS = "managers"
 MIN_REASON = 10
 RECENT_CHANGES = 50
+STEP_APPROVED = "STEP_APPROVED"
 ROLE_NOTICE = "role"
 PEOPLE_LINK = "#people"
 ROLE_LABELS = {
@@ -109,6 +113,7 @@ async def request_role_change(
     add: list[str],
     remove: list[str],
     reason: str,
+    chains: RoleChains | None = None,
 ) -> str:
     target = await directory.get(user_id)
     if target is None:
@@ -120,6 +125,12 @@ async def request_role_change(
     if await changes.pending_for(user_id):
         raise RoleChangeError(f"A role change for {target.display_name} is already waiting for a decision")
     change_id = await changes.create(user_id, add, remove, reason.strip(), actor.user_id)
+    if chains is not None:
+        line = await reporting_line(directory, target)
+        plans = chain.plan_role_change(target, line, actor.user_id)
+        summary = f"to {_asks_to(target.display_name, add, remove)}"
+        await chains.create(ApprovalChain(change_id, "role", actor.user_id, user_id, summary), plans)
+        return change_id
     await notifier.notify_group(
         IDENTITY_ADMINS,
         ROLE_NOTICE,
@@ -130,6 +141,34 @@ async def request_role_change(
     return change_id
 
 
+async def _steps(chains: RoleChains | None, change_id: str) -> list[ApprovalStep]:
+    if chains is None:
+        return []
+    return chain.steps_of((await chains.views([change_id])).get(change_id))
+
+
+async def _decide_step(
+    actor: UserContext,
+    change: RoleChange,
+    steps: list[ApprovalStep],
+    chains: RoleChains,
+    approve: bool,
+    acting_for: Collection[str],
+) -> bool:
+    current = chain.current(steps)
+    if current is None:
+        raise RoleChangeError("The next step is still being routed. Try again in a moment.")
+    problem = chain.refusal(
+        actor.user_id, actor.groups, current, steps, change.requested_by, change.user_id, acting_for
+    )
+    if problem:
+        raise RoleChangeForbiddenError(problem)
+    on_behalf = current.approver_id if current.approver_id in acting_for else None
+    if not await chains.decide(change.change_id, current.position, actor.user_id, approve, on_behalf):
+        raise RoleChangeError("That step was already decided")
+    return not approve or current.position == current.total
+
+
 async def decide_role_change(
     actor: UserContext,
     directory: Directory,
@@ -137,13 +176,19 @@ async def decide_role_change(
     notifier: Notifier,
     change_id: str,
     approve: bool,
+    chains: RoleChains | None = None,
+    acting_for: Collection[str] = (),
 ) -> str:
     change = await changes.get(change_id)
     if change is None:
         raise RoleChangeNotFoundError("That role change does not exist")
     if change.status != "PENDING":
         raise RoleChangeError(f"That role change was already {change.status.lower()}")
-    if not may_decide(actor, change):
+    steps = await _steps(chains, change_id)
+    if steps:
+        if not await _decide_step(actor, change, steps, chains, approve, acting_for):
+            return STEP_APPROVED
+    elif not may_decide(actor, change):
         raise RoleChangeForbiddenError(
             "A security lead who neither asked for this change nor is its subject must decide it"
         )
@@ -166,14 +211,42 @@ def _sees(actor: UserContext, change: RoleChange) -> bool:
     return IDENTITY_ADMINS in actor.groups or actor.user_id in (change.requested_by, change.user_id)
 
 
-async def people_view(actor: UserContext, directory: Directory, changes: RoleChanges) -> dict[str, Any]:
+def _change_view(
+    actor: UserContext, change: RoleChange, view: dict[str, Any] | None, acting_for: Collection[str]
+) -> dict[str, Any]:
+    steps = chain.steps_of(view)
+    if not steps:
+        decides = change.status == "PENDING" and may_decide(actor, change)
+        return {**asdict(change), "can_decide": decides, "chain": None, "step": None, "total": None}
+    current = chain.current(steps) if change.status == "PENDING" else None
+    decides = current is not None and (
+        chain.refusal(actor.user_id, actor.groups, current, steps, change.requested_by, change.user_id, acting_for)
+        is None
+    )
+    return {
+        **asdict(change),
+        "can_decide": decides,
+        "chain": view,
+        "step": current.position if current else None,
+        "total": steps[0].total,
+    }
+
+
+async def people_view(
+    actor: UserContext,
+    directory: Directory,
+    changes: RoleChanges,
+    chains: RoleChains | None = None,
+    acting_for: Collection[str] = (),
+) -> dict[str, Any]:
     people = await directory.all()
-    recent = [change for change in await changes.recent(RECENT_CHANGES) if _sees(actor, change)]
+    recent = await changes.recent(RECENT_CHANGES)
+    views = await chains.views([change.change_id for change in recent]) if chains is not None else {}
+    shown = [_change_view(actor, change, views.get(change.change_id), acting_for) for change in recent]
     return {
         "people": [{**asdict(person), "can_change": may_request(actor, person)} for person in people],
         "changes": [
-            {**asdict(change), "can_decide": change.status == "PENDING" and may_decide(actor, change)}
-            for change in recent
+            view for change, view in zip(recent, shown, strict=True) if _sees(actor, change) or view["can_decide"]
         ],
         "roles": list(KNOWN_GROUPS),
     }

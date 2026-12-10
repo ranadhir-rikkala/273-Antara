@@ -1,7 +1,7 @@
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
-from common.models import DirectoryEntry, RoleChange
+from common.models import ApprovalChain, DirectoryEntry, RoleChange, StepPlan
 
 
 class Directory(Protocol):
@@ -26,3 +26,13 @@ class Notifier(Protocol):
     async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None: ...
 
     async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None: ...
+
+
+class RoleChains(Protocol):
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None: ...
+
+    async def views(self, request_ids: Sequence[str]) -> dict[str, dict[str, Any]]: ...
+
+    async def decide(
+        self, request_id: str, position: int, approver_id: str, approved: bool, on_behalf_of: str | None
+    ) -> bool: ...

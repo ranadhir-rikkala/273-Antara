@@ -114,6 +114,52 @@ class ApprovalSummary:
 
 
 @dataclass(frozen=True)
+class StepPlan:
+    kind: str
+    approver_id: str | None
+    approver_group: str
+    reason: str
+
+
+@dataclass
+class ApprovalStep:
+    request_id: str
+    position: int
+    total: int
+    kind: str
+    approver_id: str | None
+    approver_group: str
+    reason: str
+    status: str = "WAITING"
+    escalation_level: int = 0
+    escalated_to: str | None = None
+    delegated_from: str | None = None
+    decided_by: str | None = None
+
+
+@dataclass(frozen=True)
+class ApprovalChain:
+    request_id: str
+    request_kind: str
+    requester_id: str
+    subject_id: str
+    summary: str
+
+
+@dataclass
+class StepRef:
+    request_id: str
+    position: int
+
+
+@dataclass
+class StepTicket:
+    position: int
+    total: int
+    wait_seconds: int
+
+
+@dataclass(frozen=True)
 class QueueStats:
     backlog: int
     pollers: int

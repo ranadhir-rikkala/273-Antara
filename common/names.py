@@ -20,6 +20,7 @@ class Workflows:
     JOINER = "JoinerWorkflow"
     MOVER = "MoverWorkflow"
     LEAVER = "LeaverWorkflow"
+    APPROVAL_CHAIN = "ApprovalChainWorkflow"
 
 
 class Activities:
@@ -54,6 +55,13 @@ class Activities:
     HAND_OVER = "hand_over"
     RECORD_PROGRESS = "record_lifecycle_progress"
     FINISH_LIFECYCLE = "finish_lifecycle"
+    OPEN_APPROVAL_CHAIN = "open_approval_chain"
+    ACTIVATE_STEP = "activate_approval_step"
+    ESCALATE_STEP = "escalate_approval_step"
+    EXPIRE_CHAIN = "expire_approval_chain"
+
+
+ROLE_CHANGE_WORKFLOW_PREFIX = "role-change-"
 
 
 class Signals:
@@ -68,3 +76,4 @@ class Errors:
     CORRUPT_DOCUMENT = "CorruptDocumentError"
     PERMISSION_DENIED = "PermissionDeniedError"
     UNKNOWN_TOOL = "UnknownToolError"
+    APPROVAL_CHAIN = "ApprovalChainError"

@@ -3,7 +3,9 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
 from common.models import (
+    ApprovalChain,
     ApprovalRoute,
+    ApprovalStep,
     ApprovalSummary,
     BirthrightPolicy,
     CachedAnswer,
@@ -12,6 +14,7 @@ from common.models import (
     IncidentResult,
     Provisioning,
     Resource,
+    StepPlan,
     ToolCall,
     UserContext,
 )
@@ -74,6 +77,39 @@ class ApprovalStore(Protocol):
     async def expire(self, approval_id: str) -> ApprovalSummary | None: ...
 
     async def auto_approve(self, approval_id: str) -> ApprovalSummary | None: ...
+
+
+class ApprovalChains(Protocol):
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None: ...
+
+    async def get(self, request_id: str) -> ApprovalChain | None: ...
+
+    async def steps(self, request_id: str) -> list[ApprovalStep]: ...
+
+    async def activate(
+        self,
+        request_id: str,
+        position: int,
+        approver_id: str | None,
+        approver_group: str,
+        reason: str,
+        delegated_from: str | None,
+        sla_seconds: int,
+    ) -> bool: ...
+
+    async def escalate(
+        self, request_id: str, position: int, level: int, escalated_to: str | None, sla_seconds: int
+    ) -> bool: ...
+
+    async def expire(self, request_id: str) -> bool: ...
+
+    async def event(
+        self, request_id: str, position: int | None, kind: str, actor_id: str, target: str | None, note: str
+    ) -> None: ...
+
+
+class Delegations(Protocol):
+    async def active_for(self, user_id: str) -> str | None: ...
 
 
 class People(Protocol):

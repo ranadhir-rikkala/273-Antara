@@ -22,6 +22,9 @@ from api import services
 from api.access.router import router as access_router
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
 from api.alerts.router import router as alerts_router
+from api.approvals import services as approval_services
+from api.approvals.postgres import PostgresDelegationBook
+from api.approvals.router import router as approvals_router
 from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
 from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
@@ -122,6 +125,7 @@ app.include_router(mcp_router)
 app.include_router(alerts_router)
 app.include_router(lifecycle_router)
 app.include_router(scim_router)
+app.include_router(approvals_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 
@@ -708,7 +712,8 @@ async def list_approvals(
 ) -> list[dict[str, object]]:
     try:
         leases = {"read": settings.access_read_seconds, "write": settings.access_write_seconds}
-        return await services.approvals_for(user, approvals, leases)
+        acting_for = await approval_services.acting_for(user, PostgresDelegationBook(await pool()))
+        return await services.approvals_for(user, approvals, leases, acting_for)
     except services.ForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
 
@@ -743,7 +748,8 @@ async def decide(
     notices: PostgresNotifier = Depends(notifier),
 ) -> dict[str, str]:
     try:
-        outcome = await services.decide(approval_id, user, body.approved, approvals, body.comment)
+        acting_for = await approval_services.acting_for(user, PostgresDelegationBook(await pool()))
+        outcome = await services.decide(approval_id, user, body.approved, approvals, body.comment, acting_for)
     except services.NotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except services.ConflictError as error:
@@ -760,4 +766,7 @@ async def decide(
         "approval_id": approval_id,
         "run_id": outcome.run_id,
         "decision": "approved" if outcome.approved else "denied",
+        "final": outcome.final,
+        "step": outcome.step,
+        "total": outcome.total,
     }

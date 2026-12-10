@@ -8,7 +8,7 @@ TABLES = (
     "lifecycle_steps, lifecycle_events, scim_group_members, "
     "alert_events, alerts, oncall_contacts, notifier_replicas, notification_preferences, deliveries, "
     "notifications, role_changes, ops_events, answer_cache, incident_updates, incident_reports, incidents, "
-    "access_grants, approvals, tickets, "
+    "approval_events, approval_steps, approval_chains, approval_delegations, access_grants, approvals, tickets, "
     "tool_actions, audit_log, deletion_jobs, document_embeddings, document_chunks, document_acl, "
     "document_versions, documents"
 )

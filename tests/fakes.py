@@ -9,7 +9,9 @@ from typing import Any
 
 from api.alerts.models import Alert, Contact, Event, Signal
 from common.models import (
+    ApprovalChain,
     ApprovalRoute,
+    ApprovalStep,
     ApprovalSummary,
     BirthrightPolicy,
     CachedAnswer,
@@ -23,6 +25,7 @@ from common.models import (
     Resource,
     RoleChange,
     ScimGroup,
+    StepPlan,
     ToolCall,
 )
 from ingest.services import CorruptDocumentError
@@ -489,6 +492,32 @@ def _approval_row(approval_id: str, row: tuple) -> dict[str, Any]:
     }
 
 
+STEP_FIELDS = tuple(ApprovalStep.__dataclass_fields__)
+
+
+def _step_fields(step: dict[str, Any]) -> dict[str, Any]:
+    return {name: step[name] for name in STEP_FIELDS if name in step}
+
+
+def chain_step(position: int, total: int, approver_id: str | None, **extra: Any) -> dict[str, Any]:
+    group = "managers" if approver_id else "security-leads"
+    return {
+        "request_id": "req",
+        "position": position,
+        "total": total,
+        "kind": "manager" if approver_id else "security-lead",
+        "approver_id": approver_id,
+        "approver_group": group,
+        "reason": "why",
+        "status": "WAITING",
+        "escalation_level": 0,
+        "escalated_to": None,
+        "delegated_from": None,
+        "decided_by": None,
+        **extra,
+    }
+
+
 class _DecisionWorkspace:
     def __init__(self, inbox: "FakeInbox") -> None:
         self._inbox = inbox
@@ -503,15 +532,43 @@ class _DecisionWorkspace:
         self._inbox.rows[approval_id] = (run_id, "APPROVED" if approved else "DENIED", escalated, requester, *route)
         self._inbox.decided_by[approval_id] = approver_id
 
+    async def steps(self, approval_id: str) -> list[ApprovalStep]:
+        return [ApprovalStep(**_step_fields(step)) for step in self._inbox.chains.get(approval_id, [])]
+
+    async def record_step(
+        self,
+        approval_id: str,
+        position: int,
+        approver_id: str,
+        approved: bool,
+        note: str,
+        final: bool,
+        on_behalf_of: str | None,
+    ) -> None:
+        step = self._inbox.chains[approval_id][position - 1]
+        step["status"], step["decided_by"] = ("APPROVED" if approved else "DENIED"), approver_id
+        self._inbox.step_decisions.append((approval_id, position, approver_id, approved, note, final, on_behalf_of))
+        if final:
+            await self.record(approval_id, approver_id, approved, note)
+
 
 class FakeInbox:
-    def __init__(self, rows: dict[str, tuple] | None = None) -> None:
+    def __init__(self, rows: dict[str, tuple] | None = None, chains: dict[str, list[dict]] | None = None) -> None:
         self.rows = rows or {}
+        self.chains = chains or {}
         self.decided_by: dict[str, str] = {}
         self.notes: dict[str, str] = {}
+        self.step_decisions: list[tuple] = []
 
     async def pending(self) -> list[dict[str, Any]]:
-        return [_approval_row(key, row) for key, row in self.rows.items() if row[1] == "PENDING"]
+        return [
+            {
+                **_approval_row(key, row),
+                **({"chain": {"steps": self.chains[key], "events": []}} if key in self.chains else {}),
+            }
+            for key, row in self.rows.items()
+            if row[1] == "PENDING"
+        ]
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[_DecisionWorkspace]:
@@ -1191,3 +1248,152 @@ class FakeLifecycleStarter:
     ) -> dict[str, Any]:
         self.started.append((kind, after.user_id, source))
         return {"event_id": f"evt-{len(self.started)}"}
+
+
+class FakeApprovalChains:
+    def __init__(self) -> None:
+        self.chains: dict[str, ApprovalChain] = {}
+        self.step_rows: dict[str, list[ApprovalStep]] = {}
+        self.events: list[tuple[str, int | None, str, str, str | None, str]] = []
+        self.sla: dict[tuple[str, int], int] = {}
+        self.lose_race = False
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        if chain.request_id in self.chains:
+            return
+        self.chains[chain.request_id] = chain
+        self.step_rows[chain.request_id] = [
+            ApprovalStep(
+                chain.request_id, index, len(plans), plan.kind, plan.approver_id, plan.approver_group, plan.reason
+            )
+            for index, plan in enumerate(plans, start=1)
+        ]
+        self.events.append((chain.request_id, None, "requested", chain.requester_id, None, ""))
+
+    async def get(self, request_id: str) -> ApprovalChain | None:
+        return self.chains.get(request_id)
+
+    async def steps(self, request_id: str) -> list[ApprovalStep]:
+        return copy.deepcopy(self.step_rows.get(request_id, []))
+
+    def _step(self, request_id: str, position: int) -> ApprovalStep:
+        return self.step_rows[request_id][position - 1]
+
+    async def activate(
+        self,
+        request_id: str,
+        position: int,
+        approver_id: str | None,
+        approver_group: str,
+        reason: str,
+        delegated_from: str | None,
+        sla_seconds: int,
+    ) -> bool:
+        step = self._step(request_id, position)
+        if self.lose_race or step.status != "WAITING":
+            return False
+        step.status, step.approver_id, step.approver_group, step.reason = "PENDING", approver_id, approver_group, reason
+        step.delegated_from = delegated_from
+        self.sla[(request_id, position)] = sla_seconds
+        return True
+
+    async def escalate(
+        self, request_id: str, position: int, level: int, escalated_to: str | None, sla_seconds: int
+    ) -> bool:
+        step = self._step(request_id, position)
+        if self.lose_race or step.status != "PENDING" or step.escalation_level >= level:
+            return False
+        step.escalation_level, step.escalated_to = level, escalated_to or step.escalated_to
+        self.sla[(request_id, position)] = sla_seconds
+        return True
+
+    async def expire(self, request_id: str) -> bool:
+        changed = False
+        for step in self.step_rows.get(request_id, []):
+            if step.status in ("WAITING", "PENDING"):
+                step.status, changed = "EXPIRED", True
+        return changed
+
+    async def event(
+        self, request_id: str, position: int | None, kind: str, actor_id: str, target: str | None, note: str
+    ) -> None:
+        self.events.append((request_id, position, kind, actor_id, target, note))
+
+    def decide(self, request_id: str, position: int, user_id: str, approved: bool) -> None:
+        step = self._step(request_id, position)
+        step.status, step.decided_by = ("APPROVED" if approved else "DENIED"), user_id
+
+
+class FakeDelegations:
+    def __init__(self, active: dict[str, str] | None = None) -> None:
+        self.active = dict(active or {})
+
+    async def active_for(self, user_id: str) -> str | None:
+        return self.active.get(user_id)
+
+
+NORTHWIND = (
+    DirectoryEntry("maya", "Maya Chen", "CEO", "Executive", None, ["employees", "managers"]),
+    DirectoryEntry("dave", "Dave Okafor", "CISO", "Security", "maya", ["employees", "managers", "security-leads"]),
+    DirectoryEntry("priya", "Priya Nair", "Security engineer", "Security", "dave", ["employees", "security-leads"]),
+    DirectoryEntry("ravi", "Ravi Menon", "VP Engineering", "Engineering", "maya", ["employees", "managers"]),
+    DirectoryEntry("carol", "Carol Smith", "Engineering manager", "Engineering", "ravi", ["employees", "managers"]),
+    DirectoryEntry("jun", "Jun Park", "Engineering manager", "Engineering", "ravi", ["employees", "managers"]),
+    DirectoryEntry("alice", "Alice Wong", "Backend engineer", "Engineering", "carol", ["employees"]),
+    DirectoryEntry("erin", "Erin Walsh", "SRE", "Engineering", "carol", ["employees", "operators"]),
+    DirectoryEntry("helen", "Helen Brooks", "Head of People", "People", "maya", ["employees", "managers"]),
+)
+
+
+class FakeDelegationBook:
+    def __init__(self) -> None:
+        self.handed: dict[str, dict[str, Any]] = {}
+
+    async def current(self, delegator_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(self.handed.get(delegator_id))
+
+    async def acting_for(self, delegate_id: str) -> list[dict[str, Any]]:
+        return [dict(entry) for entry in self.handed.values() if entry["delegate_id"] == delegate_id]
+
+    async def hand_over(self, delegator_id: str, delegate_id: str, reason: str, days: int) -> dict[str, Any]:
+        entry = {
+            "delegator_id": delegator_id,
+            "delegate_id": delegate_id,
+            "reason": reason,
+            "ends_at": f"2026-12-{9 + days:02d}T12:00:00+00:00",
+        }
+        self.handed[delegator_id] = entry
+        return dict(entry)
+
+    async def end(self, delegator_id: str) -> bool:
+        return self.handed.pop(delegator_id, None) is not None
+
+
+class FakeRoleChains:
+    def __init__(self) -> None:
+        self.chains = FakeApprovalChains()
+        self.decisions: list[tuple[str, int, str, bool, str | None]] = []
+        self.lose_race = False
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        await self.chains.create(chain, plans)
+
+    async def views(self, request_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return {
+            request_id: {"steps": [dict(step.__dict__) for step in self.chains.step_rows[request_id]], "events": []}
+            for request_id in request_ids
+            if request_id in self.chains.step_rows
+        }
+
+    async def decide(
+        self, request_id: str, position: int, approver_id: str, approved: bool, on_behalf_of: str | None
+    ) -> bool:
+        if self.lose_race:
+            return False
+        self.chains.decide(request_id, position, approver_id, approved)
+        self.decisions.append((request_id, position, approver_id, approved, on_behalf_of))
+        return True
+
+    async def activate(self, request_id: str, position: int) -> None:
+        step = self.chains.step_rows[request_id][position - 1]
+        step.status = "PENDING"

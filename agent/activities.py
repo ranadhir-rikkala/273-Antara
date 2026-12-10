@@ -7,12 +7,14 @@ from psycopg_pool import AsyncConnectionPool
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from agent import services
+from agent import approvals, services
 from agent.ports import AccessConnector
 from agent.postgres import (
     PostgresAnswerCache,
+    PostgresApprovalChains,
     PostgresApprovalStore,
     PostgresAuditLog,
+    PostgresDelegations,
     PostgresGrantRecords,
     PostgresIncidentUnitOfWork,
     PostgresToolUnitOfWork,
@@ -37,6 +39,8 @@ from common.models import (
     IncidentResult,
     ModelTurn,
     RetrieveRequest,
+    StepRef,
+    StepTicket,
     ToolRequest,
     ToolResult,
 )
@@ -166,6 +170,55 @@ async def escalate_approval(approval_id: str) -> None:
 async def expire_approval(approval_id: str) -> None:
     db = await pool()
     await services.expire_approval(approval_id, PostgresApprovalStore(db), PostgresAuditLog(db), PostgresNotifier(db))
+
+
+@activity.defn(name=Activities.OPEN_APPROVAL_CHAIN)
+async def open_approval_chain(request: ApprovalOpenRequest) -> str:
+    db = await pool()
+    return await approvals.open_access_chain(
+        request,
+        PostgresApprovalStore(db),
+        PostgresApprovalChains(db),
+        PostgresAuditLog(db),
+        PostgresDirectory(db),
+        PostgresResources(db),
+    )
+
+
+@activity.defn(name=Activities.ACTIVATE_STEP)
+async def activate_approval_step(request_id: str) -> StepTicket | None:
+    db = await pool()
+    try:
+        return await approvals.activate_next_step(
+            request_id,
+            PostgresApprovalChains(db),
+            PostgresDirectory(db),
+            PostgresDelegations(db),
+            PostgresNotifier(db),
+            PostgresAuditLog(db),
+            settings.approval_step_sla_seconds,
+        )
+    except approvals.ChainError as error:
+        raise ApplicationError(str(error), type=Errors.APPROVAL_CHAIN, non_retryable=True) from error
+
+
+@activity.defn(name=Activities.ESCALATE_STEP)
+async def escalate_approval_step(ref: StepRef) -> StepTicket:
+    db = await pool()
+    return await approvals.escalate_step(
+        ref,
+        PostgresApprovalChains(db),
+        PostgresDirectory(db),
+        PostgresNotifier(db),
+        PostgresAuditLog(db),
+        settings.approval_step_sla_seconds,
+    )
+
+
+@activity.defn(name=Activities.EXPIRE_CHAIN)
+async def expire_approval_chain(request_id: str) -> None:
+    db = await pool()
+    await approvals.expire_chain(request_id, PostgresApprovalChains(db), PostgresNotifier(db), PostgresAuditLog(db))
 
 
 @activity.defn(name=Activities.REPORT_INCIDENT)

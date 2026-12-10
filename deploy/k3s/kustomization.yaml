@@ -40,3 +40,4 @@ configMapGenerator:
       - ../sql/018_kubernetes_workspace.sql
       - ../sql/019_alerts.sql
       - ../sql/020_lifecycle.sql
+      - ../sql/021_approval_steps.sql

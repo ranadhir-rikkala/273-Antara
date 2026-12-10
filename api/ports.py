@@ -2,6 +2,8 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
+from common.models import ApprovalStep
+
 
 class DocumentCatalog(Protocol):
     async def create_upload(
@@ -33,9 +35,24 @@ class ApprovalDecisionWorkspace(Protocol):
 
     async def record(self, approval_id: str, approver_id: str, approved: bool, note: str) -> None: ...
 
+    async def steps(self, approval_id: str) -> list[ApprovalStep]: ...
+
+    async def record_step(
+        self,
+        approval_id: str,
+        position: int,
+        approver_id: str,
+        approved: bool,
+        note: str,
+        final: bool,
+        on_behalf_of: str | None,
+    ) -> None: ...
+
 
 class ApprovalInbox(Protocol):
     async def pending(self) -> list[dict[str, Any]]: ...
+
+    def begin(self) -> AbstractAsyncContextManager[ApprovalDecisionWorkspace]: ...
 
 
 class NotificationFeed(Protocol):
