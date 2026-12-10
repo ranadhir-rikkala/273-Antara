@@ -69,12 +69,24 @@ async def test_the_overview_counts_what_is_open_and_says_what_the_viewer_may_do(
     await store.start_scan("schedule")
     await store.finish_scan("scan-1", {"opened": 3})
     view = await inbox.overview(DAVE, store, DIRECTORY)
-    assert view["by_severity"] == {"high": 1, "medium": 2, "low": 1}
-    assert view["by_category"] == {"access": 3, "drift": 1}
-    assert (view["open"], view["actionable"]) == (4, 3)
+    assert view["open"] == 4
+    assert view["access"] == {"open": 3, "actionable": 2, "by_severity": {"high": 1, "medium": 1, "low": 1}}
+    assert view["drift"] == {"open": 1, "actionable": 1, "by_severity": {"high": 0, "medium": 1, "low": 0}}
+    assert "by_severity" not in view and "actionable" not in view
     assert view["last_scan"]["finished_at"] == "2026-12-01T00:00:00+00:00"
     assert view["permissions"] == {"act": True, "scan": True, "start_review": True, "export": True}
     assert (await inbox.overview(UMA, store, DIRECTORY))["permissions"]["act"] is False
+
+
+async def test_each_counter_matches_the_list_its_tab_shows() -> None:
+    store = await seeded()
+    for user in (DAVE, CAROL, UMA):
+        view = await inbox.overview(user, store, DIRECTORY)
+        for category in inbox.CATEGORIES:
+            shown = await inbox.recommendations(user, store, DIRECTORY, "open", category)
+            assert view[category]["open"] == len(shown)
+            assert view[category]["actionable"] == sum(row["can_act"] for row in shown)
+            assert sum(view[category]["by_severity"].values()) == len(shown)
 
 
 async def test_accepting_claims_the_recommendation_once_and_records_who_did() -> None:
