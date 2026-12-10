@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { AuditTrail } from "@/components/audit/audit-trail";
-import { Empty, ErrorText, Filter, List, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { Empty, ErrorText, Filter, Hint, List, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, postJson } from "@/lib/api";
+import { decisionGap, lengthHint } from "@/lib/hints";
 import { DATE_TIME, minutesAgo } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -371,6 +372,7 @@ function DecideDialog({ acting, onClose, onDone }: { acting: { item: Recommendat
   const [problem, setProblem] = useState<string | null>(null);
   const item = acting?.item;
   const dismissing = acting?.mode === "dismiss";
+  const reasonGap = dismissing ? lengthHint(text, MIN_REASON) : null;
   const submit = async () => {
     if (!item) return;
     setBusy(true);
@@ -401,12 +403,13 @@ function DecideDialog({ acting, onClose, onDone }: { acting: { item: Recommendat
         </DialogHeader>
         <div className="grid gap-2">
           <Label htmlFor="governance-note">{dismissing ? "Reason (kept in the audit log)" : "Note (optional; the holder is told when access changes)"}</Label>
-          <Textarea id="governance-note" value={text} maxLength={1000} onChange={(event) => setText(event.target.value)} placeholder={dismissing ? "Known exception: break-glass account" : "No longer on the finance project"} />
+          <Textarea id="governance-note" value={text} maxLength={1000} onChange={(event) => setText(event.target.value)} placeholder={dismissing ? "Known exception: break-glass account" : "No longer on the finance project"} aria-describedby="governance-note-hint" />
+          <Hint id="governance-note-hint">{reasonGap}</Hint>
         </div>
         <ErrorText>{problem}</ErrorText>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy || (dismissing && text.trim().length < MIN_REASON)} variant={dismissing ? "outline" : "default"} onClick={submit}>
+          <Button disabled={busy || !!reasonGap} variant={dismissing ? "outline" : "default"} onClick={submit}>
             {dismissing ? "Dismiss" : item?.action_label}
           </Button>
         </DialogFooter>
@@ -478,6 +481,7 @@ function Reviews({ reviews, canStart }: { reviews: Review[] | null; canStart: bo
 function StartReviewDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { refresh } = useSession();
   const [name, setName] = useState(`Q${Math.floor(new Date().getMonth() / 3) + 1} access review`);
+  const nameGap = lengthHint(name, 3, "make the name longer");
   const [department, setDepartment] = useState("all");
   const [days, setDays] = useState("14");
   const [autoRevoke, setAutoRevoke] = useState(true);
@@ -506,7 +510,8 @@ function StartReviewDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <div className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="review-name">Name</Label>
-            <Input id="review-name" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+            <Input id="review-name" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} aria-describedby="review-name-hint" />
+            <Hint id="review-name-hint">{nameGap}</Hint>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
@@ -537,7 +542,7 @@ function StartReviewDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <ErrorText>{problem}</ErrorText>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy || name.trim().length < 3} onClick={start}>Start review</Button>
+          <Button disabled={busy || !!nameGap} onClick={start}>Start review</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -592,6 +597,8 @@ function ReviewDetail({ reviewId, onBack }: { reviewId: string; onBack: () => vo
   };
   const review = data?.review;
   const needsReason = note.trim().length < MIN_REASON;
+  const notWrite = chosen.some((item) => item.role !== "write");
+  const barGap = decisionGap(chosen.length, note, MIN_REASON, !notWrite);
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -631,8 +638,9 @@ function ReviewDetail({ reviewId, onBack }: { reviewId: string; onBack: () => vo
             aria-label="Reason"
           />
           <Button size="sm" variant="outline" className="rounded-full" disabled={busy || !chosen.length} onClick={() => decide(chosen.map((item) => item.item_id), "keep", note)}>Keep</Button>
-          <Button size="sm" variant="outline" className="rounded-full" disabled={busy || !chosen.length || needsReason || chosen.some((item) => item.role !== "write")} onClick={() => decide(chosen.map((item) => item.item_id), "read", note)}>Change to read</Button>
+          <Button size="sm" variant="outline" className="rounded-full" disabled={busy || !chosen.length || needsReason || notWrite} onClick={() => decide(chosen.map((item) => item.item_id), "read", note)}>Change to read</Button>
           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive rounded-full" disabled={busy || !chosen.length || needsReason} onClick={() => decide(chosen.map((item) => item.item_id), "revoke", note)}>Revoke</Button>
+          <Hint className="basis-full ps-1">{barGap}</Hint>
         </div>
       )}
       {data && !items.length ? (
