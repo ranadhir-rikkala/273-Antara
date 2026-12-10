@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 type Pod = { name: string; ready: boolean; node?: string };
 type Queue = { name: string; backlog?: number };
 type OpsLive = { pods?: Pod[]; nodes?: { name: string; ready: boolean }[]; queues?: Queue[] };
+type Deployment = { deployment: string; cloud_project: string };
 
 const GOOGLE = ["#4285F4", "#EA4335", "#FBBC05", "#34A853"];
 
@@ -134,7 +135,7 @@ export function GkeArchitecturePage() {
   const { config, has } = useSession();
   const operator = has("operators");
   const live = usePolled(operator ? () => api<OpsLive>("/ops/state") : null).data ?? undefined;
-  const project = config?.cloud_project || "antara-273-gke";
+  const project = usePolled(() => api<Deployment>("/architecture")).data?.cloud_project || "antara-273-gke";
   const signoz = config?.signoz_url || "/signoz";
   const temporal = config?.temporal_url || "/temporal";
   const gke = (path: string) => `https://console.cloud.google.com/${path}${path.includes("?") ? "&" : "?"}project=${project}`;

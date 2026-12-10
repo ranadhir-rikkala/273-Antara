@@ -33,6 +33,7 @@ MAX_QUESTION_LENGTH = 2000
 MY_INCIDENTS = 5
 MY_REQUESTS = 20
 DESK_GROUP = "service-desk"
+CONTRACTOR_GROUP = "contractors"
 DESK_QUEUE = 100
 DESK_VIEWS = {"open": (True, False), "mine": (True, True), "all": (False, False)}
 SLA = {"high": timedelta(hours=4), "medium": timedelta(hours=24), "low": timedelta(hours=72)}
@@ -88,6 +89,10 @@ def clean_question(text: str) -> str:
     if len(question) > MAX_QUESTION_LENGTH:
         raise InvalidQuestionError(f"Keep questions under {MAX_QUESTION_LENGTH} characters")
     return question
+
+
+def can_view_architecture(user: UserContext) -> bool:
+    return bool(user.groups) and CONTRACTOR_GROUP not in user.groups
 
 
 def can_view_inbox(user: UserContext) -> bool:
