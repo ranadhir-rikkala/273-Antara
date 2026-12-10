@@ -3,6 +3,8 @@
 // password: a session cookie set by POST /auth/login.
 // oidc: a Keycloak access token from the PKCE code flow, refreshed before it expires.
 
+import { failureText } from "./errors.ts";
+
 export type AuthMode = "headers" | "password" | "oidc";
 
 export type AuthConfig = {
@@ -212,13 +214,14 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   }
   if (!response.ok) {
     const retry = response.headers.get("Retry-After");
-    let detail = response.statusText;
+    let detail: unknown = response.statusText;
     try {
       detail = (await response.json()).detail || detail;
     } catch {
       /* not JSON */
     }
-    const message = response.status === 429 ? `Antara is busy: ${detail}. Try again in ${retry}s.` : String(detail);
+    const text = failureText(response.status, detail);
+    const message = response.status === 429 ? `Antara is busy: ${text}. Try again in ${retry}s.` : text;
     throw new ApiError(message, response.status);
   }
   return (response.status === 204 ? null : await response.json()) as T;
@@ -233,13 +236,13 @@ export async function apiBlob(path: string): Promise<Blob> {
     throw new ApiError(OFFLINE, 0);
   }
   if (!response.ok) {
-    let detail = response.statusText;
+    let detail: unknown = response.statusText;
     try {
       detail = (await response.json()).detail || detail;
     } catch {
       /* not JSON */
     }
-    throw new ApiError(String(detail), response.status);
+    throw new ApiError(failureText(response.status, detail), response.status);
   }
   return response.blob();
 }
