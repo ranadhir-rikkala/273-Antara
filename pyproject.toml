@@ -79,6 +79,7 @@ include = [
     "api/surfaces.py",
     "api/auth.py",
     "api/mcp/tooling.py",
+    "api/mcp/helpdesk.py",
     "api/runs.py",
     "common/passwords.py",
     "notify/routing.py",

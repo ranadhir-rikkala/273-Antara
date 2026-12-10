@@ -163,6 +163,12 @@ async def test_the_tool_list_describes_inputs_and_marks_what_changes_things() ->
         "onboard_person",
         "move_person",
         "offboard_person",
+        "list_my_tickets",
+        "create_ticket",
+        "get_ticket",
+        "reply_ticket",
+        "list_queue",
+        "update_ticket_status",
     }
     assert tools["offboard_person"]["annotations"]["destructiveHint"] is True
     assert tools["onboard_person"]["inputSchema"]["required"] == ["name", "department"]

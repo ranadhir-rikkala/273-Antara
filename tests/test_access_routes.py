@@ -5,6 +5,7 @@ from api import app as api_app
 from api import auth
 from api.access import router as access_router
 from api.access.services import AccessError, AccessNotFoundError
+from api.mcp import router as mcp_router
 from common.models import UserContext
 from tests.fakes import FakeDirectory
 from tests.test_mcp_services import FakeOperations
@@ -27,6 +28,7 @@ async def client():
     ops = FakeOperations()
     api_app.app.dependency_overrides = {
         access_router.operations: lambda: ops,
+        mcp_router.operations: lambda: ops,
         auth.directory_lookup: lambda: FakeDirectory(()),
     }
     transport = httpx.ASGITransport(app=api_app.app)

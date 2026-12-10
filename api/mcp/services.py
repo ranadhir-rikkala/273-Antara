@@ -1,13 +1,16 @@
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from api import services as desk
 from api.access.services import AccessError
 from api.lifecycle.services import LifecycleError
+from api.mcp import helpdesk
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
     Clarify,
     McpTool,
     first_name,
+    flag,
     person_or_me,
     plural,
     resolve_person,
@@ -35,8 +38,18 @@ NEEDS = {
     "name": "the new person's full name",
     "department": "the department they join, for example Finance",
     "person": "who, by name or user id",
+    **helpdesk.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
+REFUSALS = (
+    Clarify,
+    AccessError,
+    LifecycleError,
+    desk.ForbiddenError,
+    desk.NotFoundError,
+    desk.ConflictError,
+    desk.InvalidQuestionError,
+)
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
 
@@ -176,6 +189,7 @@ TOOLS = (
         read_only=False,
         destructive=True,
     ),
+    *helpdesk.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
@@ -382,15 +396,10 @@ def _preview_text(plan: Row) -> str:
     return " ".join(lines + plan["notes"])
 
 
-def _confirmed(arguments: Mapping[str, Any]) -> bool:
-    value = arguments.get("confirm")
-    return value is True or str(value).strip().lower() == "true"
-
-
 async def _lifecycle(
     ask: LifecycleAsk, arguments: Mapping[str, Any], actor: UserContext, ops: Operations
 ) -> tuple[str, Row]:
-    if not _confirmed(arguments):
+    if not flag(arguments, "confirm"):
         preview = await ops.lifecycle_preview(actor, ask)
         text = _preview_text(preview["plan"]) + " Nothing has changed yet; call again with confirm: true to go ahead."
         return text, preview
@@ -447,6 +456,7 @@ HANDLERS: dict[str, Handler] = {
     "onboard_person": onboard_person,
     "move_person": move_person,
     "offboard_person": offboard_person,
+    **helpdesk.HANDLERS,
 }
 
 
@@ -460,7 +470,7 @@ async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext,
         return _problem("Before I do that I need: " + ", ".join(f"{key} ({NEEDS[key]})" for key in missing) + ".")
     try:
         text, data = await HANDLERS[name](arguments, actor, ops)
-    except (Clarify, AccessError, LifecycleError) as problem:
+    except REFUSALS as problem:
         return _problem(str(problem))
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
 

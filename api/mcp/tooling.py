@@ -47,6 +47,11 @@ def text_of(arguments: Mapping[str, Any], key: str) -> str:
     return str(arguments.get(key) or "").strip()
 
 
+def flag(arguments: Mapping[str, Any], key: str) -> bool:
+    value = arguments.get(key)
+    return value is True or str(value).strip().lower() == "true"
+
+
 def resolve_person(query: str, people: list[DirectoryEntry]) -> DirectoryEntry:
     found = clarify.find_people(query, people)
     if not found:
