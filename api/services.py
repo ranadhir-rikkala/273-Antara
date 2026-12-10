@@ -1,5 +1,6 @@
 import asyncio
 import re
+import string
 import uuid
 from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ from common.models import (
 from common.names import ticket_reference
 
 APPROVER_GROUP = "managers"
+CLOSING_WORDS = frozenset({"resolved", "fixed", "done", "closed", "solved", "complete", "completed", "sorted"})
 ESCALATION_GROUP = "security-leads"
 DEFAULT_TITLE = "document"
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
@@ -619,6 +621,7 @@ def _ticket_item(row: dict[str, Any]) -> dict[str, Any]:
         "status": _ticket_status(row),
         "open": row["status"] not in {"RESOLVED", "CLOSED"},
         "detail": row.get("latest_reply"),
+        "detail_by": row.get("latest_reply_by"),
         "updated_at": row["updated_at"].isoformat(),
         "expires_at": None,
     }
@@ -738,11 +741,20 @@ async def assign_ticket(
     await desk.assign(ticket_id, assignee_id)
 
 
+def _only_says_closed(reply: str) -> bool:
+    return reply.strip(string.punctuation + string.whitespace).lower() in CLOSING_WORDS
+
+
 async def reply_to_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, text: str, resolve: bool) -> None:
     _require_desk(user)
     reply = clean_question(text)
-    if (await _open_ticket(desk, ticket_id))["status"] == "RESOLVED":
+    ticket = await _open_ticket(desk, ticket_id)
+    if ticket["status"] == "RESOLVED":
         raise ConflictError("This ticket is already resolved")
+    if not resolve and _only_says_closed(reply):
+        raise InvalidQuestionError("A reply keeps the ticket open. Use Reply and resolve to close it")
+    if ticket.get("assignee_id") is None:
+        await desk.assign(ticket_id, user.user_id)
     await desk.comment(ticket_id, user.user_id, reply, "RESOLVED" if resolve else None)
 
 
