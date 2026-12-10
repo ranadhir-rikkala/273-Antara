@@ -115,6 +115,22 @@ export function difference(
   return moved(trend, better, `${Math.round((Math.abs(after - before) / before) * 100)}% ${words}`);
 }
 
+function secondsSince(at: string | number | Date, now: number): number {
+  return (now - new Date(at).getTime()) / 1000;
+}
+
+export function ago(at: string | number | Date, now = Date.now()): string {
+  const seconds = secondsSince(at, now);
+  if (!measured(seconds)) return DASH;
+  if (Math.abs(seconds) < 45) return "just now";
+  return seconds < 0 ? `in ${format(-seconds, "duration")}` : `${format(seconds, "duration")} ago`;
+}
+
+export function elapsed(at: string | number | Date, now = Date.now()): string {
+  const seconds = secondsSince(at, now);
+  return measured(seconds) ? format(Math.max(0, seconds), "duration") : DASH;
+}
+
 export function relative(ratio: number | null | undefined, better: Better): Change | null {
   if (!measured(ratio)) return null;
   const rounded = Math.round(ratio * 100);

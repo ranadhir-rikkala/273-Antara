@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { difference, format, level, parts, relative, remaining, risk, MINUS } from "./numerals.ts";
+import { ago, difference, elapsed, format, level, parts, relative, remaining, risk, DASH, MINUS } from "./numerals.ts";
 
 describe("parts splits a figure from its unit so the unit can sit in a muted tone", () => {
   test("counts stay whole below ten thousand and go compact above", () => {
@@ -128,5 +128,29 @@ describe("risk and time remaining", () => {
     assert.deepEqual(remaining(3 * 3600), { state: "on-track", tone: "good", label: "On track" });
     assert.deepEqual(remaining(3 * 3600, 4 * 3600), { state: "soon", tone: "warn", label: "Due soon" });
     assert.deepEqual(remaining(null), { state: "none", tone: "neutral", label: "No deadline" });
+  });
+});
+
+describe("relative time uses one scale everywhere", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const before = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+
+  test("past moments read as a spoken duration followed by ago", () => {
+    assert.equal(ago(before(10), now), "just now");
+    assert.equal(ago(before(600), now), "10 min ago");
+    assert.equal(ago(before(5 * 3600), now), "5 h ago");
+    assert.equal(ago(before(569 * 3600), now), "24 d ago");
+    assert.equal(ago(before(2.4 * 86400), now), "2.4 d ago");
+  });
+
+  test("future moments and bad dates do not pretend to be in the past", () => {
+    assert.equal(ago(before(-600), now), "in 10 min");
+    assert.equal(ago("not a date", now), DASH);
+  });
+
+  test("elapsed time has the same units without the word ago", () => {
+    assert.equal(elapsed(before(30), now), "30 s");
+    assert.equal(elapsed(before(569 * 3600), now), "24 d");
+    assert.equal(elapsed(before(-60), now), "0 s");
   });
 });
