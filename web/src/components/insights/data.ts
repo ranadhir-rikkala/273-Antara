@@ -107,6 +107,15 @@ export type Activity = Dated & {
   ops_events: { kind: string; actor: string; detail: Record<string, unknown>; at: string }[];
 };
 
+export type Now = {
+  generated_at: string;
+  period: { start: string; end: string };
+  solved_without_ticket: { rate: number | null; solved: number; questions: number; handoffs: number };
+  time_to_access_seconds: { median: number | null; p90: number | null; count: number };
+  weekly_active: number;
+  people: number;
+};
+
 export function values(data: SeriesData, key: string): number[] {
   return data.series.find((item) => item.key === key)?.values || data.buckets.map(() => 0);
 }

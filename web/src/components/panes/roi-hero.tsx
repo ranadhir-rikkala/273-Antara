@@ -51,19 +51,19 @@ function Hero({ data }: { data: Impact }) {
           label="Hours saved per week now"
           value={<Num value={weekly?.after} kind={KINDS.hours} />}
           item={weekly}
-          was={`was ${shown(weekly?.before ?? null, "hours")} at the start`}
+          was={`was ${shown(weekly?.before ?? null, "hours")} in the first week`}
         />
         <Figure
-          label="Solved without a ticket"
+          label="Solved without a ticket · last 7 days"
           value={<Num value={hero.deflection_rate} kind="percent" />}
           item={deflection}
-          was={`${percent(deflection?.before)} → ${percent(deflection?.after)}`}
+          was={`was ${percent(deflection?.before)} in the first week`}
         />
         <Figure
-          label="Median time to access"
+          label="Median time to access · last 7 days"
           value={<Num value={hero.time_to_access_seconds} kind="duration" />}
           item={access}
-          was={`${duration(access?.before)} → ${duration(access?.after)}`}
+          was={`was ${duration(access?.before)} in the first week`}
         />
       </dl>
     </div>

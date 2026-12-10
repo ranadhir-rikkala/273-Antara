@@ -4,7 +4,7 @@ import { Num } from "@/components/num";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Pane, Standalone } from "./impact";
-import type { Impact } from "./impact-data";
+import { windowName, type Impact } from "./impact-data";
 
 type Step = { key: string; label: string; value: number; depth: number; hint: string };
 
@@ -91,7 +91,7 @@ function ResolutionFunnelPane({ className }: { className?: string }) {
         <>
           <Funnel steps={resolution(data)} unit="questions" />
           <p className="text-faint text-[11px]">
-            {percent(data.resolution.deflection_rate)} solved without a ticket · tickets resolved in a median{" "}
+            {percent(data.resolution.deflection_rate)} solved without a ticket over the {windowName(data)} · tickets resolved in a median{" "}
             {duration(data.resolution.tickets.resolve_seconds.median)}
           </p>
         </>
