@@ -257,8 +257,9 @@ async def list_incidents(arguments: Mapping[str, Any], actor: UserContext, ops: 
         _operator(actor)
         rows = await ops.open_incidents()
         lines = [
-            f"- {incident_reference(row['incident_id'])}: {row['title']} ({row['system']}), "
-            f"{plural(row['reporters'], 'reporter', 'reporters')}"
+            f"- {incident_reference(row['incident_id'])}: {row['title']}"
+            + (f" ({row['system']})" if row.get("system") else "")
+            + f", {plural(row['reporters'], 'reporter', 'reporters')}"
             for row in rows
         ]
         header = f"{plural(len(rows), 'incident is', 'incidents are')} open"
@@ -286,8 +287,9 @@ async def get_incident(arguments: Mapping[str, Any], actor: UserContext, ops: In
     row = await ops.incident(await incident_id(arguments, ops))
     lines = [
         f"{incident_reference(row['incident_id'])}: {row['title']}",
-        f"Status: {str(row['status']).lower()}. System: {row['system']}. "
-        f"{plural(row['reporters'], 'person', 'people')} reported it.",
+        f"Status: {str(row['status']).lower()}. "
+        + (f"System: {row['system']}. " if row.get("system") else "")
+        + f"{plural(row['reporters'], 'person', 'people')} reported it.",
     ]
     if row["updates"]:
         lines += ["Updates:"] + [f"- {update['author_id']}: {update['text']}" for update in row["updates"]]

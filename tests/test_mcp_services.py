@@ -230,6 +230,17 @@ async def test_whoami_and_find_people_answer_from_the_directory() -> None:
     assert (await call("find_people", {"query": "zzz"}))["content"][0]["text"] == "Nobody matches zzz."
 
 
+async def test_whoami_leaves_out_a_title_or_department_nobody_recorded() -> None:
+    stranger = await call("whoami", {}, UserContext("eval-mcp-1", ["employees"]))
+    assert stranger["content"][0]["text"] == "You are eval-mcp-1 (eval-mcp-1). Roles: employees."
+    PEOPLE.append(DirectoryEntry("pat", "Pat Lee", "", "Finance", None, ["employees"]))
+    try:
+        pat = await call("whoami", {}, UserContext("pat", ["employees"]))
+    finally:
+        PEOPLE.pop()
+    assert pat["content"][0]["text"] == "You are Pat Lee (pat) in Finance. Roles: employees."
+
+
 async def test_list_resources_says_which_are_real_cloud_systems() -> None:
     text = (await call("list_resources", {}))["content"][0]["text"]
     assert "finance-ledger: Finance ledger (BigQuery), high risk, live on bigquery" in text
@@ -405,6 +416,14 @@ async def test_lifecycle_tools_ask_for_what_is_missing_first() -> None:
     assert missing["isError"] is True and "reason (why it is needed" in missing["content"][0]["text"]
     vague = await call("move_person", {"person": "alice", "reason": "Reorganisation of teams"})
     assert vague["content"][0]["text"] == "What changes for Alice Wong: the department, the title or the manager?"
+    ops = FakeOperations()
+    for name, extra in (("move_person", {"title": "Lead"}), ("offboard_person", {})):
+        curt = await call(name, {"person": "alice", "reason": "moved", **extra}, DAVE, ops)
+        assert (curt["isError"], curt["content"][0]["text"]) == (
+            True,
+            "Give a reason of at least a few words; it goes in the audit log",
+        )
+    assert ops.calls == []
     unknown = await call("offboard_person", {"person": "zed", "reason": "Leaving us"})
     assert unknown["content"][0]["text"] == "I could not find zed in the directory."
 
@@ -443,9 +462,9 @@ async def test_moving_and_offboarding_explain_exactly_what_changes() -> None:
         "Nothing has changed yet; call again with confirm: true to go ahead."
     )
     assert ops.calls[-1][1] == LifecycleAsk("mover", "alice", "", "", "Finance", "alan", reason="Joins close")
-    left = await call("offboard_person", {"person": "alice", "reason": "Last day", "confirm": "true"}, DAVE, ops)
+    left = await call("offboard_person", {"person": "alice", "reason": "Last day here", "confirm": "true"}, DAVE, ops)
     assert left["content"][0]["text"].startswith("Offboarding Alice Wong has started.")
-    previewed = await call("offboard_person", {"person": "alice", "reason": "Last day"}, DAVE, ops)
+    previewed = await call("offboard_person", {"person": "alice", "reason": "Last day here"}, DAVE, ops)
     assert previewed["content"][0]["text"].startswith(
         "Offboarding Alice Wong disables sign-in and removes nothing. It cancels 1 open request and hands 0 approvals, "
         "1 resource and 0 reports to Carol Smith. Leo is a contractor"

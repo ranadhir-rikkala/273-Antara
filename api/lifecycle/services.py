@@ -307,7 +307,7 @@ def when(moment: str) -> str:
     return f"{stamp.day} {stamp:%b %Y, %H:%M} UTC"
 
 
-def _check_reason(reason: str) -> str:
+def check_reason(reason: str) -> str:
     if len(reason.strip()) < MIN_REASON:
         raise LifecycleError("Give a reason of at least a few words; it goes in the audit log")
     return reason.strip()
@@ -462,7 +462,7 @@ async def move(
     audit: AuditLog,
     overlap_seconds: int,
 ) -> LifecycleRequest:
-    reason = _check_reason(reason)
+    reason = check_reason(reason)
     await store.save(after)
     return await begin(MOVER, before, after, actor.user_id, "people", reason, events, audit, overlap_seconds)
 
@@ -476,7 +476,7 @@ async def offboard(
     audit: AuditLog,
     ends_at: str = "",
 ) -> LifecycleRequest:
-    reason = _check_reason(reason)
+    reason = check_reason(reason)
     if not ends_at:
         await store.deactivate(person.user_id)
     after = replace(person, active=False)

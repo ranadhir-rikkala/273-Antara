@@ -8,7 +8,7 @@ from api.admission import Overloaded
 from api.alerts.services import AlertsError
 from api.approvals.services import DelegationError
 from api.integrations.services import IntegrationsError
-from api.lifecycle.services import LifecycleError
+from api.lifecycle.services import LifecycleError, check_reason
 from api.mcp import alerting, approvals, governance, helpdesk, knowledge
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
@@ -275,9 +275,9 @@ async def whoami(arguments: Mapping[str, Any], actor: UserContext, ops: Operatio
     people = {entry.user_id: entry for entry in await ops.people()}
     me = people.get(actor.user_id, DirectoryEntry(actor.user_id, actor.user_id))
     manager = people.get(me.manager_id or "")
-    text = (
-        f"You are {me.display_name} ({me.user_id}), {me.title} in {me.department}. Roles: {', '.join(actor.groups)}."
-        + (f" Manager: {manager.display_name}." if manager else "")
+    role = (f", {me.title}" if me.title else "") + (f" in {me.department}" if me.department else "")
+    text = f"You are {me.display_name} ({me.user_id}){role}. Roles: {', '.join(actor.groups)}." + (
+        f" Manager: {manager.display_name}." if manager else ""
     )
     return text, {"user_id": me.user_id, "display_name": me.display_name, "groups": list(actor.groups)}
 
@@ -430,6 +430,8 @@ def _preview_text(plan: Row) -> str:
 async def _lifecycle(
     ask: LifecycleAsk, arguments: Mapping[str, Any], actor: UserContext, ops: Operations
 ) -> tuple[str, Row]:
+    if ask.kind != "joiner":
+        check_reason(ask.reason)
     if not flag(arguments, "confirm"):
         preview = await ops.lifecycle_preview(actor, ask)
         text = _preview_text(preview["plan"]) + " Nothing has changed yet; call again with confirm: true to go ahead."

@@ -158,6 +158,16 @@ async def test_seeded_incidents_sharing_a_prefix_each_get_their_own_reference() 
     assert text(posted) == "Posted an update on INC-000000a1. Its reporters see it in their requests."
 
 
+async def test_an_incident_with_no_known_system_does_not_say_none() -> None:
+    ops = Incidents()
+    ops.board.rows[WIFI]["system"] = None
+    listed = text(await call("list_incidents", {"scope": "open"}, ERIN, ops))
+    assert "- INC-00000002: Wi-Fi drops, 2 reporters" in listed
+    shown = text(await call("get_incident", {"incident": WIFI}, ERIN, ops))
+    assert shown.startswith("INC-00000002: Wi-Fi drops\nStatus: open. 2 people reported it.")
+    assert "None" not in listed + shown
+
+
 async def test_only_operators_read_or_update_any_incident() -> None:
     for name in ("get_incident", "update_incident"):
         refused = await call(name, {"incident": VPN, "text": "All good"}, ALICE)
