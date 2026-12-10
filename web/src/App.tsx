@@ -382,7 +382,7 @@ function RefusedPerson() {
   return (
     <div role="alert" className="border-waiting/40 bg-waiting/10 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs">
       <span className="flex-1">
-        No demo person called <b>{refused}</b>. Still signed in as <b>{identity.user}</b>; pick someone below.
+        No person called <b>{refused}</b>. Still signed in as <b>{identity.user}</b>; pick someone below.
       </span>
       <button type="button" aria-label="Dismiss" onClick={dismissRefused} className="text-faint hover:text-foreground">
         <XIcon className="size-3.5" />
@@ -419,7 +419,7 @@ function Identity() {
       <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-60">
         {config.mode === "headers" ? (
           <>
-            <DropdownMenuLabel className="text-faint text-xs font-normal">Switch demo person</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-faint text-xs font-normal">Switch person</DropdownMenuLabel>
             {DEMO_PEOPLE.map((item) => (
               <DropdownMenuItem key={item.user} role="option" onSelect={() => setIdentity({ user: item.user, groups: item.groups })} className="gap-2.5">
                 <Avatar name={item.user} />
@@ -438,7 +438,7 @@ function Identity() {
               onSelect={async () => {
                 await signOut();
                 setIdentity(null);
-                setSignInMessage("Sign in with your demo account.");
+                setSignInMessage("Sign in with your account.");
               }}
             >
               <LogOutIcon /> Sign out

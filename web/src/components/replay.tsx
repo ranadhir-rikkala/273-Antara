@@ -154,7 +154,7 @@ export function LoadTestReplay() {
             </tbody>
           </table>
         </div>
-        <p className="text-faint mt-2 text-xs">Replay of the flood measured on Nov 7 (200 documents + 50 questions). Peaks, pod counts, 429 counts and the ~6 min drain are measured; the curve between them is drawn for the demo.</p>
+        <p className="text-faint mt-2 text-xs">Replay of the flood measured on Nov 7 (200 documents + 50 questions). Peaks, pod counts, 429 counts and the ~6 min drain are measured; the curve between them is interpolated.</p>
       </details>
     </section>
   );

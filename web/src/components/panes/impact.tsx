@@ -47,7 +47,7 @@ export function Standalone({ children }: { children: ReactNode }) {
 
 export function SyntheticBadge({ share, full = false }: { share: number; full?: boolean }) {
   if (!(share > 0)) return null;
-  const text = full ? "Includes synthetic demo history" : "Synthetic demo data";
+  const text = full ? "Includes backfilled history" : "Backfilled data";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
