@@ -227,6 +227,14 @@ async def test_the_audit_trail_is_for_security_leads_and_auditors() -> None:
     assert text(await call("search_audit", {"days": 1, "kind": "access"}, DAVE, ops)) == (
         "No audit events in the last 1 day."
     )
+    assert text(await call("search_audit", {"days": -5, "kind": "access"}, DAVE, ops)) == (
+        "No audit events in the last 1 day."
+    )
+    assert text(await call("search_audit", {"days": 0, "kind": "access"}, DAVE, ops)) == (
+        "No audit events in the last 1 day."
+    )
+    wide = await call("search_audit", {"days": 9999}, DAVE, ops)
+    assert text(wide).startswith("2 audit events in the last 365 days:")
     refused = await call("search_audit", {}, CAROL, ops)
     assert (refused["isError"], text(refused)) == (True, "The audit trail is for security leads and auditors")
     ops.store.audit = ops.store.audit[:1] * 60

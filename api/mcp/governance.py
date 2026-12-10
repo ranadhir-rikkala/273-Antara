@@ -4,7 +4,15 @@ from typing import Any
 from api.mcp.ports import Governance, Row
 from api.mcp.tooling import Clarify, McpTool, described, pick, plural, resolve_person, short, text_of, whole_number
 from common.models import UserContext
-from governance.inbox import TRAIL_KINDS, GovernanceError, GovernanceForbiddenError, actor_name, is_admin, sees_all
+from governance.inbox import (
+    TRAIL_KINDS,
+    GovernanceError,
+    GovernanceForbiddenError,
+    actor_name,
+    is_admin,
+    sees_all,
+    trail_days,
+)
 
 STATUSES = ("open", "decided")
 CATEGORIES = ("access", "drift")
@@ -268,7 +276,7 @@ async def start_access_review(arguments: Mapping[str, Any], actor: UserContext, 
 
 
 async def search_audit(arguments: Mapping[str, Any], actor: UserContext, ops: Governance) -> tuple[str, Row]:
-    days = whole_number(arguments, "days", AUDIT_DAYS)
+    days = trail_days(whole_number(arguments, "days", AUDIT_DAYS))
     kind = text_of(arguments, "kind").lower() or None
     person = text_of(arguments, "person")
     who = resolve_person(person, await ops.people()).user_id if person else None

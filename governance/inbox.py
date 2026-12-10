@@ -290,6 +290,10 @@ async def record_use(
         raise GovernanceNotFoundError("That grant is not live")
 
 
+def trail_days(days: int) -> int:
+    return max(1, min(days, MAX_TRAIL_DAYS))
+
+
 def trail_kind(action: str) -> str:
     return next((kind for kind, prefixes in TRAIL_KINDS.items() if action.startswith(prefixes)), "")
 
@@ -308,7 +312,7 @@ async def trail(
         raise GovernanceForbiddenError("The audit trail is for security leads and auditors")
     if kind and kind not in TRAIL_KINDS:
         raise GovernanceError(f"Choose a kind: {', '.join(TRAIL_KINDS)}")
-    since = now - timedelta(days=max(1, min(days, MAX_TRAIL_DAYS)))
+    since = now - timedelta(days=trail_days(days))
     prefixes = TRAIL_KINDS[kind] if kind else TRAIL_PREFIXES
     rows = await store.trail(prefixes, since, limit, (actor or "").strip() or None)
     names = {entry.user_id: entry.display_name for entry in await people.all()} if people else {}
