@@ -1,18 +1,41 @@
+import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
-from agent import clarify
+from api import services as desk
 from api.access.services import AccessError
+from api.admission import Overloaded
+from api.alerts.services import AlertsError
+from api.approvals.services import DelegationError
+from api.integrations.services import IntegrationsError
 from api.lifecycle.services import LifecycleError
+from api.mcp import alerting, approvals, governance, helpdesk, knowledge
 from api.mcp.ports import Operations, Row
-from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
+from api.mcp.tooling import (
+    Clarify,
+    McpTool,
+    first_name,
+    flag,
+    person_or_me,
+    plural,
+    resolve_person,
+    resolve_resource,
+    text_of,
+)
+from api.mcp.tooling import described as _text
+from api.ops import services as operations
+from common.models import DirectoryEntry, LifecycleAsk, UserContext
+from governance.inbox import GovernanceError
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER = {"name": "antara", "title": "Antara access and helpdesk", "version": "1.0.0"}
+LOG = logging.getLogger("antara.mcp")
+FAILED = "Antara could not finish that because of a fault on its side. Try again in a moment."
 INSTRUCTIONS = (
-    "Antara grants, changes, removes and verifies time-limited access to real systems for the signed-in person. "
-    "Every action follows the company's approval rules and is audited. Ask the user for any missing detail."
+    "Antara is the company's private IT helpdesk and access service. Its tools act as the signed-in person, with "
+    "the same rights as in the web app: tickets and incidents, questions to the knowledge base, time-limited access "
+    "with approvals, joiners, movers and leavers, governance findings and access reviews, the audit trail, alerts "
+    "and notification channels. Every action is audited. Ask the user for any missing detail."
 )
 ROLES = ("read", "write")
 APPROVE = frozenset({"approve", "approved", "yes"})
@@ -27,20 +50,32 @@ NEEDS = {
     "name": "the new person's full name",
     "department": "the department they join, for example Finance",
     "person": "who, by name or user id",
+    **helpdesk.NEEDS,
+    **knowledge.NEEDS,
+    **approvals.NEEDS,
+    **governance.NEEDS,
+    **alerting.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
+REFUSALS = (
+    Clarify,
+    AccessError,
+    LifecycleError,
+    desk.ForbiddenError,
+    desk.NotFoundError,
+    desk.ConflictError,
+    desk.InvalidQuestionError,
+    operations.IncidentNotFoundError,
+    operations.IncidentUpdateError,
+    DelegationError,
+    GovernanceError,
+    AlertsError,
+    IntegrationsError,
+)
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
 
-class Clarify(Exception):
-    pass
-
-
 Handler = Callable[[Mapping[str, Any], UserContext, Operations], Awaitable[tuple[str, Row]]]
-
-
-def _text(value: str, kind: str = "string", **extra: Any) -> dict[str, Any]:
-    return {"type": kind, "description": value, **extra}
 
 
 PERSON = _text("A person's name or user id; leave out for yourself")
@@ -49,26 +84,6 @@ REASON = _text("Why, in a sentence; the approver and the person read it")
 GRANT_ID = _text("The grant id from get_access or who_has_access")
 CONFIRM = _text("Leave out to see exactly what will change; send true to go ahead", "boolean")
 MANAGER = _text("Their manager's name or user id")
-
-
-@dataclass(frozen=True)
-class McpTool:
-    name: str
-    title: str
-    description: str
-    properties: dict[str, Any] = field(default_factory=dict)
-    required: tuple[str, ...] = ()
-    read_only: bool = True
-    destructive: bool = False
-
-    def describe(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "title": self.title,
-            "description": self.description,
-            "inputSchema": {"type": "object", "properties": self.properties, "required": list(self.required)},
-            "annotations": {"readOnlyHint": self.read_only, "destructiveHint": self.destructive, "title": self.title},
-        }
 
 
 TOOLS = (
@@ -196,48 +211,17 @@ TOOLS = (
         read_only=False,
         destructive=True,
     ),
+    *helpdesk.TOOLS,
+    *knowledge.TOOLS,
+    *approvals.TOOLS,
+    *governance.TOOLS,
+    *alerting.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
 
-def _first(name: str) -> str:
-    return name.split()[0]
-
-
 def _until(moment: str | None) -> str:
     return f"until {moment[:10]} {moment[11:16]} UTC" if moment else "with no end date"
-
-
-def _plural(count: int, one: str, many: str) -> str:
-    return f"{count} {one if count == 1 else many}"
-
-
-def resolve_person(query: str, people: list[DirectoryEntry]) -> DirectoryEntry:
-    found = clarify.find_people(query, people)
-    if not found:
-        raise Clarify(f"I could not find {query} in the directory.")
-    if len(found) > 1:
-        raise Clarify(f"Which {query}? " + ", ".join(f"{entry.display_name} ({entry.user_id})" for entry in found))
-    return found[0]
-
-
-def resolve_resource(query: str, resources: list[Resource]) -> Resource:
-    exact, found = clarify.find_resources(query, resources)
-    if exact:
-        return exact
-    if found:
-        raise Clarify(f"Which {query}? " + ", ".join(item.resource_id for item in found))
-    raise Clarify(f"I could not find {query}. Resources: " + ", ".join(item.resource_id for item in resources))
-
-
-async def _person(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> DirectoryEntry:
-    people = await ops.people()
-    query = str(arguments.get("person") or "").strip()
-    if query:
-        return resolve_person(query, people)
-    return next(
-        (entry for entry in people if entry.user_id == actor.user_id), DirectoryEntry(actor.user_id, actor.user_id)
-    )
 
 
 async def _locate(arguments: Mapping[str, Any], actor: UserContext, ops: Operations, by_role: bool) -> Row:
@@ -246,9 +230,9 @@ async def _locate(arguments: Mapping[str, Any], actor: UserContext, ops: Operati
     if not arguments.get("resource"):
         raise Clarify("Which access? Give a grant_id, or a resource (and a person if not you).")
     resource = resolve_resource(str(arguments["resource"]), await ops.resources())
-    person = await _person(arguments, actor, ops)
+    person = await person_or_me(arguments, actor, ops)
     view = await ops.person_access(actor, person.user_id)
-    name = _first(view["person"]["display_name"])
+    name = first_name(view["person"]["display_name"])
     held = [grant for grant in view["grants"] if grant["resource_id"] == resource.resource_id]
     if by_role and arguments.get("role"):
         held = [grant for grant in held if grant["role"] == arguments["role"]]
@@ -314,7 +298,7 @@ async def find_people(arguments: Mapping[str, Any], actor: UserContext, ops: Ope
     if not found:
         return f"Nobody matches {arguments['query']}.", {"items": []}
     lines = [f"- {e.display_name} ({e.user_id}), {e.title}, {e.department}" for e in found]
-    return f"{_plural(len(found), 'person matches', 'people match')} {arguments['query']}:\n" + "\n".join(lines), {
+    return f"{plural(len(found), 'person matches', 'people match')} {arguments['query']}:\n" + "\n".join(lines), {
         "items": items
     }
 
@@ -335,9 +319,9 @@ async def list_resources(arguments: Mapping[str, Any], actor: UserContext, ops: 
 
 
 async def get_access(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
-    person = await _person(arguments, actor, ops)
+    person = await person_or_me(arguments, actor, ops)
     view = await ops.person_access(actor, person.user_id)
-    name, grants = _first(view["person"]["display_name"]), view["grants"]
+    name, grants = first_name(view["person"]["display_name"]), view["grants"]
     if not grants:
         return f"{name} has no live access grants.", view
     lines = [
@@ -346,7 +330,7 @@ async def get_access(arguments: Mapping[str, Any], actor: UserContext, ops: Oper
         + f", {_until(grant['expires_at'])} (grant {grant['grant_id']})"
         for grant in grants
     ]
-    return f"{name} has {_plural(len(grants), 'live access grant', 'live access grants')}:\n" + "\n".join(lines), view
+    return f"{name} has {plural(len(grants), 'live access grant', 'live access grants')}:\n" + "\n".join(lines), view
 
 
 async def who_has_access(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
@@ -356,13 +340,13 @@ async def who_has_access(arguments: Mapping[str, Any], actor: UserContext, ops: 
     if not holders:
         return f"Nobody holds {resource.name} right now.", view
     lines = [f"- {grant['display_name']}: {grant['role']} (grant {grant['grant_id']})" for grant in holders]
-    return f"{_plural(len(holders), 'person holds', 'people hold')} {resource.name}:\n" + "\n".join(lines), view
+    return f"{plural(len(holders), 'person holds', 'people hold')} {resource.name}:\n" + "\n".join(lines), view
 
 
 async def request_access(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
     resource = resolve_resource(str(arguments["resource"]), await ops.resources())
     role = _role(arguments)
-    person = await _person(arguments, actor, ops)
+    person = await person_or_me(arguments, actor, ops)
     outcome = await ops.request(actor, person.user_id, resource.resource_id, role, str(arguments["reason"]))
     return await _outcome_text(outcome, role, resource.name, person.display_name, ops), outcome
 
@@ -398,7 +382,7 @@ async def list_approvals(arguments: Mapping[str, Any], actor: UserContext, ops: 
         f"({item['risk']} risk)"
         for item in items
     ]
-    header = f"{_plural(len(items), 'approval is', 'approvals are')} waiting for you:\n"
+    header = f"{plural(len(items), 'approval is', 'approvals are')} waiting for you:\n"
     return header + "\n".join(lines), {"items": items}
 
 
@@ -427,26 +411,21 @@ def _preview_text(plan: Row) -> str:
         if plan["keeps"]:
             lines.append(f"Their new manager is asked to review {_names(plan['keeps'])}.")
         if plan["reroutes"]:
-            lines.append(f"{_plural(plan['reroutes'], 'open request moves', 'open requests move')} to the new manager.")
+            lines.append(f"{plural(plan['reroutes'], 'open request moves', 'open requests move')} to the new manager.")
     else:
         lines.append(f"Offboarding {who} disables sign-in and removes {_names(plan['revokes'])}.")
         lines.append(
-            f"It cancels {_plural(plan['cancels'], 'open request', 'open requests')} and hands "
-            f"{_plural(plan['owed'], 'approval', 'approvals')}, {_plural(len(plan['owned']), 'resource', 'resources')} "
-            f"and {_plural(len(plan['reports']), 'report', 'reports')} to {plan['handover_name']}."
+            f"It cancels {plural(plan['cancels'], 'open request', 'open requests')} and hands "
+            f"{plural(plan['owed'], 'approval', 'approvals')}, {plural(len(plan['owned']), 'resource', 'resources')} "
+            f"and {plural(len(plan['reports']), 'report', 'reports')} to {plan['handover_name']}."
         )
     return " ".join(lines + plan["notes"])
-
-
-def _confirmed(arguments: Mapping[str, Any]) -> bool:
-    value = arguments.get("confirm")
-    return value is True or str(value).strip().lower() == "true"
 
 
 async def _lifecycle(
     ask: LifecycleAsk, arguments: Mapping[str, Any], actor: UserContext, ops: Operations
 ) -> tuple[str, Row]:
-    if not _confirmed(arguments):
+    if not flag(arguments, "confirm"):
         preview = await ops.lifecycle_preview(actor, ask)
         text = _preview_text(preview["plan"]) + " Nothing has changed yet; call again with confirm: true to go ahead."
         return text, preview
@@ -503,6 +482,11 @@ HANDLERS: dict[str, Handler] = {
     "onboard_person": onboard_person,
     "move_person": move_person,
     "offboard_person": offboard_person,
+    **helpdesk.HANDLERS,
+    **knowledge.HANDLERS,
+    **approvals.HANDLERS,
+    **governance.HANDLERS,
+    **alerting.HANDLERS,
 }
 
 
@@ -511,13 +495,18 @@ def _problem(text: str) -> dict[str, Any]:
 
 
 async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> dict[str, Any]:
-    missing = [key for key in BY_NAME[name].required if not str(arguments.get(key) or "").strip()]
+    missing = [key for key in BY_NAME[name].required if not text_of(arguments, key)]
     if missing:
         return _problem("Before I do that I need: " + ", ".join(f"{key} ({NEEDS[key]})" for key in missing) + ".")
     try:
         text, data = await HANDLERS[name](arguments, actor, ops)
-    except (Clarify, AccessError, LifecycleError) as problem:
+    except REFUSALS as problem:
         return _problem(str(problem))
+    except Overloaded as busy:
+        return _problem(f"Antara is busy right now; try again in {busy.retry_after} seconds.")
+    except Exception:
+        LOG.exception("MCP tool %s failed", name)
+        return _problem(FAILED)
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
 
 

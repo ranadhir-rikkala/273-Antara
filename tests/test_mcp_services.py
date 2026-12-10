@@ -163,6 +163,40 @@ async def test_the_tool_list_describes_inputs_and_marks_what_changes_things() ->
         "onboard_person",
         "move_person",
         "offboard_person",
+        "list_my_tickets",
+        "create_ticket",
+        "get_ticket",
+        "reply_ticket",
+        "list_queue",
+        "update_ticket_status",
+        "list_incidents",
+        "report_incident",
+        "get_incident",
+        "update_incident",
+        "search_knowledge",
+        "get_answer",
+        "list_documents",
+        "approval_history",
+        "get_delegation",
+        "delegate_approvals",
+        "end_delegation",
+        "list_recommendations",
+        "decide_recommendation",
+        "list_drift",
+        "resolve_drift",
+        "run_governance_scan",
+        "list_access_reviews",
+        "get_access_review",
+        "decide_review_item",
+        "start_access_review",
+        "search_audit",
+        "list_alerts",
+        "acknowledge_alert",
+        "silence_alert",
+        "alert_to_incident",
+        "list_channels_status",
+        "send_test_notification",
+        "list_notifications",
     }
     assert tools["offboard_person"]["annotations"]["destructiveHint"] is True
     assert tools["onboard_person"]["inputSchema"]["required"] == ["name", "department"]
@@ -404,3 +438,29 @@ async def test_moving_and_offboarding_explain_exactly_what_changes() -> None:
     assert "review" not in quiet["content"][0]["text"] and "open request" not in quiet["content"][0]["text"]
     refused = await call("offboard_person", {"person": "maya", "reason": "Not allowed"}, CAROL, ops)
     assert refused["isError"] is True and refused["content"][0]["text"].startswith("People ops")
+
+
+async def test_a_fault_inside_a_tool_comes_back_as_a_tool_error_not_a_crash(caplog) -> None:
+    ops = FakeOperations()
+    ops.approvals = _broken
+    reply = await call("list_approvals", {}, ops=ops)
+    assert reply == {
+        "content": [
+            {
+                "type": "text",
+                "text": "Antara could not finish that because of a fault on its side. Try again in a moment.",
+            }
+        ],
+        "isError": True,
+    }
+    assert "MCP tool list_approvals failed" in caplog.text
+
+
+async def _broken(actor: UserContext) -> list[dict]:
+    raise ConnectionError("database is gone")
+
+
+async def test_the_instructions_name_every_area_the_tools_cover() -> None:
+    instructions = (await rpc("initialize", {"protocolVersion": "2025-06-18"}))["result"]["instructions"]
+    for area in ("tickets", "knowledge base", "access", "governance", "audit trail", "alerts", "notification"):
+        assert area in instructions
