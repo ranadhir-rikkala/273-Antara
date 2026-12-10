@@ -9,12 +9,15 @@ from psycopg_pool import AsyncConnectionPool
 
 from common.db import vector_literal
 from common.models import (
+    ApprovalChain,
     ApprovalRoute,
+    ApprovalStep,
     ApprovalSummary,
     CachedAnswer,
     ChunkResult,
     IncidentResult,
     Provisioning,
+    StepPlan,
     ToolCall,
 )
 
@@ -261,6 +264,156 @@ class PostgresApprovalStore:
             approval_id,
             "auto_approve",
         )
+
+
+STEP_COLUMNS = (
+    "request_id, position, total, kind, approver_id, approver_group, reason, status, escalation_level, "
+    "escalated_to, delegated_from, decided_by"
+)
+CLOSE_REQUEST = {
+    "access": "UPDATE approvals SET status = 'EXPIRED', decided_at = now() "
+    "WHERE approval_id::text = %s AND status = 'PENDING'",
+    "role": "UPDATE role_changes SET status = 'EXPIRED', decided_at = now() "
+    "WHERE change_id::text = %s AND status = 'PENDING'",
+}
+
+
+class PostgresApprovalChains:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        async with self._pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (request_id) DO NOTHING",
+                (chain.request_id, chain.request_kind, chain.requester_id, chain.subject_id, chain.summary),
+            )
+            if cursor.rowcount == 0:
+                return
+            for position, plan in enumerate(plans, start=1):
+                await conn.execute(
+                    "INSERT INTO approval_steps "
+                    "(request_id, position, total, kind, approver_id, approver_group, reason) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        chain.request_id,
+                        position,
+                        len(plans),
+                        plan.kind,
+                        plan.approver_id,
+                        plan.approver_group,
+                        plan.reason,
+                    ),
+                )
+            await conn.execute(
+                "INSERT INTO approval_events (request_id, kind, actor_id) VALUES (%s, 'requested', %s)",
+                (chain.request_id, chain.requester_id),
+            )
+
+    async def get(self, request_id: str) -> ApprovalChain | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT request_id, request_kind, requester_id, subject_id, summary FROM approval_chains "
+                    "WHERE request_id = %s",
+                    (request_id,),
+                )
+            ).fetchone()
+        return ApprovalChain(*row) if row else None
+
+    async def steps(self, request_id: str) -> list[ApprovalStep]:
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    f"SELECT {STEP_COLUMNS} FROM approval_steps WHERE request_id = %s ORDER BY position",
+                    (request_id,),
+                )
+            ).fetchall()
+        return [ApprovalStep(*row) for row in rows]
+
+    async def activate(
+        self,
+        request_id: str,
+        position: int,
+        approver_id: str | None,
+        approver_group: str,
+        reason: str,
+        delegated_from: str | None,
+        sla_seconds: int,
+    ) -> bool:
+        async with self._pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                "UPDATE approval_steps SET status = 'PENDING', approver_id = %s, approver_group = %s, reason = %s, "
+                "delegated_from = %s, activated_at = now(), due_at = now() + make_interval(secs => %s) "
+                "WHERE request_id = %s AND position = %s AND status = 'WAITING'",
+                (approver_id, approver_group, reason, delegated_from, sla_seconds, request_id, position),
+            )
+            if cursor.rowcount == 0:
+                return False
+            await conn.execute(
+                "UPDATE approvals SET approver_id = %s, approver_group = %s, route_note = %s "
+                "WHERE approval_id::text = %s AND status = 'PENDING'",
+                (approver_id, approver_group, reason, request_id),
+            )
+        return True
+
+    async def escalate(
+        self, request_id: str, position: int, level: int, escalated_to: str | None, sla_seconds: int
+    ) -> bool:
+        async with self._pool.connection() as conn, conn.transaction():
+            cursor = await conn.execute(
+                "UPDATE approval_steps SET escalation_level = %s, escalated_to = COALESCE(%s, escalated_to), "
+                "due_at = CASE WHEN %s::text IS NULL THEN NULL ELSE now() + make_interval(secs => %s) END "
+                "WHERE request_id = %s AND position = %s AND status = 'PENDING' AND escalation_level < %s",
+                (level, escalated_to, escalated_to, sla_seconds, request_id, position, level),
+            )
+            if cursor.rowcount == 0:
+                return False
+            await conn.execute(
+                "UPDATE approvals SET escalated = true WHERE approval_id::text = %s AND status = 'PENDING'",
+                (request_id,),
+            )
+        return True
+
+    async def expire(self, request_id: str) -> bool:
+        async with self._pool.connection() as conn, conn.transaction():
+            kind = await (
+                await conn.execute("SELECT request_kind FROM approval_chains WHERE request_id = %s", (request_id,))
+            ).fetchone()
+            steps = await conn.execute(
+                "UPDATE approval_steps SET status = 'EXPIRED', due_at = NULL "
+                "WHERE request_id = %s AND status IN ('WAITING', 'PENDING')",
+                (request_id,),
+            )
+            closed = await conn.execute(CLOSE_REQUEST[kind[0]], (request_id,)) if kind else None
+        return steps.rowcount > 0 or bool(closed and closed.rowcount > 0)
+
+    async def event(
+        self, request_id: str, position: int | None, kind: str, actor_id: str, target: str | None, note: str
+    ) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO approval_events (request_id, position, kind, actor_id, target, note) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (request_id, position, kind, actor_id, target, note),
+            )
+
+
+class PostgresDelegations:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def active_for(self, user_id: str) -> str | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT delegate_id FROM approval_delegations "
+                    "WHERE delegator_id = %s AND starts_at <= now() AND ends_at > now()",
+                    (user_id,),
+                )
+            ).fetchone()
+        return row[0] if row else None
 
 
 class _IncidentWorkspace:
