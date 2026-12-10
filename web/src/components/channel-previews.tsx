@@ -1,6 +1,6 @@
-import { EyeIcon, HashIcon, MailIcon, WebhookIcon } from "lucide-react";
+import { EyeIcon, HashIcon, MailIcon, MessageSquareTextIcon, WebhookIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { CardElement, ChannelKey, EmailPayload, PreviewPayload, SlackBlock, SlackPayload, TeamsPayload, WebhookEvent } from "@/lib/channels";
+import type { CardElement, ChannelKey, EmailPayload, PreviewPayload, SlackBlock, SlackPayload, SmsPayload, TeamsPayload, WebhookEvent } from "@/lib/channels";
 import { cn } from "@/lib/utils";
 
 const EMOJI: Record<string, string> = {
@@ -24,6 +24,7 @@ export function ChannelMark({ channel, className }: { channel: ChannelKey; class
   if (channel === "teams") return <span className={cn(base, "bg-[#4B53BC] text-sm font-semibold", className)} aria-hidden>T</span>;
   if (channel === "email") return <span className={cn(base, "bg-foreground text-background", className)} aria-hidden><MailIcon className="size-4" /></span>;
   if (channel === "webhook") return <span className={cn(base, "bg-signal", className)} aria-hidden><WebhookIcon className="size-4" /></span>;
+  if (channel === "sms") return <span className={cn(base, "bg-[#F22F46]", className)} aria-hidden><MessageSquareTextIcon className="size-4" /></span>;
   return <span className={cn(base, "bg-muted text-muted-foreground border", className)} aria-hidden><EyeIcon className="size-4" /></span>;
 }
 
@@ -215,6 +216,18 @@ export function WebhookFrame({ event }: { event: WebhookEvent }) {
   );
 }
 
+export function SmsFrame({ payload }: { payload: SmsPayload }) {
+  const segments = payload.body.length <= 160 ? 1 : Math.ceil(payload.body.length / 153);
+  return (
+    <Window channel="sms" label={`Text message to ${payload.to || "an on-call phone"}`}>
+      <div className="bg-muted/30 px-4 py-5">
+        <p className="bg-accent text-foreground max-w-[18rem] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-relaxed break-words">{payload.body}</p>
+        <p className="text-faint mt-1.5 text-[11px]">{payload.body.length} characters · {segments} segment{segments === 1 ? "" : "s"}</p>
+      </div>
+    </Window>
+  );
+}
+
 export function PreviewFrames({ payload }: { payload: PreviewPayload }) {
   const { renders, intent, audience } = payload;
   const chats = [renders.slack && "slack", renders.teams && "teams"].filter(Boolean) as ("slack" | "teams")[];
@@ -222,6 +235,7 @@ export function PreviewFrames({ payload }: { payload: PreviewPayload }) {
   const where = intent === "dm" ? `direct message to ${audience}` : audience;
   if (renders.email) return <EmailFrame payload={renders.email} />;
   if (renders.webhook) return <WebhookFrame event={renders.webhook} />;
+  if (renders.sms) return <SmsFrame payload={renders.sms} />;
   return (
     <div className="grid gap-2">
       {chats.length > 1 && (

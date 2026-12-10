@@ -1,4 +1,4 @@
-export type ChannelKey = "slack" | "teams" | "email" | "webhook" | "preview";
+export type ChannelKey = "slack" | "teams" | "email" | "sms" | "webhook" | "preview";
 export type DeliveryStatus = "PENDING" | "SENT" | "FAILED" | "SKIPPED";
 
 export type ChannelStats = Record<DeliveryStatus, number> & { last_sent_at: string | null; last_error: string | null };
@@ -80,9 +80,10 @@ export type TeamsPayload = {
 
 export type EmailPayload = { to: string; subject: string; text: string; html: string };
 export type WebhookEvent = Record<string, unknown> & { id: string; type: string; title: string };
+export type SmsPayload = { to: string; body: string };
 
-export type Renders = { slack?: SlackPayload; teams?: TeamsPayload; email?: EmailPayload; webhook?: WebhookEvent };
-export type PreviewPayload = { intent: "dm" | "room" | "email" | "event"; audience: string; renders: Renders };
+export type Renders = { slack?: SlackPayload; teams?: TeamsPayload; email?: EmailPayload; webhook?: WebhookEvent; sms?: SmsPayload };
+export type PreviewPayload = { intent: "dm" | "room" | "email" | "event" | "sms"; audience: string; renders: Renders };
 
 export type PreviewRow = {
   delivery_id: number;
@@ -112,16 +113,18 @@ export const CATEGORY_LABELS: Record<string, string> = {
   access_update: "Access update",
   role_change: "Role change",
   test: "Connection test",
+  alert: "Alert",
 };
 
 export const CHANNEL_NAMES: Record<ChannelKey, string> = {
   slack: "Slack",
   teams: "Teams",
   email: "Email",
+  sms: "SMS",
   webhook: "Webhook",
   preview: "Preview",
 };
 
 export function audienceOf(target: string): string {
-  return target.replace(/^(dm|email):/, "");
+  return target.replace(/^(dm|email|sms):/, "");
 }
