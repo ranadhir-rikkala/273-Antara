@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, postJson } from "@/lib/api";
 import { minutesAgo } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
+import { AlertsStrip } from "@/pages/alerts";
 
 // The operator's controls. Everything you watch (metrics, traces, logs, the event log) lives in SigNoz;
 // SigNoz cannot run actions, so the buttons that change the system stay here.
@@ -49,6 +50,7 @@ export function OperationsPage() {
         )}
       </PageHeader>
       <ErrorText>{error}</ErrorText>
+      <AlertsStrip />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4 h-10 rounded-full p-1">
           <TabsTrigger className="rounded-full px-3.5" value="incidents"><SirenIcon /> Incidents{state?.incidents.length ? ` · ${state.incidents.length}` : ""}</TabsTrigger>
