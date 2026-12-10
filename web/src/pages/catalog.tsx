@@ -7,8 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, postJson } from "@/lib/api";
-import { usePolled } from "@/lib/session";
+import { leaseText } from "@/lib/antara";
+import { slaHours } from "@/lib/approvals";
+import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { useApprovalSla } from "@/pages/approvals";
 
 type Role = "read" | "write";
 
@@ -23,7 +26,21 @@ export type CatalogResource = {
   connector: string;
   description: string;
   paths: Record<Role, string>;
+  eligible_roles?: Role[];
+  durations?: Partial<Record<Role, { label: string; seconds: number }[]>>;
 };
+
+const AT_ONCE = "Approved at once by policy";
+
+function rolesFor(resource: CatalogResource): Role[] {
+  return resource.eligible_roles?.length ? resource.eligible_roles : ["read", "write"];
+}
+
+function defaultLease(choices: { seconds: number }[]): number | null {
+  if (!choices.length) return null;
+  const week = choices.find((choice) => choice.seconds === 7 * 86400);
+  return (week ?? choices[choices.length - 1]).seconds;
+}
 
 type CatalogView = { resources: CatalogResource[]; can_request: boolean };
 
@@ -41,6 +58,8 @@ const CONNECTOR: Record<string, string> = { kubernetes: "Live · Kubernetes RBAC
 
 export function CatalogPage() {
   const { data, error } = usePolled(() => api<CatalogView>("/catalog"));
+  const operator = useSession().has("operators");
+  const sla = useApprovalSla();
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<CatalogResource | null>(null);
@@ -57,15 +76,15 @@ export function CatalogPage() {
         <StatusBadge tone="good">Policy-routed</StatusBadge>
       </PageHeader>
       <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
-        Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each request is routed by risk: low-risk reads are
-        approved by policy at once, everything else goes to your manager, and high-risk systems then also need the owner or a security lead. A step left too long escalates. Every grant is on a lease and
-        is removed automatically when it ends.
+        Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each card says who approves read and write for you, worked out
+        from the resource's own policy. A step left undecided for {sla ? slaHours(sla) : "too long"} escalates. You choose how long you need it, and every grant is
+        removed automatically when its lease ends.
       </p>
       <ErrorText>{error}</ErrorText>
 
       <MetricStrip>
         <Metric icon={KeyRoundIcon} label="Resources" value={resources.length} hint="you can ask for" />
-        <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.auto_approve_read).length} hint="granted at once by policy" tone="good" />
+        <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.paths.read === AT_ONCE).length} hint="granted at once by policy" tone="good" />
         <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="manager, then owner or security lead" />
         <Metric icon={PlugZapIcon} label="Live connectors" value={resources.filter((resource) => resource.connector !== "simulated").length} hint="grant for real, then revoke" />
       </MetricStrip>
@@ -89,7 +108,7 @@ export function CatalogPage() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((resource) => (
-            <ResourceCard key={resource.resource_id} resource={resource} canRequest={!!data?.can_request} onAsk={() => setAsking(resource)} />
+            <ResourceCard key={resource.resource_id} resource={resource} canRequest={!!data?.can_request} showConnector={operator} onAsk={() => setAsking(resource)} />
           ))}
         </div>
       )}
@@ -98,7 +117,7 @@ export function CatalogPage() {
   );
 }
 
-function ResourceCard({ resource, canRequest, onAsk }: { resource: CatalogResource; canRequest: boolean; onAsk: () => void }) {
+function ResourceCard({ resource, canRequest, showConnector, onAsk }: { resource: CatalogResource; canRequest: boolean; showConnector: boolean; onAsk: () => void }) {
   const Icon = KIND_ICON[resource.kind] ?? KeyRoundIcon;
   return (
     <article className="bg-card hover:shadow-raised flex flex-col rounded-2xl border p-4 transition-shadow">
@@ -113,13 +132,15 @@ function ResourceCard({ resource, canRequest, onAsk }: { resource: CatalogResour
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
         <span className="bg-muted/70 inline-flex h-6 items-center rounded-full border px-2.5"><RiskMark level={resource.risk} /></span>
-        <StatusBadge tone={resource.connector === "simulated" ? "" : "good"}>{CONNECTOR[resource.connector] ?? resource.connector}</StatusBadge>
+        {(showConnector || resource.connector !== "simulated") && (
+          <StatusBadge tone={resource.connector === "simulated" ? "" : "good"}>{CONNECTOR[resource.connector] ?? resource.connector}</StatusBadge>
+        )}
       </div>
       <dl className="mt-3 grid gap-1 text-xs">
-        {(["read", "write"] as Role[]).map((role) => (
+        {rolesFor(resource).map((role) => (
           <div key={role} className="flex gap-2">
             <dt className="text-faint w-10 shrink-0 capitalize">{role}</dt>
-            <dd className={cn("text-muted-foreground", resource.paths[role].includes("policy") && "text-signal")}>{resource.paths[role]}</dd>
+            <dd className={cn("text-muted-foreground", resource.paths[role] === AT_ONCE && "text-signal")}>{resource.paths[role]}</dd>
           </div>
         ))}
       </dl>
@@ -133,8 +154,16 @@ function ResourceCard({ resource, canRequest, onAsk }: { resource: CatalogResour
 }
 
 function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: () => void }) {
-  const [role, setRole] = useState<Role>("read");
+  const roles = rolesFor(resource);
+  const [role, setRole] = useState<Role>(roles[0]);
+  const choices = resource.durations?.[role] ?? [];
+  const [lease, setLease] = useState<number | null>(defaultLease(choices));
   const [reason, setReason] = useState("");
+  const pick = (next: Role) => {
+    setRole(next);
+    const options = resource.durations?.[next] ?? [];
+    setLease((current) => (options.some((choice) => choice.seconds === current) ? current : defaultLease(options)));
+  };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -143,7 +172,7 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
     setBusy(true);
     setProblem(null);
     try {
-      await postJson(`/catalog/resources/${resource.resource_id}/requests`, { role, reason: reason.trim() });
+      await postJson(`/catalog/resources/${resource.resource_id}/requests`, { role, reason: reason.trim(), ...(lease ? { lease_seconds: lease } : {}) });
       setSent(true);
     } catch (failure) {
       setProblem((failure as Error).message);
@@ -161,18 +190,18 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
         </DialogHeader>
         {sent ? (
           <p className="text-sm leading-relaxed">
-            {resource.paths[role]}. You will get a notification when it is decided, and you can follow it in <a className="underline" href="#requests" onClick={onClose}>My requests</a>.
+            {resource.paths[role]}{lease ? `, for ${leaseText(lease)}` : ""}. You will get a notification when it is decided, and you can follow it in <a className="underline" href="#requests" onClick={onClose}>My requests</a>.
           </p>
         ) : (
           <div className="grid gap-4">
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Access level">
-              {(["read", "write"] as Role[]).map((choice) => (
+            <div className={cn("grid gap-2", roles.length > 1 && "grid-cols-2")} role="radiogroup" aria-label="Access level">
+              {roles.map((choice) => (
                 <button
                   key={choice}
                   type="button"
                   role="radio"
                   aria-checked={role === choice}
-                  onClick={() => setRole(choice)}
+                  onClick={() => pick(choice)}
                   className={cn("rounded-xl border px-3 py-2.5 text-start transition-colors", role === choice ? "border-primary/50 bg-accent ring-primary/15 ring-2" : "hover:bg-accent/50")}
                 >
                   <div className="text-sm font-medium capitalize">{choice}</div>
@@ -180,6 +209,26 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
                 </button>
               ))}
             </div>
+            {choices.length > 0 && (
+              <div className="grid gap-1.5">
+                <span className="text-muted-foreground text-xs" id="lease-label">How long do you need it?</span>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="lease-label">
+                  {choices.map((choice) => (
+                    <button
+                      key={choice.seconds}
+                      type="button"
+                      role="radio"
+                      aria-checked={lease === choice.seconds}
+                      onClick={() => setLease(choice.seconds)}
+                      className={cn("h-8 rounded-full border px-3 text-xs transition-colors", lease === choice.seconds ? "border-primary/50 bg-accent text-primary ring-primary/15 font-medium ring-2" : "text-muted-foreground hover:bg-accent/50")}
+                    >
+                      {choice.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-faint text-xs">The approver may shorten it. It is removed automatically when it ends.</span>
+              </div>
+            )}
             <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder="Why do you need it? Your approver reads this." aria-label="Reason" />
             <ErrorText>{problem}</ErrorText>
           </div>

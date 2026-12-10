@@ -11,6 +11,7 @@ from api.catalog import services
 from api.catalog.ports import Grants, People, Resources
 from api.catalog.postgres import PostgresGrants
 from api.directory.postgres import PostgresDirectory
+from common.config import settings
 from common.db import pool
 from common.models import UserContext
 from common.names import Workflows
@@ -24,6 +25,7 @@ VERIFY_TIMEOUT = 25
 class AccessAsk(BaseModel):
     role: str = Field(max_length=20)
     reason: str = Field(max_length=1000)
+    lease_seconds: int | None = Field(default=None, ge=60, le=90 * 86400)
 
 
 async def resources() -> Resources:
@@ -51,7 +53,8 @@ async def catalog(
     directory: People = Depends(people),
     catalog: Resources = Depends(resources),
 ) -> dict[str, Any]:
-    return await services.catalog_view(user, directory, catalog)
+    caps = {"read": settings.access_read_seconds, "write": settings.access_write_seconds}
+    return await services.catalog_view(user, directory, catalog, caps)
 
 
 @router.post("/resources/{resource_id}/requests", status_code=202)
@@ -64,7 +67,9 @@ async def request_access(
     client: Client = Depends(temporal),
 ) -> dict[str, str]:
     try:
-        run = await services.access_request(user, directory, catalog, resource_id, body.role, body.reason)
+        run = await services.access_request(
+            user, directory, catalog, resource_id, body.role, body.reason, body.lease_seconds
+        )
     except services.CatalogForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
     except services.CatalogNotFoundError as error:

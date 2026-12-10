@@ -134,6 +134,7 @@ async def test_activating_the_first_step_notifies_the_approver_and_the_requester
             "#requests",
         ),
     ]
+    assert world.notifier.subjects == [approval_id, ""]
     assert world.events("routed") == [
         (approval_id, 1, "routed", "system", "carol", "Carol Smith is Alice Wong's manager.")
     ]
@@ -219,6 +220,7 @@ async def test_a_group_step_notifies_the_whole_group() -> None:
     approval_id = await world.open(_ask("payroll", user="maya"))
     await world.activate(approval_id)
     assert world.notifier.sent[0][0] == "group:security-leads"
+    assert world.notifier.subjects[-2:] == [approval_id, ""]
     assert world.notifier.sent[1][2] == (
         "Your request for read access to Payroll database is with the security leads (step 1 of 2)"
     )

@@ -5,9 +5,10 @@ from agent.summary import describe_duration
 from agent.tools import ACCESS_TARGET
 from common.models import ClarifyOption, DirectoryEntry, Resource
 
+HOUR = 3600
 DAY = 86400
 MAX_OPTIONS = 6
-DURATION_CHOICES = (DAY, 7 * DAY, 30 * DAY)
+DURATION_CHOICES = (HOUR, DAY, 7 * DAY, 30 * DAY)
 UNITS = {"hour": 3600, "day": DAY, "week": 7 * DAY, "month": 30 * DAY}
 COUNTS = {"a": 1, "an": 1, "one": 1}
 DURATION = re.compile(r"\b(a|an|one|\d{1,3})\s+(hour|day|week|month)s?\b", re.IGNORECASE)

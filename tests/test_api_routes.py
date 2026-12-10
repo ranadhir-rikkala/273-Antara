@@ -582,6 +582,14 @@ async def test_the_notification_bell_lists_and_clears_your_notifications(client:
     assert one.json() == {"marked": 0}
 
 
+async def test_every_screen_reads_the_approval_step_sla_the_workflow_uses(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_app.settings, "approval_step_sla_seconds", 14400)
+    answered = await client.get("/approvals/policy", headers=ALICE)
+    assert (answered.status_code, answered.json()) == (200, {"step_sla_seconds": 14400})
+
+
 @pytest.fixture
 def catalog(client: httpx.AsyncClient, temporal: Temporal) -> Temporal:
     api_app.app.dependency_overrides[catalog_router.resources] = lambda: FakeResources()
@@ -596,6 +604,8 @@ async def test_the_catalog_lists_resources_with_their_approval_paths(
     listed = await client.get("/catalog", headers=ALICE)
     assert listed.status_code == 200
     assert {item["resource_id"] for item in listed.json()["resources"]} == {"prod-db", "payroll-db", "jira"}
+    jira = next(item for item in listed.json()["resources"] if item["resource_id"] == "jira")
+    assert jira["durations"]["read"][0] == {"label": "1 hour", "seconds": 3600}
 
 
 async def test_requesting_access_from_the_catalog_starts_a_run(client: httpx.AsyncClient, catalog: Temporal) -> None:
@@ -605,6 +615,10 @@ async def test_requesting_access_from_the_catalog_starts_a_run(client: httpx.Asy
     assert catalog.started == [started.json()["run_id"]]
     assert (await client.post("/catalog/resources/jira/requests", json=body, headers=BOB)).status_code == 403
     assert (await client.post("/catalog/resources/nope/requests", json=body, headers=ALICE)).status_code == 404
+    week = {**body, "lease_seconds": 7 * 86400}
+    assert (await client.post("/catalog/resources/jira/requests", json=week, headers=ALICE)).status_code == 202
+    tiny = {**body, "lease_seconds": 5}
+    assert (await client.post("/catalog/resources/jira/requests", json=tiny, headers=ALICE)).status_code == 422
     short = {"role": "read", "reason": "x"}
     assert (await client.post("/catalog/resources/jira/requests", json=short, headers=ALICE)).status_code == 422
 

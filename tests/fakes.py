@@ -645,6 +645,17 @@ class FakeDirectory:
         return [copy.deepcopy(entry) for entry in self.entries.values()]
 
 
+class FakeHoldings:
+    def __init__(self, grants: Sequence[dict[str, Any]] = ()) -> None:
+        self.grants = list(grants)
+        self.asked: list[list[str]] = []
+
+    async def live_on(self, systems: Sequence[str]) -> list[dict[str, Any]]:
+        wanted = [system.lower() for system in systems]
+        self.asked.append(wanted)
+        return [grant for grant in self.grants if grant["system"].lower() in wanted]
+
+
 class FakeRoleChanges:
     def __init__(self, directory: FakeDirectory, lose_race: bool = False) -> None:
         self.directory = directory
@@ -703,12 +714,17 @@ class FakeBirthrights:
 class FakeNotifier:
     def __init__(self) -> None:
         self.sent: list[tuple[Any, str, str, str, str]] = []
+        self.subjects: list[str] = []
 
-    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None:
+    async def notify(
+        self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None:
         self.sent.append((tuple(user_ids), kind, title, body, link))
+        self.subjects.append(subject)
 
-    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None:
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str, subject: str = "") -> None:
         self.sent.append((f"group:{group}", kind, title, body, link))
+        self.subjects.append(subject)
 
 
 class FakeNotificationFeed:

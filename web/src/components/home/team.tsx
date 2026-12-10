@@ -4,7 +4,8 @@ import { Num, RiskMark, TimeLeft } from "@/components/num";
 import { api } from "@/lib/api";
 import { remaining, risk } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
-import { APPROVAL_SLA_SECONDS, useApprovals, Waited, waitedSeconds, type Approval } from "@/pages/approvals";
+import { slaHours } from "@/lib/approvals";
+import { APPROVAL_SLA_SECONDS, useApprovals, useApprovalSla, Waited, waitedSeconds, type Approval } from "@/pages/approvals";
 import { Band, busy, Clear, Kpi, listTone, Loading, Pane, Rows, secondsUntil, Strip, WEEK } from "./frame";
 
 type Person = { user_id: string; display_name: string; title: string; manager_id: string | null; active: boolean };
@@ -27,16 +28,16 @@ function useTeamAccess(reports: Person[]) {
   );
 }
 
-export function approvalItems(items: Approval[]) {
+export function approvalItems(items: Approval[], sla = APPROVAL_SLA_SECONDS) {
   return [...items]
     .sort((a, b) => (waitedSeconds(b.created_at) ?? 0) - (waitedSeconds(a.created_at) ?? 0))
     .map((item) => {
       const waited = waitedSeconds(item.created_at);
-      const deadline = remaining(waited == null ? null : APPROVAL_SLA_SECONDS - waited, APPROVAL_SLA_SECONDS / 4);
+      const deadline = remaining(waited == null ? null : sla - waited, sla / 4);
       return {
         key: item.approval_id,
         tone: listTone(item.escalated || risk(item.risk).rank === 3 ? (deadline.tone === "good" ? "warn" : deadline.tone) : deadline.tone),
-        title: `${item.requester_id} wants ${item.role} on ${item.target || item.system}`,
+        title: `${item.requester?.name || item.requester_id} wants ${item.role} on ${item.target || item.system}`,
         detail: [risk(item.risk).rank ? risk(item.risk).label : null, item.escalated ? "escalated" : null, item.reason || "no reason given"].filter(Boolean).join(" · "),
         when: <Waited created={item.created_at} />,
         href: "#approvals",
@@ -56,9 +57,10 @@ export function TeamHome() {
   const reports = (directory?.people || []).filter((person) => person.manager_id === identity?.user && person.active);
   const { data: team } = useTeamAccess(reports);
   const { data: company } = useInsight<Approvals>("approvals", "7d");
-  if (!approvals || !directory) return <Loading />;
+  const sla = useApprovalSla();
+  if (!approvals || !directory || !sla) return <Loading />;
   const oldest = oldestWait(approvals);
-  const late = approvals.filter((item) => (waitedSeconds(item.created_at) ?? 0) > APPROVAL_SLA_SECONDS).length;
+  const late = approvals.filter((item) => (waitedSeconds(item.created_at) ?? 0) > sla).length;
   const rows = (team || []).filter((row): row is PersonAccess => row !== null);
   const grants = rows.flatMap((row) => row.grants);
   const risky = grants.filter((grant) => risk(grant.risk).rank === 3).length;
@@ -67,21 +69,21 @@ export function TeamHome() {
   return (
     <div className="grid gap-7">
       <Strip>
-        <Kpi label="Waiting for you" value={<Num value={approvals.length} />} tone={approvals.length ? "warn" : "good"} foot={<><Num value={late} tone={late ? "bad" : undefined} plain={!late} /> past the {APPROVAL_SLA_SECONDS / 3600} h SLA</>} />
-        <Kpi label="Oldest wait" value={<Num value={oldest} kind="duration" />} tone={oldest == null ? "neutral" : remaining(APPROVAL_SLA_SECONDS - oldest, APPROVAL_SLA_SECONDS / 4).tone} foot={`decide within ${APPROVAL_SLA_SECONDS / 3600} h`} />
+        <Kpi label="Waiting for you" value={<Num value={approvals.length} />} tone={approvals.length ? "warn" : "good"} foot={<><Num value={late} tone={late ? "bad" : undefined} plain={!late} /> past the {slaHours(sla)} SLA</>} />
+        <Kpi label="Oldest wait" value={<Num value={oldest} kind="duration" />} tone={oldest == null ? "neutral" : remaining(sla - oldest, sla / 4).tone} foot={`decide within ${slaHours(sla)}`} />
         <Kpi label="Your team" value={<Num value={reports.length} />} foot="direct reports" />
         <Kpi label="Team access" value={<Num value={grants.length} />} foot={<><Num value={risky} tone={risky ? "bad" : undefined} plain={!risky} /> high risk</>} />
         <Kpi label="Team access ending" value={<Num value={ending} />} foot="within 7 days" />
       </Strip>
       <Band label="Needs your action" className="lg:grid-cols-12">
         <Pane className="lg:col-span-7" title="Approvals waiting for you" count={approvals.length} tone={late ? "bad" : approvals.length ? "warn" : "good"} link={{ label: "Decide", href: "#approvals" }} about="Oldest first. The clock turns amber in the last hour and orange once the SLA has passed.">
-          {approvals.length ? <ActionList items={approvalItems(approvals).slice(0, 6)} empty="" /> : <Clear>Nothing is waiting for you.</Clear>}
+          {approvals.length ? <ActionList items={approvalItems(approvals, sla).slice(0, 6)} empty="" /> : <Clear>Nothing is waiting for you.</Clear>}
         </Pane>
         {company && (
           <Pane className="lg:col-span-5" title="Decision speed" about="Every approver in the company, last 7 days." link={{ label: "Approvals insights", insights: ["approvals", "7d"] }}>
             <Rows
               rows={[
-                { key: "median", label: "Median time to decide", value: <Num value={company.decision_seconds.median} kind="duration" tone={remaining(company.decision_seconds.median == null ? null : APPROVAL_SLA_SECONDS - company.decision_seconds.median, APPROVAL_SLA_SECONDS / 4).tone} /> },
+                { key: "median", label: "Median time to decide", value: <Num value={company.decision_seconds.median} kind="duration" tone={remaining(company.decision_seconds.median == null ? null : sla - company.decision_seconds.median, sla / 4).tone} /> },
                 { key: "p90", label: "Slowest 10% take", value: <Num value={company.decision_seconds.p90} kind="duration" /> },
                 { key: "rate", label: "Approved", value: <Num value={company.tiles.approval_rate} kind="percent" />, hint: <><Num value={company.tiles.decided} plain /> decided</> },
                 { key: "expired", label: "Expired with no answer", value: <Num value={company.tiles.expired} tone={company.tiles.expired ? "warn" : undefined} /> },

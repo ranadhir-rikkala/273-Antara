@@ -238,3 +238,19 @@ async def test_role_change_steps_are_stored_viewed_and_decided(db) -> None:
     view = (await chains.views(["chg-int", "missing"]))["chg-int"]
     assert [(s["status"], s["decided_by"]) for s in view["steps"]] == [("APPROVED", "carol"), ("WAITING", None)]
     assert await chains.views([]) == {}
+
+
+async def test_the_requested_lease_travels_from_the_request_to_the_inbox_and_the_requester(db) -> None:
+    args = {"system": "vpn", "role": "read", "reason": "travel", "lease_seconds": 7 * 86400}
+    route = ApprovalRoute("carol", "managers", "low", "vpn", "Corporate VPN", False, "first")
+    approval_id, _ = await PostgresApprovalStore(db).open(
+        "run-lease:0", "run-lease", "alice", ToolCall("request_access", args, True), route
+    )
+    await _approval(db)
+    inbox = PostgresApprovalInbox(db)
+    leases = {item["approval_id"]: item["requested_seconds"] for item in await inbox.pending()}
+    assert leases[approval_id] == 7 * 86400 and sorted(leases.values(), key=bool)[0] is None
+    async with inbox.begin() as workspace:
+        assert (await workspace.lock(approval_id))["requested_seconds"] == 7 * 86400
+    mine = {row["approval_id"]: row for row in await PostgresRequestLog(db).access_of("alice", 5)}
+    assert mine[approval_id]["requested_seconds"] == 7 * 86400

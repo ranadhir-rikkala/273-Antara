@@ -28,6 +28,7 @@ from api.approvals.router import router as approvals_router
 from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
 from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
+from api.directory.postgres import PostgresDirectory
 from api.directory.router import router as directory_router
 from api.governance.router import router as governance_router
 from api.insights.router import router as insights_router
@@ -39,6 +40,7 @@ from api.ops import services as ops_services
 from api.ops.adapters import PostgresOpsStore
 from api.ops.router import router as ops_router
 from api.postgres import (
+    PostgresAccessHoldings,
     PostgresApprovalInbox,
     PostgresDocumentCatalog,
     PostgresIncidentDesk,
@@ -156,6 +158,7 @@ class ApprovalRequest(BaseModel):
     approved: bool
     comment: str = Field(default="", max_length=500)
     days: int | None = Field(default=None, ge=1, le=90)
+    hours: int | None = Field(default=None, ge=1, le=24 * 90)
 
 
 def temporal() -> Client:
@@ -721,7 +724,9 @@ async def list_approvals(
     try:
         leases = {"read": settings.access_read_seconds, "write": settings.access_write_seconds}
         acting_for = await approval_services.acting_for(user, PostgresDelegationBook(await pool()))
-        return await services.approvals_for(user, approvals, leases, acting_for)
+        db = await pool()
+        context = {"people": PostgresDirectory(db), "holdings": PostgresAccessHoldings(db)}
+        return await services.approvals_for(user, approvals, leases, acting_for, **context)
     except services.ForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
 
@@ -764,7 +769,8 @@ async def decide(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except services.ForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
-    lease = body.days * 86400 if body.approved and body.days else None
+    chosen = body.hours * 3600 if body.hours else body.days * 86400 if body.days else None
+    lease = services.approved_lease(outcome, chosen)
     decision = ApprovalDecision(
         approved=body.approved, approver_id=user.user_id, comment=body.comment, lease_seconds=lease
     )

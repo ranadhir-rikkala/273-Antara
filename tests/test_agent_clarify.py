@@ -122,7 +122,7 @@ async def test_an_approver_routed_request_asks_why_then_for_how_long() -> None:
     assert why.clarify.field == "reason" and why.clarify.options == []
     when = await settle("I need write access to the production database for the billing migration")
     assert when.answer == "How long do you need write access to Production database?"
-    assert values(when) == [str(DAY), str(7 * DAY)]
+    assert values(when) == ["3600", str(DAY), str(7 * DAY)]
 
 
 async def test_the_approver_reads_the_users_own_reason_not_the_models() -> None:
@@ -202,7 +202,7 @@ async def test_each_answer_fills_its_detail_until_the_request_goes_out() -> None
     role = await answer(pending("role", {"system": "Production database"}), "Write")
     assert role.clarify.field == "reason"
     reason = await answer(role.clarify, "the billing migration needs it")
-    assert reason.clarify.field == "lease_seconds" and values(reason) == [str(DAY), str(7 * DAY)]
+    assert reason.clarify.field == "lease_seconds" and values(reason) == ["3600", str(DAY), str(7 * DAY)]
     done = await answer(reason.clarify, "7 days")
     assert done.tool_call == ToolCall(
         "request_access",

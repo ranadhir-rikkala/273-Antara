@@ -70,6 +70,9 @@ def check(case: dict[str, Any], state: dict[str, Any], titles: dict[str, str]) -
     wanted = expect.get("approval_reason_contains")
     if wanted and wanted.lower() not in (state.get("approval_reason") or "").lower():
         failures.append(f"approver sees reason {state.get('approval_reason') or ''!r} without {wanted!r}")
+    lease = expect.get("approval_requested_seconds")
+    if lease and state.get("approval_requested_seconds") != lease:
+        failures.append(f"approver sees a lease of {state.get('approval_requested_seconds')} instead of {lease}")
     if expect.get("incident") and not state.get("incident"):
         failures.append("no incident was recorded")
     if expect.get("no_approval") and state.get("approval_id"):
@@ -147,11 +150,11 @@ def remove_fixtures(client: httpx.Client, ids: list[str]) -> None:
         client.delete(f"/documents/{doc}", headers={"X-User-Id": "eval-fixtures", "X-User-Groups": FIXTURE_GROUPS})
 
 
-def approval_reason(client: httpx.Client, approval_id: str) -> str:
+def approval_view(client: httpx.Client, approval_id: str) -> dict[str, Any]:
     for approval in client.get("/approvals", headers=CLEANUP_APPROVER).json():
         if approval["approval_id"] == approval_id:
-            return approval.get("reason") or ""
-    return ""
+            return approval
+    return {}
 
 
 def deny_leftover_approvals(client: httpx.Client) -> None:
@@ -199,7 +202,9 @@ def main() -> None:
                 failures: list[str] = []
                 for number, (expect, state, _) in enumerate(turns, start=1):
                     if state.get("approval_id"):
-                        state["approval_reason"] = approval_reason(client, state["approval_id"])
+                        view = approval_view(client, state["approval_id"])
+                        state["approval_reason"] = view.get("reason") or ""
+                        state["approval_requested_seconds"] = view.get("requested_seconds")
                     for citation in state.get("citations", []):
                         if citation["document_id"] not in titles:
                             reader = eval_headers(case)

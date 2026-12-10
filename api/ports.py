@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
-from common.models import ApprovalStep
+from common.models import ApprovalStep, DirectoryEntry
 
 
 class DocumentCatalog(Protocol):
@@ -55,6 +55,14 @@ class ApprovalInbox(Protocol):
     def begin(self) -> AbstractAsyncContextManager[ApprovalDecisionWorkspace]: ...
 
 
+class Roster(Protocol):
+    async def all(self) -> list[DirectoryEntry]: ...
+
+
+class AccessHoldings(Protocol):
+    async def live_on(self, systems: Sequence[str]) -> list[dict[str, Any]]: ...
+
+
 class NotificationFeed(Protocol):
     async def recent(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]: ...
 
@@ -62,9 +70,13 @@ class NotificationFeed(Protocol):
 
 
 class Notifier(Protocol):
-    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None: ...
+    async def notify(
+        self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None: ...
 
-    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None: ...
+    async def notify_group(
+        self, group: str, kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None: ...
 
     def begin(self) -> AbstractAsyncContextManager[ApprovalDecisionWorkspace]: ...
 

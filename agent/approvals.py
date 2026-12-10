@@ -95,11 +95,13 @@ async def _names(people: People, step: ApprovalStep) -> dict[str, str]:
     return {user_id: await _name(people, user_id) for user_id in ids}
 
 
-async def _tell(notifier: Notifier, user_id: str | None, group: str, title: str, body: str, link: str) -> None:
+async def _tell(
+    notifier: Notifier, user_id: str | None, group: str, title: str, body: str, link: str, subject: str
+) -> None:
     if user_id:
-        await notifier.notify((user_id,), APPROVAL_NOTICE, title, body, link)
+        await notifier.notify((user_id,), APPROVAL_NOTICE, title, body, link, subject=subject)
     else:
-        await notifier.notify_group(group, APPROVAL_NOTICE, title, body, link)
+        await notifier.notify_group(group, APPROVAL_NOTICE, title, body, link, subject=subject)
 
 
 def _numbered(step: ApprovalStep) -> str:
@@ -159,6 +161,7 @@ async def activate_next_step(
         f"{requester} asks {header.summary}{numbered}",
         assigned.reason,
         APPROVALS_LINK,
+        request_id,
     )
     body = assigned.reason
     if step.position > 1:
@@ -211,6 +214,7 @@ async def escalate_step(
         f"Escalated: {requester} asks {header.summary}",
         f"{late}, so you may decide it now.",
         APPROVALS_LINK,
+        ref.request_id,
     )
     now_with = await _name(people, person) if person else "the security leads"
     await notifier.notify(

@@ -125,7 +125,8 @@
       "status": "WAITING_APPROVAL",
       "intent": "action",
       "approval": true,
-      "approval_reason_contains": "Q4 revenue reconciliation"
+      "approval_reason_contains": "Q4 revenue reconciliation",
+      "approval_requested_seconds": 604800
     }
   },
   {
@@ -515,6 +516,23 @@
       "clarify_options_include": [
         "read",
         "write"
+      ]
+    }
+  },
+  {
+    "id": "access-without-duration-offers-an-hour",
+    "question": "I need write access to the production database for the billing migration",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "clarify_field": "lease_seconds",
+      "clarify_options_include": [
+        "3600",
+        "86400"
       ]
     }
   },

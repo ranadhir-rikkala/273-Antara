@@ -1,3 +1,4 @@
+import { CircleSlashIcon, TimerOffIcon } from "lucide-react";
 import { ActionList } from "@/components/insights/charts";
 import { ago } from "@/components/insights/format";
 import { Num, TimeLeft } from "@/components/num";
@@ -38,7 +39,8 @@ export function MyHome() {
     })),
     ...denied.map((item) => ({
       key: `${item.kind}-${item.id}`,
-      tone: "warn" as const,
+      tone: "" as const,
+      icon: item.status.startsWith("Denied") ? { icon: CircleSlashIcon, label: "Turned down" } : { icon: TimerOffIcon, label: "Expired" },
       title: item.title,
       detail: item.note ? `Approver's note: ${item.note}` : `${item.status}. Open it to see why.`,
       when: item.updated_at ? ago(item.updated_at) : undefined,

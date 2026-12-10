@@ -86,6 +86,24 @@ async def test_people_only_see_and_ask_for_what_their_department_or_role_may_req
         await services.access_request(ALICE, FakeDirectory(), resources, "gke-antara", "write", REASON)
 
 
+async def test_each_role_offers_the_lease_lengths_its_cap_allows() -> None:
+    caps = {"read": 30 * 86400, "write": 7 * 86400}
+    view = await services.catalog_view(ALICE, FakeDirectory(), FakeResources(), caps)
+    durations = by_id(view)["jira"]["durations"]
+    assert [choice["seconds"] for choice in durations["read"]] == [3600, 86400, 7 * 86400, 30 * 86400]
+    assert durations["write"][-1] == {"label": "7 days", "seconds": 7 * 86400}
+    assert "durations" not in by_id(await services.catalog_view(ALICE, FakeDirectory(), FakeResources()))["jira"]
+
+
+async def test_a_catalog_request_carries_the_lease_the_requester_picked() -> None:
+    run = await services.access_request(
+        ALICE, FakeDirectory(), FakeResources(), "payroll-db", "read", REASON, lease_seconds=7 * 86400
+    )
+    assert run.preset.arguments["lease_seconds"] == 7 * 86400
+    with pytest.raises(services.CatalogError, match="lease"):
+        await services.access_request(ALICE, FakeDirectory(), FakeResources(), "payroll-db", "read", REASON, 0)
+
+
 @pytest.mark.parametrize(
     ("user", "resource_id", "role", "reason", "error"),
     [

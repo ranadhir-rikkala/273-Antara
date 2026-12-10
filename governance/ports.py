@@ -20,9 +20,13 @@ class AuditLog(Protocol):
 
 
 class Notifier(Protocol):
-    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None: ...
+    async def notify(
+        self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None: ...
 
-    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None: ...
+    async def notify_group(
+        self, group: str, kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None: ...
 
 
 class ChatModel(Protocol):

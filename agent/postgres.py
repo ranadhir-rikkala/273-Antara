@@ -206,6 +206,10 @@ class PostgresToolUnitOfWork:
             yield _ToolWorkspace(conn, self._lease_seconds)
 
 
+def _seconds(value: Any) -> int | None:
+    return int(value) if isinstance(value, int | float) and value > 0 else None
+
+
 class PostgresApprovalStore:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
@@ -218,8 +222,9 @@ class PostgresApprovalStore:
             row = await (
                 await conn.execute(
                     "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status, "
-                    "approver_id, approver_group, risk, resource_id, target, route_note, auto_approve) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, 'PENDING', %s, %s, %s, %s, %s, %s, %s) "
+                    "approver_id, approver_group, risk, resource_id, target, route_note, auto_approve, "
+                    "requested_seconds) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 'PENDING', %s, %s, %s, %s, %s, %s, %s, %s) "
                     "ON CONFLICT (approval_key) DO UPDATE SET approval_key = EXCLUDED.approval_key "
                     "RETURNING approval_id::text, (xmax = 0)",
                     (
@@ -236,6 +241,7 @@ class PostgresApprovalStore:
                         route.target,
                         route.note,
                         route.auto_approve,
+                        _seconds(args.get("lease_seconds")),
                     ),
                 )
             ).fetchone()

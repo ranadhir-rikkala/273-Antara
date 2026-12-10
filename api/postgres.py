@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -159,7 +159,7 @@ class PostgresDocumentCatalog:
 
 APPROVAL_COLUMNS = (
     "approval_id::text, run_id, status, escalated, requester_id, system, role, reason, approver_id, approver_group, "
-    "risk, resource_id, COALESCE(NULLIF(target, ''), system), route_note, created_at"
+    "risk, resource_id, COALESCE(NULLIF(target, ''), system), route_note, requested_seconds, created_at"
 )
 APPROVAL_KEYS = (
     "approval_id",
@@ -176,6 +176,7 @@ APPROVAL_KEYS = (
     "resource_id",
     "target",
     "route_note",
+    "requested_seconds",
 )
 
 
@@ -332,6 +333,26 @@ class PostgresIncidentDesk:
         ]
 
 
+class PostgresAccessHoldings:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def live_on(self, systems: Sequence[str]) -> list[dict[str, Any]]:
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT requester_id, system, role, expires_at FROM access_grants WHERE revoked_at IS NULL "
+                    "AND (expires_at IS NULL OR expires_at > now()) AND lower(system) = ANY(%s)",
+                    ([system.lower() for system in systems],),
+                )
+            ).fetchall()
+        keys = ("user_id", "system", "role")
+        return [
+            {**dict(zip(keys, row[:3], strict=True)), "expires_at": row[3].isoformat() if row[3] else None}
+            for row in rows
+        ]
+
+
 class PostgresRequestLog:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
@@ -355,7 +376,8 @@ class PostgresRequestLog:
             rows = await (
                 await conn.execute(
                     "SELECT a.approval_id::text, a.system, a.role, a.reason, a.status, a.escalated, a.decided_by, "
-                    "a.created_at, a.decided_at, g.expires_at, g.revoked_at, a.decision_note FROM approvals a "
+                    "a.created_at, a.decided_at, g.expires_at, g.revoked_at, a.decision_note, a.requested_seconds "
+                    "FROM approvals a "
                     "LEFT JOIN access_grants g ON g.run_id = a.run_id AND g.requester_id = a.requester_id "
                     "WHERE a.requester_id = %s ORDER BY a.created_at DESC LIMIT %s",
                     (requester_id, limit),
@@ -374,6 +396,7 @@ class PostgresRequestLog:
             "expires_at",
             "revoked_at",
             "decision_note",
+            "requested_seconds",
         )
         items = [dict(zip(keys, row, strict=True)) for row in rows]
         async with self._pool.connection() as conn:
