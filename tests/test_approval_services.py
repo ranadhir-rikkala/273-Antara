@@ -43,14 +43,14 @@ async def test_a_pending_request_for_the_same_access_is_named_with_who_holds_it(
     pending = FakePendingRequests({("alice", "prod-db", "read"): waiting})
     notice = await approvals.already_asked("alice", PROD_DB, "read", pending, people)
     assert notice == (
-        "You already asked for read access to Production database; it's waiting on Carol Smith. "
-        "See request [1a2b3c4d](#requests)."
+        "You already asked for read access to Production database; it's waiting on Carol Smith "
+        "(request 1a2b3c4d). [Open My requests](#requests)"
     )
     assert await approvals.already_asked("alice", PROD_DB, "write", pending, people) is None
     escalated = PendingAccess("9f9f9f9f-0000", "carol", "managers", 2)
     pending = FakePendingRequests({("alice", "prod-db", "read"): escalated})
     notice = await approvals.already_asked("alice", PROD_DB, "read", pending, people)
-    assert "it's waiting on Carol Smith or the security leads." in notice
+    assert "it's waiting on Carol Smith or the security leads (request 9f9f9f9f)." in notice
 
 
 class World:

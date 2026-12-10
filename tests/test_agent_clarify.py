@@ -156,7 +156,7 @@ async def test_a_request_that_says_everything_goes_ahead_with_its_duration() -> 
 
 
 WAITING = FakePendingRequests({("alice", "prod-db", "write"): PendingAccess("1a2b3c4d-ffff", "carol", "managers")})
-ALREADY = "You already asked for write access to Production database; it's waiting on Carol. See request [1a2b3c4d]"
+ALREADY = "You already asked for write access to Production database; it's waiting on Carol (request 1a2b3c4d)."
 
 
 async def test_asking_again_for_access_already_waiting_points_to_the_open_request() -> None:

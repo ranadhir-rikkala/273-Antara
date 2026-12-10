@@ -63,8 +63,7 @@ async def test_a_catalog_request_already_waiting_is_not_opened_twice() -> None:
             ALICE, FakeDirectory(), FakeResources(), "payroll-db", "read", REASON, None, pending
         )
     assert str(raised.value) == (
-        "You already asked for read access to Payroll database; it's waiting on the security leads. "
-        "See request [abcdef12](#requests)."
+        "You already asked for read access to Payroll database; it's waiting on the security leads (request abcdef12)."
     )
     assert raised.value.approval_id == "abcdef12-0000"
     run = await services.access_request(

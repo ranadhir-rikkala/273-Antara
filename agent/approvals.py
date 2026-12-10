@@ -120,7 +120,10 @@ async def already_asked(
     requester_id: str, resource: Resource, role: str, pending: PendingRequests, people: People
 ) -> str | None:
     found = await pending.pending_access(requester_id, resource, role)
-    return None if found is None else await waiting_notice(found, resource, role, people)
+    if found is None:
+        return None
+    notice = await waiting_notice(found, resource, role, people)
+    return f"{notice} [Open My requests]({REQUESTER_LINKS['access']})"
 
 
 async def waiting_notice(found: PendingAccess, resource: Resource, role: str, people: People) -> str:
@@ -138,10 +141,7 @@ async def waiting_notice(found: PendingAccess, resource: Resource, role: str, pe
     )
     holder = chain.holder(step, await _names(people, step))
     reference = found.approval_id[:REFERENCE_LENGTH]
-    return (
-        f"You already asked for {role} access to {resource.name}; it's waiting on {holder}. "
-        f"See request [{reference}]({REQUESTER_LINKS['access']})."
-    )
+    return f"You already asked for {role} access to {resource.name}; it's waiting on {holder} (request {reference})."
 
 
 def _numbered(step: ApprovalStep) -> str:
