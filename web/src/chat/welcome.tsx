@@ -1,5 +1,6 @@
 import { BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LockIcon, SearchIcon, ShieldCheckIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FC } from "react";
+import { McpConnect } from "@/components/mcp-connect";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { roleOf } from "@/lib/antara";
 import { useSession } from "@/lib/session";
@@ -53,8 +54,12 @@ export const ComposerScope: FC = () => {
 /** Right of the composer's toolbar: the private model answering. */
 export const ComposerModel: FC = () => {
   const { config, has } = useSession();
-  if (!config?.model || !has("operators")) return null;
-  return <span className="text-faint me-1 hidden text-xs sm:inline" title="Runs inside the company network">{config.model}</span>;
+  return (
+    <>
+      <McpConnect label="Connect via MCP" compact />
+      {config?.model && has("operators") && <span className="text-faint me-1 hidden text-xs sm:inline" title="Runs inside the company network">{config.model}</span>}
+    </>
+  );
 };
 
 /** Under the composer in an empty chat: the tray, the suggestion pills and the promise. */
