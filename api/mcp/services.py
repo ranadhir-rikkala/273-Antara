@@ -38,6 +38,7 @@ INSTRUCTIONS = (
     "and notification channels. Every action is audited. Ask the user for any missing detail."
 )
 ROLES = ("read", "write")
+RESOURCE_KINDS = ("cloud", "database", "file-share", "kubernetes", "messaging", "network", "saas", "vm")
 APPROVE = frozenset({"approve", "approved", "yes"})
 DENY = frozenset({"deny", "denied", "no", "reject"})
 NEEDS = {
@@ -99,7 +100,7 @@ TOOLS = (
         "list_resources",
         "List resources",
         "Systems you can ask for, their risk, and whether access is real (on Google Cloud or Kubernetes).",
-        {"kind": _text("Optional kind filter, for example storage or data")},
+        {"kind": _text(f"Optional kind filter: {', '.join(RESOURCE_KINDS)}")},
     ),
     McpTool(
         "get_access", "Show access", "A person's live access grants; yours if no person is given.", {"person": PERSON}
@@ -305,7 +306,11 @@ async def find_people(arguments: Mapping[str, Any], actor: UserContext, ops: Ope
 
 async def list_resources(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
     kind = str(arguments.get("kind") or "").strip().lower()
-    chosen = [item for item in await ops.resources() if not kind or item.kind == kind]
+    catalog = await ops.resources()
+    chosen = [item for item in catalog if not kind or item.kind == kind]
+    if kind and not chosen:
+        kinds = ", ".join(sorted({item.kind for item in catalog}))
+        return f"No resources are of kind {kind}. Kinds: {kinds}.", {"items": []}
     lines = [
         f"- {item.resource_id}: {item.name}, {item.risk} risk, "
         + (f"live on {item.connector}" if item.connector != "simulated" else "simulated")

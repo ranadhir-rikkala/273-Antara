@@ -236,6 +236,17 @@ async def test_list_resources_says_which_are_real_cloud_systems() -> None:
     assert "jira: Jira, low risk, simulated" in text
     only = await call("list_resources", {"kind": "storage"})
     assert [item["resource_id"] for item in only["structuredContent"]["items"]] == ["finance-reports"]
+    unknown = await call("list_resources", {"kind": "Pager"})
+    assert unknown["content"][0]["text"] == "No resources are of kind pager. Kinds: data, saas, storage."
+    assert unknown["structuredContent"] == {"items": []}
+
+
+async def test_list_resources_names_the_real_kinds_in_its_description() -> None:
+    tools = {tool["name"]: tool for tool in (await rpc("tools/list"))["result"]["tools"]}
+    described = tools["list_resources"]["inputSchema"]["properties"]["kind"]["description"]
+    for kind in ("cloud", "database", "file-share", "kubernetes", "messaging", "network", "saas", "vm"):
+        assert kind in described
+    assert "storage" not in described
 
 
 async def test_access_is_shown_for_me_by_default_or_for_a_person_by_name() -> None:
