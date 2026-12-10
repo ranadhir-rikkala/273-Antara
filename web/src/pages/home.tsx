@@ -7,7 +7,6 @@ import { MyHome } from "@/components/home/me";
 import { OperatorHome } from "@/components/home/operator";
 import { SecurityHome } from "@/components/home/security";
 import { TeamHome } from "@/components/home/team";
-import { Delta, Num, StatusIcon } from "@/components/num";
 import { Filter, Page } from "@/components/page";
 import { chosen, PERSONAS, personasFor, type Persona } from "@/lib/personas";
 import { useSession } from "@/lib/session";
@@ -58,23 +57,6 @@ function named(user: string): string {
   return user.charAt(0).toUpperCase() + user.slice(1);
 }
 
-function NumeralKey() {
-  return (
-    <footer className="text-faint mt-10 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t pt-4 text-[11px]" aria-label="How to read the numbers">
-      <span>Reading the numbers:</span>
-      <span><Num value={1240} kind="money" /> money</span>
-      <span><Num value={600} kind="duration" /> time</span>
-      <span><Num value={0.84} kind="percent" /> share</span>
-      <span><Num value={12} /> count</span>
-      <Delta change={{ trend: "up", tone: "good", text: "better", verdict: "better" }} className="text-[11px]" />
-      <Delta change={{ trend: "down", tone: "bad", text: "worse", verdict: "worse" }} className="text-[11px]" />
-      <span className="inline-flex items-center gap-1"><StatusIcon tone="warn" /> needs a look</span>
-      <span className="inline-flex items-center gap-1"><StatusIcon tone="bad" /> urgent</span>
-      <span>Arrows show direction; colour shows whether that is good for the measure.</span>
-    </footer>
-  );
-}
-
 export function HomePage() {
   const { identity } = useSession();
   const user = identity?.user || "";
@@ -113,7 +95,6 @@ export function HomePage() {
         )}
       </header>
       <Home key={persona} />
-      <NumeralKey />
     </Page>
   );
 }
