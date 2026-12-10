@@ -61,6 +61,15 @@ export function Filter<T extends string>({ value, onChange, options }: { value: 
   );
 }
 
+export function Hint({ id, children, className }: { id?: string; children: ReactNode; className?: string }) {
+  if (!children) return null;
+  return (
+    <p id={id} className={cn("text-muted-foreground text-xs", className)}>
+      {children}
+    </p>
+  );
+}
+
 export function ErrorText({ children }: { children: ReactNode }) {
   if (!children) return null;
   return (
