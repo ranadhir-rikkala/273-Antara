@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { audience, audienceKind, authorOf, canUpload, pickPerson, roleOf } from "./roles.ts";
+import { audience, audienceFilters, audienceKind, authorOf, canUpload, pickPerson, roleOf } from "./roles.ts";
 
 const PEOPLE = [
   { user: "alice", groups: ["employees"], role: "Employee", can: "" },
@@ -82,5 +82,17 @@ describe("only curating groups may upload", () => {
     assert.equal(canUpload(["contractors"]), false);
     assert.equal(canUpload(["employees", "auditors"]), false);
     for (const group of ["service-desk", "managers", "operators", "security-leads", "people-ops"]) assert.equal(canUpload([group]), true);
+  });
+});
+
+describe("document audience filters match the rows and only offer what the viewer can see", () => {
+  test("a filter appears only when a visible document has that audience, worded like the rows", () => {
+    const docs = [{ groups: ["employees", "contractors"] }, { groups: ["employees"] }];
+    assert.deepEqual(audienceFilters(docs), [
+      ["everyone", "Everyone"],
+      ["employees", "All employees"],
+    ]);
+    assert.deepEqual(audienceFilters([...docs, { groups: ["security-leads"] }]).map(([kind]) => kind), ["everyone", "employees", "restricted"]);
+    assert.deepEqual(audienceFilters([]), []);
   });
 });

@@ -53,6 +53,17 @@ export function audience(groups: string[]): string {
   return AUDIENCE_ORDER.filter((group) => groups.includes(group)).map((group) => PLURAL[group]).join(", ") || groups.join(", ");
 }
 
+const AUDIENCE_FILTERS: [AudienceKind, string][] = [
+  ["everyone", "Everyone"],
+  ["employees", "All employees"],
+  ["restricted", "Restricted"],
+];
+
+export function audienceFilters(docs: { groups?: string[] | null }[]): [AudienceKind, string][] {
+  const kinds = new Set(docs.map((doc) => audienceKind(doc.groups || [])));
+  return AUDIENCE_FILTERS.filter(([kind]) => kinds.has(kind));
+}
+
 export function authorOf(owner: string | null | undefined): string {
   if (!owner) return "";
   return owner === "seed" ? "IT library" : owner;

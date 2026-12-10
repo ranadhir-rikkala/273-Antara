@@ -8,7 +8,7 @@ import { ago, elapsed } from "./numerals";
 export const GROUPS = ["employees", "executives", "security-leads", "people-ops", "managers", "operators", "service-desk", "auditors", "contractors"];
 export const UPLOAD_GROUPS = ["employees", "contractors", "managers", "executives", "people-ops", "service-desk", "security-leads", "operators", "auditors"];
 export const PUBLISHERS = ["security-leads", "operators"];
-export { ROLE_NAMES, audience, audienceKind, authorOf, canUpload, roleOf, type AudienceKind } from "./roles";
+export { ROLE_NAMES, audience, audienceFilters, audienceKind, authorOf, canUpload, roleOf, type AudienceKind } from "./roles";
 
 export const DEMO_PEOPLE: DemoPerson[] = catalog.people;
 
