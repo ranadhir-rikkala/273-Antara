@@ -311,7 +311,7 @@ def switch_clears(journey: Journey) -> None:
     page = journey.open("alice")
     ask_sample(page, "Year-end code freeze")
     page.locator("#who").click()
-    page.get_by_role("option", name="carol · Manager").click()
+    page.get_by_role("menuitemradio", name="carol · Manager").click()
     expect(page.locator(".msg")).to_have_count(0, timeout=5000)
 
 

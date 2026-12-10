@@ -10,7 +10,7 @@ import { PersonInitial } from "@/components/person";
 import { PreviewProvider } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -440,15 +440,20 @@ function Identity() {
         {config.mode === "headers" ? (
           <>
             <DropdownMenuLabel className="text-faint text-xs font-normal">Switch person</DropdownMenuLabel>
-            {DEMO_PEOPLE.map((item) => (
-              <DropdownMenuItem key={item.user} role="option" onSelect={() => setIdentity({ user: item.user, groups: item.groups })} className="gap-2.5">
-                <Avatar name={item.user} />
-                <span className="grid">
-                  <span>{item.user} · {liveRoles.get(item.user) ?? item.role}</span>
-                  <span className="text-faint text-xs">{item.can}</span>
-                </span>
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuRadioGroup value={identity.user} onValueChange={(user) => {
+              const item = DEMO_PEOPLE.find((person) => person.user === user);
+              if (item) setIdentity({ user: item.user, groups: item.groups });
+            }}>
+              {DEMO_PEOPLE.map((item) => (
+                <DropdownMenuRadioItem key={item.user} value={item.user} className="gap-2.5">
+                  <Avatar name={item.user} />
+                  <span className="grid">
+                    <span>{item.user} · {liveRoles.get(item.user) ?? item.role}</span>
+                    <span className="text-faint text-xs">{item.can}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
           </>
         ) : (
           <>
