@@ -3,16 +3,20 @@ from typing import Any
 import pytest
 
 from api import services as desk
-from api.mcp import services
+from api.admission import BacklogGate, Overloaded
+from api.mcp import operations, services
 from api.mcp.operations import McpOperations
-from common.models import AgentRunRequest, AgentRunState, RunStatus, ToolResult, UserContext
-from common.names import Workflows
-from common.queues import AGENT
+from api.ops.services import IncidentNotFoundError
+from common.models import AgentRunRequest, AgentRunState, IncidentResult, RunStatus, ToolResult, UserContext
+from common.names import Queries, Workflows
+from common.queues import AGENT, TOOLS
+from tests.integration.conftest import vector
 
 pytestmark = pytest.mark.integration
 
 ALICE = UserContext("alice", ["employees"])
 SAM = UserContext("sam", ["employees", "service-desk"])
+ERIN = UserContext("erin", ["employees", "operators"])
 
 
 class Handle:
@@ -24,6 +28,10 @@ class Handle:
             raise self.state
         return self.state
 
+    async def query(self, name: str, result_type: Any = None, rpc_timeout: Any = None) -> AgentRunState:
+        assert name == Queries.STATE
+        return await self.result()
+
 
 class RecordingClient:
     def __init__(self) -> None:
@@ -33,6 +41,21 @@ class RecordingClient:
     async def start_workflow(self, name: str, request: Any, id: str, task_queue: str, **_: Any) -> Handle:
         self.started.append((name, request, id, task_queue))
         return Handle(self.state)
+
+    async def execute_workflow(self, name: str, request: Any, id: str, task_queue: str, **_: Any) -> Any:
+        self.started.append((name, request, id, task_queue))
+        return IncidentResult("i-1", request.text, True, 1, "vpn")
+
+    def get_workflow_handle(self, run_id: str, **_: Any) -> Handle:
+        return Handle(self.state)
+
+
+class Backlog:
+    def __init__(self, client: Any) -> None:
+        pass
+
+    async def backlog(self, queue: str) -> int:
+        return 7
 
 
 async def ticket(db, title: str, requester: str = "alice") -> str:
@@ -99,3 +122,59 @@ async def test_a_new_ticket_is_made_by_the_assistants_ticket_tool_on_the_agent_q
     assert (await ops.create_ticket(ALICE, "VPN", "It drops", "high"))["ticket_id"] is None
     client.state = TimeoutError()
     assert (await ops.create_ticket(ALICE, "VPN", "It drops", "high"))["status"] == RunStatus.RUNNING
+
+
+async def test_incidents_are_listed_read_and_updated_like_the_ops_console(db) -> None:
+    ops = McpOperations(db, RecordingClient())
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                "INSERT INTO incidents (title, embedding, system, reporter_count) VALUES ('VPN is down', %s::vector, "
+                "'vpn', 1) RETURNING incident_id::text",
+                (str(vector(1)),),
+            )
+        ).fetchone()
+        await conn.execute(
+            "INSERT INTO incident_reports (report_id, incident_id, reporter_id, text) "
+            "VALUES ('r1', %s, 'alice', 'Down')",
+            (row[0],),
+        )
+    incident_id = row[0]
+    assert [item["incident_id"] for item in await ops.my_incidents(ALICE)] == [incident_id]
+    assert [(item["title"], item["system"]) for item in await ops.open_incidents()] == [("VPN is down", "vpn")]
+    assert (await ops.incident(incident_id))["reports"][0]["reporter_id"] == "alice"
+    with pytest.raises(IncidentNotFoundError):
+        await ops.incident("not-an-id")
+    updated = await ops.update_incident(ERIN, incident_id, "Failover started", True)
+    assert (updated["status"], updated["updates"][0]["author_id"]) == ("RESOLVED", "erin")
+    assert await ops.open_incidents() == []
+    assert (await ops.my_incidents(ALICE))[0]["latest"]["text"] == "Failover started"
+
+
+async def test_reports_run_the_incident_workflow_on_the_tools_queue(db) -> None:
+    client = RecordingClient()
+    result = await McpOperations(db, client).report_incident(ALICE, "VPN is down")
+    name, report, workflow_id, queue = client.started[0]
+    assert (name, queue, result.title) == (Workflows.INCIDENT_REPORT, TOOLS, "VPN is down")
+    assert (report.reporter, workflow_id) == (ALICE, f"{report.report_id}-incident")
+
+
+async def test_questions_pass_the_agent_backlog_gate_then_start_a_run(db, monkeypatch) -> None:
+    client = RecordingClient()
+    ops = McpOperations(db, client)
+    monkeypatch.setattr(operations, "TemporalBacklogReader", Backlog)
+    monkeypatch.setattr(operations, "agent_gate", BacklogGate(AGENT, 10, operations.PrometheusAdmissionMetrics()))
+    run_id = await ops.ask(ALICE, "How do I reset my VPN token?")
+    name, request, started_id, queue = client.started[0]
+    assert (name, queue, started_id, request.question, request.preset) == (
+        Workflows.AGENT_RUN,
+        AGENT,
+        run_id,
+        "How do I reset my VPN token?",
+        None,
+    )
+    monkeypatch.setattr(operations, "agent_gate", BacklogGate(AGENT, 5, operations.PrometheusAdmissionMetrics()))
+    with pytest.raises(Overloaded):
+        await ops.ask(ALICE, "Again?")
+    client.state = AgentRunState(status=RunStatus.COMPLETED, answer="Use the portal.", requester_id="alice")
+    assert (await ops.run_state(run_id)).answer == "Use the portal."

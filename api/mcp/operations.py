@@ -8,15 +8,34 @@ from temporalio.client import Client, WorkflowFailureError
 
 from api import services as desk
 from api.access.operations import AccessOperations
+from api.admission import BacklogGate
 from api.lifecycle.operations import LifecycleOperations
-from api.postgres import PostgresIncidentDesk, PostgresRequestLog, PostgresTicketDesk
+from api.metrics import PrometheusAdmissionMetrics
+from api.ops import services as ops_services
+from api.ops.adapters import PostgresOpsStore
+from api.postgres import PostgresDocumentCatalog, PostgresIncidentDesk, PostgresRequestLog, PostgresTicketDesk
+from api.runs import RunNotFoundError, RunUnavailableError, read_run_state
 from common.config import settings
-from common.models import AgentRunRequest, AgentRunState, LifecycleAsk, RunStatus, ToolCall, UserContext
+from common.models import (
+    AgentRunRequest,
+    AgentRunState,
+    IncidentReport,
+    IncidentResult,
+    LifecycleAsk,
+    RunStatus,
+    ToolCall,
+    UserContext,
+)
 from common.names import Workflows
-from common.queues import AGENT
+from common.queue_stats import TemporalBacklogReader
+from common.queues import AGENT, TOOLS
 
 WAIT_SECONDS = 25
+ANSWER_SECONDS = 20
+POLL_PAUSE = 1.0
+OPEN_INCIDENTS = 50
 Row = dict[str, Any]
+agent_gate = BacklogGate(AGENT, settings.max_agent_backlog, PrometheusAdmissionMetrics())
 
 
 def _now() -> datetime:
@@ -31,6 +50,8 @@ class McpOperations:
         self._desk = PostgresTicketDesk(db)
         self._requests = PostgresRequestLog(db)
         self._incidents = PostgresIncidentDesk(db)
+        self._ops = PostgresOpsStore(db)
+        self._catalog = PostgresDocumentCatalog(db)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._access, name)
@@ -81,3 +102,58 @@ class McpOperations:
         agents = desk.desk_agents(actor, settings.desk_agents, settings.login_users)
         await desk.assign_ticket(actor, self._desk, ticket_id, assignee_id, agents)
         return await desk.desk_ticket(actor, self._desk, ticket_id, _now())
+
+    async def my_incidents(self, actor: UserContext) -> list[Row]:
+        return await desk.incidents_for(actor, self._incidents)
+
+    async def open_incidents(self) -> list[Row]:
+        return await self._ops.open_incidents(OPEN_INCIDENTS)
+
+    async def incident(self, incident_id: str) -> Row:
+        return await ops_services.incident_detail(incident_id, self._incidents)
+
+    async def report_incident(self, actor: UserContext, text: str) -> IncidentResult | None:
+        report_id = f"mcp-{uuid.uuid4()}"
+        work = self._client.execute_workflow(
+            Workflows.INCIDENT_REPORT,
+            IncidentReport(report_id=report_id, reporter=actor, text=text),
+            id=f"{report_id}-incident",
+            task_queue=TOOLS,
+            result_type=IncidentResult,
+        )
+        try:
+            return await asyncio.wait_for(work, timeout=WAIT_SECONDS)
+        except TimeoutError:
+            return None
+
+    async def update_incident(self, actor: UserContext, incident_id: str, text: str, resolve: bool) -> Row:
+        return await ops_services.update_incident(incident_id, text, resolve, self._incidents, self._ops, actor.user_id)
+
+    async def ask(self, actor: UserContext, question: str) -> str:
+        await agent_gate.admit(TemporalBacklogReader(self._client))
+        run_id = f"agent-{uuid.uuid4()}"
+        await self._client.start_workflow(
+            Workflows.AGENT_RUN, AgentRunRequest(question=question, user=actor), id=run_id, task_queue=AGENT
+        )
+        return run_id
+
+    async def run_state(self, run_id: str) -> AgentRunState | None:
+        handle = self._client.get_workflow_handle(run_id, result_type=AgentRunState)
+        loop = asyncio.get_running_loop()
+        deadline, state = loop.time() + ANSWER_SECONDS, None
+        while True:
+            try:
+                state = await read_run_state(handle)
+            except RunNotFoundError:
+                return None
+            except RunUnavailableError:
+                state = None
+            if (state is not None and state.status != RunStatus.RUNNING) or loop.time() >= deadline:
+                break
+            await asyncio.sleep(POLL_PAUSE)
+        if state is None:
+            raise desk.ConflictError("That answer is not available right now; try get_answer again shortly")
+        return state
+
+    async def documents(self, actor: UserContext) -> list[Row]:
+        return desk.mark_deletable(actor, await self._catalog.list_for_groups(actor.groups))

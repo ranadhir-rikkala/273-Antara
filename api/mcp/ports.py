@@ -1,6 +1,6 @@
 from typing import Any, Protocol
 
-from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
+from common.models import AgentRunState, DirectoryEntry, IncidentResult, LifecycleAsk, Resource, UserContext
 
 Row = dict[str, Any]
 
@@ -49,5 +49,25 @@ class Tickets(Protocol):
     async def assign_ticket(self, actor: UserContext, ticket_id: str, assignee_id: str | None) -> Row: ...
 
 
-class Operations(Access, Tickets, Protocol):
+class Incidents(Protocol):
+    async def my_incidents(self, actor: UserContext) -> list[Row]: ...
+
+    async def open_incidents(self) -> list[Row]: ...
+
+    async def incident(self, incident_id: str) -> Row: ...
+
+    async def report_incident(self, actor: UserContext, text: str) -> IncidentResult | None: ...
+
+    async def update_incident(self, actor: UserContext, incident_id: str, text: str, resolve: bool) -> Row: ...
+
+
+class Knowledge(Protocol):
+    async def ask(self, actor: UserContext, question: str) -> str: ...
+
+    async def run_state(self, run_id: str) -> AgentRunState | None: ...
+
+    async def documents(self, actor: UserContext) -> list[Row]: ...
+
+
+class Operations(Access, Tickets, Incidents, Knowledge, Protocol):
     pass

@@ -3,8 +3,9 @@ from typing import Any
 
 from api import services as desk
 from api.access.services import AccessError
+from api.admission import Overloaded
 from api.lifecycle.services import LifecycleError
-from api.mcp import helpdesk
+from api.mcp import helpdesk, knowledge
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
     Clarify,
@@ -17,6 +18,7 @@ from api.mcp.tooling import (
     resolve_resource,
 )
 from api.mcp.tooling import described as _text
+from api.ops import services as operations
 from common.models import DirectoryEntry, LifecycleAsk, UserContext
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -39,6 +41,7 @@ NEEDS = {
     "department": "the department they join, for example Finance",
     "person": "who, by name or user id",
     **helpdesk.NEEDS,
+    **knowledge.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
 REFUSALS = (
@@ -49,6 +52,8 @@ REFUSALS = (
     desk.NotFoundError,
     desk.ConflictError,
     desk.InvalidQuestionError,
+    operations.IncidentNotFoundError,
+    operations.IncidentUpdateError,
 )
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
@@ -190,6 +195,7 @@ TOOLS = (
         destructive=True,
     ),
     *helpdesk.TOOLS,
+    *knowledge.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
@@ -457,6 +463,7 @@ HANDLERS: dict[str, Handler] = {
     "move_person": move_person,
     "offboard_person": offboard_person,
     **helpdesk.HANDLERS,
+    **knowledge.HANDLERS,
 }
 
 
@@ -472,6 +479,8 @@ async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext,
         text, data = await HANDLERS[name](arguments, actor, ops)
     except REFUSALS as problem:
         return _problem(str(problem))
+    except Overloaded as busy:
+        return _problem(f"Antara is busy right now; try again in {busy.retry_after} seconds.")
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
 
 

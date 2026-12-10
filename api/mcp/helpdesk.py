@@ -1,17 +1,21 @@
 import re
 from collections.abc import Mapping
+from dataclasses import asdict
 from typing import Any
 
+from agent.summary import incident_message
 from agent.tools import may_use
 from api import services as desk
-from api.mcp.ports import Row, Tickets
+from api.mcp.ports import Incidents, Row, Tickets
 from api.mcp.tooling import Clarify, McpTool, described, flag, plural, text_of
+from api.ops import services as operations
 from common.models import RunStatus, UserContext
 from common.names import ticket_reference
 
 PRIORITIES = ("low", "medium", "high")
 QUEUE_VIEWS = ("open", "mine", "all")
 TICKET_STATES = ("in_progress", "open", "resolved")
+SCOPES = ("mine", "open")
 FULL_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 STATUS_NAMES = {"OPEN": "open, waiting on the service desk", "IN_PROGRESS": "in progress", "RESOLVED": "resolved"}
 NEEDS = {
@@ -20,8 +24,10 @@ NEEDS = {
     "ticket": "a ticket reference such as TKT-1a2b3c4d",
     "text": "what to say",
     "status": "in_progress, open or resolved",
+    "incident": "an incident reference such as INC-1a2b3c4d",
 }
 TICKET = described("A ticket reference such as TKT-1a2b3c4d, from list_my_tickets or list_queue")
+INCIDENT = described("An incident reference such as INC-1a2b3c4d, from list_incidents")
 
 TOOLS = (
     McpTool("list_my_tickets", "My tickets", "Tickets you raised and where each one stands."),
@@ -74,6 +80,40 @@ TOOLS = (
             "note": described("For resolved: what fixed it"),
         },
         ("ticket", "status"),
+        read_only=False,
+    ),
+    McpTool(
+        "list_incidents",
+        "List incidents",
+        "Incidents you reported and the latest update on each. Operators can ask for every open incident.",
+        {"scope": described("mine (default), or open for every open incident (operators)", enum=list(SCOPES))},
+    ),
+    McpTool(
+        "report_incident",
+        "Report an incident",
+        "Report an outage, such as VPN down for everyone. Reports of the same problem join one incident, so the "
+        "on-call team sees how many people are affected.",
+        {"text": described("What is broken and what you see")},
+        ("text",),
+        read_only=False,
+    ),
+    McpTool(
+        "get_incident",
+        "Show an incident",
+        "Operators only: an incident's reports and status updates.",
+        {"incident": INCIDENT},
+        ("incident",),
+    ),
+    McpTool(
+        "update_incident",
+        "Update an incident",
+        "Operators only: post a status update the reporters see, or resolve the incident.",
+        {
+            "incident": INCIDENT,
+            "text": described("The update the reporters read"),
+            "resolve": described("true to resolve the incident with this update", "boolean"),
+        },
+        ("incident", "text"),
         read_only=False,
     ),
 )
@@ -191,6 +231,83 @@ async def update_ticket_status(arguments: Mapping[str, Any], actor: UserContext,
     return f"{row['reference']} is now {_status(row)}.", row
 
 
+def incident_reference(incident_id: str) -> str:
+    return f"INC-{incident_id[:8]}"
+
+
+def _operator(actor: UserContext) -> None:
+    if not operations.can_operate(actor):
+        raise desk.ForbiddenError("Only operators see every incident and post updates")
+
+
+async def incident_id(arguments: Mapping[str, Any], ops: Incidents) -> str:
+    given = text_of(arguments, "incident")
+    key = given.lower().removeprefix("inc-")
+    if FULL_ID.match(key):
+        return key
+    found = sorted({row["incident_id"] for row in await ops.open_incidents() if row["incident_id"].startswith(key)})
+    if not found:
+        raise Clarify(f"I could not find an open incident {given}. list_incidents with scope open shows them.")
+    if len(found) > 1:
+        raise Clarify(f"Which incident? {', '.join(incident_reference(found_id) for found_id in found)}")
+    return found[0]
+
+
+async def list_incidents(arguments: Mapping[str, Any], actor: UserContext, ops: Incidents) -> tuple[str, Row]:
+    scope = text_of(arguments, "scope").lower() or "mine"
+    if scope not in SCOPES:
+        raise Clarify("Which incidents: mine or open?")
+    if scope == "open":
+        _operator(actor)
+        rows = await ops.open_incidents()
+        lines = [
+            f"- {incident_reference(row['incident_id'])}: {row['title']} ({row['system']}), "
+            f"{plural(row['reporters'], 'reporter', 'reporters')}"
+            for row in rows
+        ]
+        header = f"{plural(len(rows), 'incident is', 'incidents are')} open"
+        return header + (":\n" + "\n".join(lines) if rows else "."), {"items": rows}
+    rows = await ops.my_incidents(actor)
+    if not rows:
+        return "You have not reported any incidents.", {"items": []}
+    lines = [
+        f"- {incident_reference(row['incident_id'])}: {row['title']} ({str(row['status']).lower()})"
+        + (f". Latest: {row['latest']['text']}" if row.get("latest") else "")
+        for row in rows
+    ]
+    return "Incidents you reported:\n" + "\n".join(lines), {"items": rows}
+
+
+async def report_incident(arguments: Mapping[str, Any], actor: UserContext, ops: Incidents) -> tuple[str, Row]:
+    result = await ops.report_incident(actor, desk.clean_question(str(arguments["text"])))
+    if result is None:
+        return "Your report is being filed; list_incidents shows it in a moment.", {"filed": False}
+    return incident_message(result), asdict(result)
+
+
+async def get_incident(arguments: Mapping[str, Any], actor: UserContext, ops: Incidents) -> tuple[str, Row]:
+    _operator(actor)
+    row = await ops.incident(await incident_id(arguments, ops))
+    lines = [
+        f"{incident_reference(row['incident_id'])}: {row['title']}",
+        f"Status: {str(row['status']).lower()}. System: {row['system']}. "
+        f"{plural(row['reporters'], 'person', 'people')} reported it.",
+    ]
+    if row["updates"]:
+        lines += ["Updates:"] + [f"- {update['author_id']}: {update['text']}" for update in row["updates"]]
+    lines += ["Reports:"] + [f"- {report['reporter_id']}: {report['text']}" for report in row["reports"]]
+    return "\n".join(lines), row
+
+
+async def update_incident(arguments: Mapping[str, Any], actor: UserContext, ops: Incidents) -> tuple[str, Row]:
+    _operator(actor)
+    key = await incident_id(arguments, ops)
+    resolve = flag(arguments, "resolve")
+    row = await ops.update_incident(actor, key, str(arguments["text"]), resolve)
+    verb = "Resolved" if resolve else "Posted an update on"
+    return f"{verb} {incident_reference(row['incident_id'])}. Its reporters see it in their requests.", row
+
+
 HANDLERS = {
     "list_my_tickets": list_my_tickets,
     "create_ticket": create_ticket,
@@ -198,4 +315,8 @@ HANDLERS = {
     "reply_ticket": reply_ticket,
     "list_queue": list_queue,
     "update_ticket_status": update_ticket_status,
+    "list_incidents": list_incidents,
+    "report_incident": report_incident,
+    "get_incident": get_incident,
+    "update_incident": update_incident,
 }
