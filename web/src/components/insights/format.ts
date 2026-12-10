@@ -1,20 +1,15 @@
-const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+import { format } from "@/lib/numerals";
 
 export function compact(value: number): string {
-  return Math.abs(value) >= 10000 ? COMPACT.format(value) : Math.round(value).toLocaleString("en");
+  return format(value, "count");
 }
 
 export function percent(value: number | null | undefined): string {
-  return value == null ? "–" : `${Math.round(value * 100)}%`;
+  return format(value, "percent");
 }
 
 export function duration(seconds: number | null | undefined): string {
-  if (seconds == null) return "–";
-  const value = Math.abs(seconds);
-  if (value < 90) return `${Math.round(value)} s`;
-  if (value < 5400) return `${Math.round(value / 60)} min`;
-  if (value < 172800) return `${(value / 3600).toFixed(1)} h`;
-  return `${(value / 86400).toFixed(1)} d`;
+  return format(seconds == null ? seconds : Math.abs(seconds), "duration");
 }
 
 export function ago(iso: string): string {

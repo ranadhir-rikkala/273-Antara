@@ -1,4 +1,4 @@
-export type Kind = "count" | "money" | "duration" | "percent" | "hours" | "decimal" | "factor";
+export type Kind = "count" | "money" | "duration" | "latency" | "percent" | "hours" | "decimal" | "factor";
 export type Better = "up" | "down" | "neither";
 export type Tone = "good" | "warn" | "bad" | "neutral";
 export type Trend = "up" | "down" | "flat";
@@ -53,6 +53,7 @@ export function parts(value: number | null | undefined, kind: Kind): Parts | nul
     const [figure, unit] = spoken(size);
     return { ...bare, value: figure, unit };
   }
+  if (kind === "latency") return size < 1000 ? { ...bare, value: String(Math.round(size)), unit: "ms" } : { ...bare, value: (size / 1000).toFixed(1), unit: "s" };
   if (kind === "percent") return { ...bare, value: share(size), unit: "%" };
   if (kind === "hours") return { ...bare, value: size >= 100 ? counted(size) : size.toFixed(1), unit: "h" };
   if (kind === "decimal") return { ...bare, value: size.toFixed(1) };

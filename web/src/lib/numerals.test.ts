@@ -32,6 +32,12 @@ describe("parts splits a figure from its unit so the unit can sit in a muted ton
     assert.deepEqual(parts(0.5, "percent"), { sign: "", prefix: "", value: "50", unit: "%" });
   });
 
+  test("latency is in milliseconds until it reaches a second", () => {
+    assert.equal(format(12.4, "latency"), "12 ms");
+    assert.equal(format(1500, "latency"), "1.5 s");
+    assert.deepEqual(parts(12.4, "latency"), { sign: "", prefix: "", value: "12", unit: "ms" });
+  });
+
   test("hours, decimals and factors", () => {
     assert.equal(format(12.34, "hours"), "12.3 h");
     assert.equal(format(1500, "hours"), "1,500 h");

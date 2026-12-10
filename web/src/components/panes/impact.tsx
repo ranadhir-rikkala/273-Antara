@@ -1,6 +1,7 @@
-import { ChartColumnIcon, FlaskConicalIcon, MinusIcon, TableIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { ChartColumnIcon, FlaskConicalIcon, TableIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { percent } from "@/components/insights/format";
+import { Delta } from "@/components/num";
 import { ErrorText } from "@/components/page";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
@@ -66,23 +67,7 @@ export function SyntheticBadge({ share, full = false }: { share: number; full?: 
 }
 
 export function Change({ item, className }: { item: Metric | undefined; className?: string }) {
-  const moved = item && shift(item);
-  if (!moved) return null;
-  const up = (item.after ?? 0) > (item.before ?? 0);
-  const Icon = item.after === item.before ? MinusIcon : up ? TrendingUpIcon : TrendingDownIcon;
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap tabular-nums",
-        moved.good === true ? "text-signal" : moved.good === false ? "text-destructive" : "text-muted-foreground",
-        className,
-      )}
-    >
-      <Icon className="size-3.5" aria-hidden />
-      {moved.text}
-      <span className="sr-only">{moved.good === true ? "(better)" : moved.good === false ? "(worse)" : "(no change)"}</span>
-    </span>
-  );
+  return <Delta change={item ? shift(item) : null} className={className} />;
 }
 
 export function Hollow({ children }: { children: ReactNode }) {
