@@ -1,4 +1,4 @@
-from temporalio.api.enums.v1 import TaskQueueType
+from temporalio.api.enums.v1 import DescribeTaskQueueMode, TaskQueueType
 from temporalio.api.taskqueue.v1 import TaskQueue
 from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.client import Client
@@ -14,11 +14,17 @@ async def queue_stats(
         DescribeTaskQueueRequest(
             namespace=client.namespace,
             task_queue=TaskQueue(name=queue),
-            task_queue_type=kind,
+            api_mode=DescribeTaskQueueMode.DESCRIBE_TASK_QUEUE_MODE_ENHANCED,
+            task_queue_types=[kind],
             report_stats=True,
+            report_pollers=True,
         )
     )
-    return QueueStats(backlog=response.stats.approximate_backlog_count, pollers=len(response.pollers))
+    found = [info for version in response.versions_info.values() for info in version.types_info.values()]
+    return QueueStats(
+        backlog=sum(info.stats.approximate_backlog_count for info in found),
+        pollers=sum(len(info.pollers) for info in found),
+    )
 
 
 class TemporalQueueInspector:
