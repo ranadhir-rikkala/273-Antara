@@ -1,6 +1,6 @@
-import { ActionBarPrimitive, AuiIf, MessagePrimitive, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
+import { ActionBarPrimitive, AuiIf, MessagePrimitive, ThreadPrimitive, useAuiState, type TextMessagePartProps } from "@assistant-ui/react";
 import { CheckIcon, ChevronDownIcon, ClockIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, KeyRoundIcon, ShieldIcon, UserRoundIcon } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type FC } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type FC } from "react";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { StatusBadge, type Tone } from "@/components/page";
@@ -8,7 +8,8 @@ import { requestTone, usePreview } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ApiError, api, postJson } from "@/lib/api";
-import { HELD, citedDocuments, duration, harnessChecks, readable, snippet, sleep, type Check, type Clarify, type RunState } from "@/lib/antara";
+import { HELD, citedDocuments, duration, harnessChecks, readable, snippet, sleep, type Check, type Citation, type Clarify, type RunState } from "@/lib/antara";
+import { citeMark, linkCitations } from "@/lib/citations";
 import { format } from "@/lib/numerals";
 import { useSession } from "@/lib/session";
 import { requestCard, type RequestCardParts } from "@/lib/surface";
@@ -44,7 +45,7 @@ export const AntaraAssistantMessage: FC = () => {
               {working ? (
                 <span className="text-muted-foreground shimmer inline-block">Searching documents you may read</span>
               ) : (
-                <MessagePrimitive.Parts components={{ Text: MarkdownText }} />
+                <MessagePrimitive.Parts components={{ Text: AnswerText }} />
               )}
             </div>
           )}
@@ -67,6 +68,54 @@ export const AntaraAssistantMessage: FC = () => {
         </div>
       </div>
     </MessagePrimitive.Root>
+  );
+};
+
+type Cites = { citations: Citation[]; title: (id: string) => string; open: (id: string) => void };
+const CiteContext = createContext<Cites>({ citations: [], title: () => "", open: () => {} });
+
+const CiteLink: FC<ComponentPropsWithoutRef<"a">> = ({ href, className, children, ...props }) => {
+  const { citations, title, open } = useContext(CiteContext);
+  const mark = citeMark(href);
+  const cite = mark ? citations[mark - 1] : undefined;
+  if (!mark || !cite) {
+    return (
+      <a href={href} className={cn("aui-md-a text-primary hover:text-primary/80 underline underline-offset-2", className)} {...props}>
+        {children}
+      </a>
+    );
+  }
+  const name = title(cite.document_id);
+  return (
+    <button
+      type="button"
+      onClick={() => open(cite.document_id)}
+      title={name}
+      aria-label={`Source ${mark}: ${name}`}
+      className="cite-mark bg-accent text-primary hover:bg-primary/15 focus-visible:ring-primary/30 ms-0.5 inline-flex h-[1.35em] min-w-[1.35em] items-center justify-center rounded-md px-1 align-[0.1em] text-[0.72em] leading-none font-semibold tabular-nums transition-colors outline-none focus-visible:ring-2"
+    >
+      {mark}
+    </button>
+  );
+};
+
+const ANSWER_COMPONENTS = { a: CiteLink };
+
+const AnswerText: FC<TextMessagePartProps> = (props) => {
+  const id = useAuiState((s) => s.message.id);
+  const { byId, docTitles } = useContext(ChatContext);
+  const { openDocument } = usePreview();
+  const citations = byId.get(id)?.state?.citations;
+  const count = citations?.length ?? 0;
+  const preprocess = useCallback((text: string) => linkCitations(text, count), [count]);
+  const cites = useMemo<Cites>(
+    () => ({ citations: citations || [], title: (doc) => readable(docTitles.get(doc) || "Document"), open: openDocument }),
+    [citations, docTitles, openDocument],
+  );
+  return (
+    <CiteContext.Provider value={cites}>
+      <MarkdownText {...props} components={ANSWER_COMPONENTS} preprocess={preprocess} />
+    </CiteContext.Provider>
   );
 };
 
