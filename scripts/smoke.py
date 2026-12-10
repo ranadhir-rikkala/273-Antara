@@ -126,7 +126,7 @@ def actions(api: Api, report: Report) -> None:
     report.check(
         "ticket request", state.get("status") == "COMPLETED" and bool(state.get("tool_results")), state.get("answer")
     )
-    state = api.ask("I need read access to the production database for the billing migration", "alice")
+    state = api.ask("I need read access to the production database for the billing migration for 7 days", "alice")
     report.check(
         "access request waits for approval",
         state.get("status") in ("WAITING_APPROVAL", "ESCALATED"),
