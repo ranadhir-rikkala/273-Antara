@@ -184,11 +184,30 @@ class ToolCall:
 
 
 @dataclass
+class ClarifyOption:
+    label: str
+    value: str
+    detail: str = ""
+    tone: str = ""
+
+
+@dataclass
+class Clarification:
+    tool: str
+    field: str
+    question: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+    options: list[ClarifyOption] = field(default_factory=list)
+    request: str = ""
+
+
+@dataclass
 class ModelTurn:
     answer: str | None = None
     tool_call: ToolCall | None = None
     needs_input: bool = False
     flags: list[str] = field(default_factory=list)
+    clarify: Clarification | None = None
 
 
 @dataclass
@@ -199,6 +218,7 @@ class GenerateRequest:
     allow_tools: bool = True
     tool_names: list[str] | None = None
     history: list[ConversationTurn] = field(default_factory=list)
+    user: UserContext | None = None
 
 
 @dataclass
@@ -228,6 +248,14 @@ class AgentRunRequest:
     user: UserContext
     history: list[ConversationTurn] = field(default_factory=list)
     preset: ToolCall | None = None
+    pending: Clarification | None = None
+
+
+@dataclass
+class ClarificationReply:
+    pending: Clarification
+    reply: str
+    user: UserContext
 
 
 @dataclass
@@ -297,6 +325,7 @@ class AgentRunState:
     needs_input: bool = False
     flags: list[str] = field(default_factory=list)
     requester_id: str = ""
+    clarify: Clarification | None = None
 
 
 @dataclass

@@ -136,3 +136,9 @@ def test_a_kind_names_the_choice_when_every_candidate_shares_it() -> None:
     assert clarify.noun(CATALOG[:4]) == "database"
     assert clarify.noun(CATALOG[3:5]) == "system"
     assert clarify.noun([Resource("x", "X", "mainframe", "low")]) == "system"
+
+
+def test_a_plain_yes_is_recognised() -> None:
+    assert clarify.affirms("Yes please")
+    assert clarify.affirms("yep")
+    assert not clarify.affirms("yesterday's report")

@@ -42,6 +42,7 @@ class Activities:
     REVOKE_ACCESS = "revoke_access"
     VERIFY_ACCESS = "verify_access"
     CHECK_ELIGIBILITY = "check_eligibility"
+    ANSWER_CLARIFICATION = "answer_clarification"
 
 
 class Signals:

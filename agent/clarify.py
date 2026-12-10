@@ -22,6 +22,7 @@ REASON_ANYWHERE = re.compile(
 CANCEL = re.compile(
     r"^\s*(cancel|never ?mind|nevermind|forget (?:it|that|about it)|stop|no thanks|don't bother)\b", re.IGNORECASE
 )
+AFFIRM = re.compile(r"^\s*(yes|yep|yeah|yup|sure|correct|right|that one|ok|okay)\b", re.IGNORECASE)
 NEW_SUBJECT_WORDS = 6
 LEADING_ARTICLE = re.compile(r"^(?:the|our|my|a|an)\s+")
 TOKEN = re.compile(r"[a-z0-9]+")
@@ -138,6 +139,10 @@ def justified(text: str) -> bool:
 
 def cancels(text: str) -> bool:
     return bool(CANCEL.match(text))
+
+
+def affirms(text: str) -> bool:
+    return bool(AFFIRM.match(text))
 
 
 def changes_subject(text: str) -> bool:
