@@ -49,8 +49,10 @@ class FakeOperations:
     async def record_use(self, user: UserContext, grant_id: str, source: str, used_at) -> None:
         self.calls.append(("use", grant_id, source, used_at))
 
-    async def trail(self, user: UserContext, days: int) -> list:
-        self.calls.append(("trail", days))
+    async def trail(self, user: UserContext, days: int, actor: str | None = None, kind: str | None = None) -> list:
+        if kind == "chat":
+            raise inbox.GovernanceError("Choose a kind")
+        self.calls.append(("trail", days, actor, kind))
         return [ROW]
 
     async def reviews(self, user: UserContext) -> list:
@@ -112,10 +114,15 @@ async def test_usage_and_the_audit_trail_export(client: httpx.AsyncClient) -> No
     assert used.status_code == 204
     assert client.ops.calls[-1] == ("use", "g-1", "audit-log", None)
     assert (await client.get("/governance/audit?days=7", headers=UMA)).json() == [ROW]
-    exported = await client.get("/governance/audit.csv?days=90", headers=UMA)
+    assert client.ops.calls[-1] == ("trail", 7, None, None)
+    await client.get("/governance/audit?days=7&actor=carol&kind=approvals", headers=UMA)
+    assert client.ops.calls[-1] == ("trail", 7, "carol", "approvals")
+    assert (await client.get("/governance/audit?kind=chat", headers=UMA)).status_code == 400
+    exported = await client.get("/governance/audit.csv?days=90&actor=dave&kind=reviews", headers=UMA)
+    assert client.ops.calls[-1] == ("trail", 90, "dave", "reviews")
     assert exported.headers["content-type"].startswith("text/csv")
     assert 'filename="antara-governance-audit-90d.csv"' in exported.headers["content-disposition"]
-    assert exported.text.splitlines()[1] == "2026-12-09T12:00:00+00:00,dave,review.closed,,{}"
+    assert exported.text.splitlines()[1] == "2026-12-09T12:00:00+00:00,dave,Access review closed,review.closed,,{}"
     assert (await client.get("/governance/audit?days=999", headers=UMA)).status_code == 422
 
 

@@ -20,7 +20,59 @@ OPEN = ("OPEN",)
 DECIDED = ("ACCEPTED", "DISMISSED", "AUTO_APPLIED", "RESOLVED", "FAILED")
 STATUSES = {"open": OPEN, "decided": DECIDED}
 CATEGORIES = ("access", "drift")
-TRAIL_PREFIXES = ("governance.", "review.", "access.")
+TRAIL_KINDS = {
+    "governance": ("governance.",),
+    "reviews": ("review.",),
+    "access": ("access.",),
+    "approvals": ("approval.",),
+    "people": ("lifecycle.", "directory.", "scim."),
+}
+TRAIL_PREFIXES = tuple(prefix for prefixes in TRAIL_KINDS.values() for prefix in prefixes)
+EVENT_LABELS = {
+    "governance.scan-started": "Governance scan started",
+    "governance.recommended": "Recommendation raised",
+    "governance.accepted": "Recommendation accepted",
+    "governance.dismissed": "Recommendation dismissed",
+    "governance.applied": "Recommendation applied",
+    "governance.auto-applied": "Fixed by the governance agent",
+    "governance.failed": "Recommendation failed to apply",
+    "governance.binding-removed": "Live binding removed",
+    "governance.drift.flagged": "Drift flagged",
+    "governance.drift.removed": "Leftover binding removed",
+    "governance.drift.reapplied": "Missing binding put back",
+    "governance.drift.closed": "Grant record closed",
+    "review.started": "Access review started",
+    "review.decided": "Access review decision",
+    "review.closed": "Access review closed",
+    "access.provisioned": "Access granted on the live system",
+    "access.deprovisioned": "Access removed from the live system",
+    "access.revoked": "Access revoked",
+    "access.removed-early": "Access ended early",
+    "access.kept": "Access kept",
+    "approval.opened": "Approval requested",
+    "approval.step-routed": "Approval routed to an approver",
+    "approval.approved": "Approver approved a request",
+    "approval.denied": "Approver denied a request",
+    "approval.delegated": "Approval delegated",
+    "approval.escalated": "Approval escalated",
+    "approval.expired": "Approval expired",
+    "approval.auto-approved": "Approved by policy",
+    "directory.role-change-requested": "Role change requested",
+    "directory.role-change-approved": "Role change approved",
+    "directory.role-change-rejected": "Role change rejected",
+    "lifecycle.account-disabled": "Account disabled",
+    "lifecycle.joiner-started": "Onboarding started",
+    "lifecycle.joiner-finished": "Onboarding finished",
+    "lifecycle.mover-started": "Role move started",
+    "lifecycle.mover-finished": "Role move finished",
+    "lifecycle.leaver-started": "Offboarding started",
+    "lifecycle.leaver-finished": "Offboarding finished",
+    "scim.user-created": "User created by SCIM",
+    "scim.user-updated": "User updated by SCIM",
+    "scim.user-deleted": "User deleted by SCIM",
+    "scim.group-created": "Group created by SCIM",
+    "scim.group-deleted": "Group deleted by SCIM",
+}
 MAX_TRAIL_DAYS = 365
 ACTION_LABELS = {
     "revoke": "Revoke access",
@@ -33,8 +85,8 @@ ACTION_LABELS = {
     "close": "Closed the grant record",
 }
 HUMAN_ACTIONS = frozenset({"revoke", "downgrade", "remind", "acknowledge", "remove-binding"})
-CSV_COLUMNS = ("time", "actor", "action", "subject", "detail")
-SUBJECT_KEYS = ("recommendation_id", "review_id", "item_id", "grant_id")
+CSV_COLUMNS = ("time", "actor", "event", "action", "subject", "detail")
+SUBJECT_KEYS = ("recommendation_id", "review_id", "item_id", "grant_id", "request_id", "approval_id", "user_id")
 
 
 class GovernanceError(Exception):
@@ -232,12 +284,44 @@ async def record_use(
         raise GovernanceNotFoundError("That grant is not live")
 
 
-async def trail(user: UserContext, store: AuditTrail, days: int, now: datetime, limit: int) -> list[Row]:
+def event_name(action: str) -> str:
+    known = EVENT_LABELS.get(action)
+    if known:
+        return known
+    words = action.rsplit(".", 1)[-1].replace("-", " ")
+    return words[:1].upper() + words[1:]
+
+
+def trail_kind(action: str) -> str:
+    return next((kind for kind, prefixes in TRAIL_KINDS.items() if action.startswith(prefixes)), "")
+
+
+async def trail(
+    user: UserContext,
+    store: AuditTrail,
+    days: int,
+    now: datetime,
+    limit: int,
+    actor: str | None = None,
+    kind: str | None = None,
+) -> list[Row]:
     if not can_export(user):
         raise GovernanceForbiddenError("The audit trail is for security leads and auditors")
+    if kind and kind not in TRAIL_KINDS:
+        raise GovernanceError(f"Choose a kind: {', '.join(TRAIL_KINDS)}")
     since = now - timedelta(days=max(1, min(days, MAX_TRAIL_DAYS)))
-    rows = await store.trail(TRAIL_PREFIXES, since, limit)
-    return [{**row, "created_at": _iso(row["created_at"])} for row in rows]
+    prefixes = TRAIL_KINDS[kind] if kind else TRAIL_PREFIXES
+    rows = await store.trail(prefixes, since, limit, (actor or "").strip() or None)
+    return [
+        {
+            **row,
+            "created_at": _iso(row["created_at"]),
+            "event": event_name(row["action"]),
+            "kind": trail_kind(row["action"]),
+            "subject": subject(row.get("detail") or {}),
+        }
+        for row in rows
+    ]
 
 
 def subject(detail: Mapping[str, Any]) -> str:
@@ -251,6 +335,13 @@ def trail_csv(rows: Sequence[Row]) -> str:
     for row in rows:
         detail = row.get("detail") or {}
         writer.writerow(
-            (row["created_at"], row["actor_id"], row["action"], subject(detail), json.dumps(detail, sort_keys=True))
+            (
+                row["created_at"],
+                row["actor_id"],
+                row.get("event") or event_name(row["action"]),
+                row["action"],
+                subject(detail),
+                json.dumps(detail, sort_keys=True),
+            )
         )
     return out.getvalue()

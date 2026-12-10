@@ -143,6 +143,55 @@ async def test_scans_record_their_numbers_and_the_audit_trail_filters_by_prefix_
     assert rows[0]["detail"] == {"grant_id": "g"}
 
 
+async def test_the_audit_trail_includes_human_approval_decisions_and_filters_by_actor(db) -> None:
+    store = PostgresGovernance(db)
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+            "VALUES ('q-1', 'access', 'alice', 'alice', 'Write access to Jira')"
+        )
+        for kind, actor, target, note in (
+            ("requested", "alice", None, ""),
+            ("routed", "system", "carol", ""),
+            ("delegated", "carol", "maya", ""),
+            ("approved", "maya", "carol", "Fine for the sprint"),
+            ("denied", "dave", None, ""),
+        ):
+            await conn.execute(
+                "INSERT INTO approval_events (request_id, position, kind, actor_id, target, note) "
+                "VALUES ('q-1', 1, %s, %s, %s, %s)",
+                (kind, actor, target, note),
+            )
+        await conn.execute(
+            "INSERT INTO audit_log (actor_id, action, detail) VALUES "
+            "('maya', 'review.decided', '{}'), ('system', 'approval.opened', '{\"approval_id\": \"a\"}')"
+        )
+    since = datetime.now(UTC) - timedelta(days=1)
+    rows = await store.trail(("approval.", "review."), since, 50)
+    assert sorted(row["action"] for row in rows) == [
+        "approval.approved",
+        "approval.delegated",
+        "approval.denied",
+        "approval.opened",
+        "review.decided",
+    ]
+    assert len({row["audit_id"] for row in rows}) == 5
+    approved = next(row for row in rows if row["action"] == "approval.approved")
+    assert approved["actor_id"] == "maya"
+    assert approved["detail"] == {
+        "request_id": "q-1",
+        "step": 1,
+        "on_behalf_of": "carol",
+        "note": "Fine for the sprint",
+        "summary": "Write access to Jira",
+        "requester_id": "alice",
+        "request_kind": "access",
+    }
+    maya = await store.trail(("approval.", "review."), since, 50, "maya")
+    assert sorted(row["action"] for row in maya) == ["approval.approved", "review.decided"]
+    assert await store.trail(("access.",), since, 50) == []
+
+
 async def test_a_review_holds_its_items_records_each_decision_once_and_closes_once(db) -> None:
     reviews = PostgresReviews(db)
     deadline = datetime.now(UTC) + timedelta(days=14)

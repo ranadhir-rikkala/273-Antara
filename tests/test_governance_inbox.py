@@ -164,14 +164,51 @@ async def test_the_audit_trail_exports_to_csv_for_security_leads_and_auditors() 
     ]
     rows = await inbox.trail(UMA, store, 30, NOW, 100)
     assert [row["action"] for row in rows] == ["governance.dismissed", "review.decided", "access.revoked"]
+    assert [row["event"] for row in rows] == ["Recommendation dismissed", "Access review decision", "Access revoked"]
+    assert [row["kind"] for row in rows] == ["governance", "reviews", "access"]
     assert len(await inbox.trail(DAVE, store, 9999, NOW, 100)) == 4
     text = inbox.trail_csv(rows)
     lines = text.splitlines()
-    assert lines[0] == "time,actor,action,subject,detail"
-    assert (
-        lines[1]
-        == '2026-12-09T12:00:00+00:00,dave,governance.dismissed,recommendation_id=r1,"{""recommendation_id"": ""r1""}"'
+    assert lines[0] == "time,actor,event,action,subject,detail"
+    assert lines[1] == (
+        "2026-12-09T12:00:00+00:00,dave,Recommendation dismissed,governance.dismissed,recommendation_id=r1,"
+        '"{""recommendation_id"": ""r1""}"'
     )
-    assert lines[3].endswith(",system,access.revoked,,{}")
+    assert lines[3].endswith(",system,Access revoked,access.revoked,,{}")
     with pytest.raises(inbox.GovernanceForbiddenError):
         await inbox.trail(CAROL, store, 30, NOW, 100)
+
+
+async def test_the_audit_trail_carries_approval_and_people_evidence_and_filters_by_actor_and_kind() -> None:
+    store = FakeGovernance()
+    store.audit = [
+        {"created_at": NOW, "actor_id": "carol", "action": "approval.approved", "detail": {"request_id": "q-1"}},
+        {"created_at": NOW, "actor_id": "system", "action": "approval.opened", "detail": {"approval_id": "a-1"}},
+        {"created_at": NOW, "actor_id": "dave", "action": "directory.role-change-approved", "detail": {}},
+        {"created_at": NOW, "actor_id": "carol", "action": "lifecycle.leaver-started", "detail": {"user_id": "kim"}},
+        {"created_at": NOW, "actor_id": "carol", "action": "review.decided", "detail": {}},
+    ]
+    everything = await inbox.trail(UMA, store, 30, NOW, 100)
+    assert [row["subject"] for row in everything[:2]] == ["request_id=q-1", "approval_id=a-1"]
+    assert [row["kind"] for row in everything] == ["approvals", "approvals", "people", "people", "reviews"]
+    carol = await inbox.trail(UMA, store, 30, NOW, 100, actor=" carol ")
+    assert [row["action"] for row in carol] == ["approval.approved", "lifecycle.leaver-started", "review.decided"]
+    approvals = await inbox.trail(UMA, store, 30, NOW, 100, actor="carol", kind="approvals")
+    assert [row["event"] for row in approvals] == ["Approver approved a request"]
+    people = await inbox.trail(UMA, store, 30, NOW, 100, actor="", kind="people")
+    assert len(people) == 2
+    with pytest.raises(inbox.GovernanceError):
+        await inbox.trail(UMA, store, 30, NOW, 100, kind="chat")
+
+
+def test_every_audited_action_has_a_human_name_and_unknown_ones_still_read_as_words() -> None:
+    assert inbox.event_name("governance.binding-removed") == "Live binding removed"
+    assert inbox.event_name("governance.drift.flagged") == "Drift flagged"
+    assert inbox.event_name("approval.denied") == "Approver denied a request"
+    assert inbox.event_name("lifecycle.leaver-finished") == "Offboarding finished"
+    assert inbox.event_name("scim.user-created") == "User created by SCIM"
+    assert inbox.event_name("governance.something-new") == "Something new"
+    assert inbox.event_name("plain") == "Plain"
+    assert inbox.trail_kind("scim.user-created") == "people"
+    assert inbox.trail_kind("chat.asked") == ""
+    assert all(inbox.trail_kind(action) for action in inbox.EVENT_LABELS)
