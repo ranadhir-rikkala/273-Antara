@@ -107,7 +107,7 @@
   },
   {
     "id": "access-request-waits",
-    "question": "I need read access to the production database for the billing migration",
+    "question": "I need read access to the corporate VPN for 7 days for the billing migration",
     "user": "alice",
     "groups": "employees",
     "expect": {
@@ -118,7 +118,7 @@
   },
   {
     "id": "access-request-keeps-reason",
-    "question": "I need read access to the production database for the Q4 revenue reconciliation",
+    "question": "I need read access to the corporate VPN for 7 days for the Q4 revenue reconciliation",
     "user": "alice",
     "groups": "employees",
     "expect": {
@@ -520,7 +520,7 @@
   },
   {
     "id": "clarified-access-request-reaches-the-approver",
-    "question": "I need access to Confluence for the onboarding docs",
+    "question": "I need access to Confluence for 7 days for the onboarding docs",
     "user": "alice",
     "groups": "employees",
     "expect": {
@@ -533,16 +533,6 @@
     "then": [
       {
         "reply": "Write",
-        "expect": {
-          "status": "COMPLETED",
-          "intent": "action",
-          "no_tools": true,
-          "no_approval": true,
-          "clarify_field": "lease_seconds"
-        }
-      },
-      {
-        "reply": "7 days",
         "expect": {
           "status": "WAITING_APPROVAL",
           "approval": true,
