@@ -668,8 +668,15 @@ async def test_an_empty_system_has_no_rates_and_nothing_to_attend_to() -> None:
     assert knowledge["deletions"] == {"requested": 0, "finished": 0, "median_seconds": None}
 
 
-LOGIC = ["api/insights/ports.py", "api/insights/services.py"]
-ALLOWED = {"common.models", "common.names", "common.queues", "api.insights.ports", "api.services"}
+LOGIC = ["api/insights/ports.py", "api/insights/services.py", "api/insights/impact.py"]
+ALLOWED = {
+    "common.models",
+    "common.names",
+    "common.queues",
+    "api.insights.ports",
+    "api.insights.services",
+    "api.services",
+}
 
 
 def imported(path: Path) -> list[str]:

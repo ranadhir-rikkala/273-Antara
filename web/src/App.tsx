@@ -106,7 +106,7 @@ function ChatShell() {
 function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; chatError: string | null; clearChatError: () => void }) {
   const { identity, has } = useSession();
   const allowed = (page: PageKey) =>
-    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk") : page === "integrations" ? has("operators", "security-leads") : true;
+    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : true;
   const page = useHashPage(allowed);
   const Current = PAGES[page];
   const startChat = useCallback(() => {
@@ -183,7 +183,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
         { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
         { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
-        { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk") },
+        { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") },
         { key: "integrations", label: "Integrations", icon: PlugZapIcon, show: has("operators", "security-leads") },
       ],
     },

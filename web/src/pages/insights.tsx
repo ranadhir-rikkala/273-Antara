@@ -1,4 +1,4 @@
-import { ActivityIcon, BookOpenIcon, BotIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LayoutDashboardIcon, SirenIcon } from "lucide-react";
+import { ActivityIcon, BookOpenIcon, BotIcon, CircleDollarSignIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LayoutDashboardIcon, SirenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
   ActionList, BarList, ChartCard, COLORS, Columns, DataTable, Heatmap, heatTable, Meter, MUTED, partsTable, SegmentedBar, StatTile, TimeChart, timeTable,
@@ -10,10 +10,12 @@ import {
 } from "@/components/insights/data";
 import { ago, compact, duration, percent, relative, stamp, until } from "@/components/insights/format";
 import { Empty, ErrorText, Filter, Page, PageHeader } from "@/components/page";
+import { IMPACT_GROUPS } from "@/components/panes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readable, ROLE_NAMES } from "@/lib/antara";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { ExecutiveHome } from "@/pages/home-executive";
 
 const INSIGHT_GROUPS = ["managers", "operators", "security-leads", "service-desk"];
 export { ChartNoAxesCombinedIcon as InsightsIcon } from "lucide-react";
@@ -42,6 +44,7 @@ const FAMILIES: Record<string, string> = {
   access: "Access revocations",
   document: "Document lifecycle",
 };
+const IMPACT_TAB = { key: "impact", label: "Business impact", icon: CircleDollarSignIcon };
 const TABS: { key: string; label: string; icon: typeof BotIcon }[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboardIcon },
   { key: "assistant", label: "Assistant", icon: BotIcon },
@@ -73,9 +76,12 @@ function remember(key: string, value: string) {
 
 export function InsightsPage() {
   const { has } = useSession();
+  const operational = has(...INSIGHT_GROUPS);
+  const tabs = [...(has(...IMPACT_GROUPS) ? [IMPACT_TAB] : []), ...(operational ? TABS : [])];
   const [range, setRange] = useState<Range>(() => remembered("antara.insights.window", "24h", RANGES.map(([key]) => key)));
-  const [tab, setTab] = useState(() => remembered<string>("antara.insights.tab", "overview", TABS.map((item) => item.key)));
-  if (!has(...INSIGHT_GROUPS)) {
+  const [chosen, setTab] = useState(() => remembered<string>("antara.insights.tab", tabs[0]?.key || "overview", tabs.map((item) => item.key)));
+  const tab = tabs.some((item) => item.key === chosen) ? chosen : tabs[0]?.key;
+  if (!tabs.length) {
     return (
       <Page>
         <Empty title="Insights are for managers, operators, security leads and the service desk">Switch to carol, dave, erin or sam to see them.</Empty>
@@ -87,20 +93,21 @@ export function InsightsPage() {
       <PageHeader eyebrow="Teams" title="Insights">
         <span className="text-muted-foreground hidden items-center gap-2 text-xs sm:flex">
           <i className="live-dot bg-signal size-2 rounded-full" aria-hidden />
-          Live · refreshes every 5 s
+          Live · refreshes every {tab === IMPACT_TAB.key ? 30 : 5} s
         </span>
-        <Filter value={range} onChange={(next) => (setRange(next), remember("antara.insights.window", next))} options={RANGES} />
+        {tab !== IMPACT_TAB.key && <Filter value={range} onChange={(next) => (setRange(next), remember("antara.insights.window", next))} options={RANGES} />}
       </PageHeader>
       <Tabs value={tab} onValueChange={(next) => (setTab(next), remember("antara.insights.tab", next))}>
         <div className="-mx-1 mb-4 overflow-x-auto px-1 pb-1">
           <TabsList className="h-10 rounded-full p-1">
-            {TABS.map((item) => (
+            {tabs.map((item) => (
               <TabsTrigger key={item.key} className="rounded-full px-3.5" value={item.key}>
                 <item.icon /> {item.label}
               </TabsTrigger>
             ))}
           </TabsList>
         </div>
+        <TabsContent value="impact"><ExecutiveHome embedded /></TabsContent>
         <TabsContent value="overview"><OverviewTab range={range} /></TabsContent>
         <TabsContent value="assistant"><AssistantTab range={range} /></TabsContent>
         <TabsContent value="desk"><DeskTab range={range} /></TabsContent>
