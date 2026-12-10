@@ -116,3 +116,16 @@ export function askLabel(roles: Role[], holding: Holding | undefined): string {
   if (!held.size && !waiting.size) return "Request access";
   return `Request ${missing.join(" and ")} access`;
 }
+
+type Listing = { user_id: string; display_name: string; manager_id: string | null };
+
+export function sponsorOf(people: Listing[] | null | undefined, userId: string): string | null {
+  const me = people?.find((person) => person.user_id === userId);
+  return people?.find((person) => person.user_id === me?.manager_id)?.display_name ?? null;
+}
+
+export function whoRequests(sponsor: string | null): string {
+  return sponsor
+    ? `Contractors can't request access themselves. Ask your sponsor, ${sponsor}, to request it for you, or ask the service desk in the assistant.`
+    : "Contractors can't request access themselves. Ask your sponsor or the service desk in the assistant to request it for you.";
+}

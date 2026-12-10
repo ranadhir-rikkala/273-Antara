@@ -5,6 +5,7 @@ import {
   DatabaseIcon,
   FolderIcon,
   HourglassIcon,
+  InfoIcon,
   KeyRoundIcon,
   Loader2Icon,
   NetworkIcon,
@@ -31,7 +32,7 @@ import { api, ApiError, postJson } from "@/lib/api";
 import { lengthHint, MIN_REASON } from "@/lib/hints";
 import { leaseText } from "@/lib/antara";
 import { slaHours } from "@/lib/approvals";
-import { askLabel, endsIn, endsSoon, holdingsOf, isMine, platformOf, proofOf, type HeldGrant, type Holding, type Proof, type Role } from "@/lib/catalog";
+import { askLabel, endsIn, endsSoon, holdingsOf, isMine, platformOf, proofOf, sponsorOf, whoRequests, type HeldGrant, type Holding, type Proof, type Role } from "@/lib/catalog";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useApprovalSla } from "@/pages/approvals";
@@ -92,7 +93,10 @@ type Check = { busy?: boolean; error?: string; checked_at?: string; checked_live
 
 export function CatalogPage() {
   const { data, error } = usePolled(() => api<CatalogView>("/catalog"));
-  const operator = useSession().has("operators");
+  const { has, identity } = useSession();
+  const operator = has("operators");
+  const blocked = !!data && !data.can_request;
+  const { data: directory } = usePolled(blocked ? () => api<{ people: { user_id: string; display_name: string; manager_id: string | null }[] }>("/directory") : null, [blocked]);
   const sla = useApprovalSla();
   const { data: grants } = useMyGrants();
   const { data: requests } = useRequests();
@@ -128,17 +132,36 @@ export function CatalogPage() {
         <StatusBadge tone="good">Policy-routed</StatusBadge>
         <Filter value={view} onChange={setView} options={[["all", "All resources"], ["mine", `My access · ${mine}`]]} />
       </PageHeader>
-      <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
-        Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each card says who approves read and write for you, worked out
-        from the resource's own policy. A step left undecided for {sla ? slaHours(sla) : "too long"} escalates. You choose how long you need it, and every grant is
-        removed automatically when its lease ends.
+      <p className={cn("text-muted-foreground -mt-4 max-w-3xl text-sm leading-relaxed", blocked ? "mb-4" : "mb-7")}>
+        {blocked ? (
+          "Cloud projects, virtual machines, the cluster, databases and apps in the catalog. Access granted to you shows on its card with the date it ends, and is removed automatically when its lease runs out."
+        ) : (
+          <>
+            Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each card says who approves read and write for you, worked out
+            from the resource's own policy. A step left undecided for {sla ? slaHours(sla) : "too long"} escalates. You choose how long you need it, and every grant is
+            removed automatically when its lease ends.
+          </>
+        )}
       </p>
       <ErrorText>{error}</ErrorText>
+      {blocked && (
+        <p role="note" className="bg-accent/50 border-primary/20 mb-6 flex max-w-3xl items-start gap-2.5 rounded-xl border px-4 py-3 text-sm leading-relaxed">
+          <InfoIcon className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {whoRequests(sponsorOf(directory?.people, identity?.user ?? ""))}{" "}
+            <a href="#assistant" className="text-primary font-medium underline-offset-2 hover:underline">Open the assistant</a>
+          </span>
+        </p>
+      )}
 
       <MetricStrip>
-        <Metric icon={KeyRoundIcon} label="Resources" value={resources.length} hint="you can ask for" />
-        <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.paths.read === AT_ONCE).length} hint="granted at once by policy" tone="good" />
-        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="manager, then owner or security lead" />
+        <Metric icon={KeyRoundIcon} label="Resources" value={resources.length} hint={blocked ? "in the catalog" : "you can ask for"} />
+        {blocked ? (
+          <Metric icon={ShieldCheckIcon} label="Your access" value={mine} hint="granted to you" tone="good" />
+        ) : (
+          <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.paths.read === AT_ONCE).length} hint="granted at once by policy" tone="good" />
+        )}
+        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint={blocked ? "need more than one approver" : "manager, then owner or security lead"} />
         <Metric icon={PlugZapIcon} label="Live connectors" value={resources.filter((resource) => resource.connector !== "simulated").length} hint="grant for real, then revoke" />
       </MetricStrip>
 
@@ -218,20 +241,24 @@ function ResourceCard({ resource, holding, checks, onVerify, canRequest, showCon
           <StatusBadge tone={resource.connector === "simulated" ? "" : "good"}>{CONNECTOR[resource.connector] ?? resource.connector}</StatusBadge>
         )}
       </div>
-      <dl className="mt-3 grid gap-1 text-xs">
-        {rolesFor(resource).map((role) => (
-          <div key={role} className="flex gap-2">
-            <dt className="text-faint w-10 shrink-0 capitalize">{role}</dt>
-            <dd className={cn("text-muted-foreground", resource.paths[role] === AT_ONCE && "text-signal")}>{resource.paths[role]}</dd>
-          </div>
-        ))}
-      </dl>
+      {canRequest && (
+        <dl className="mt-3 grid gap-1 text-xs">
+          {rolesFor(resource).map((role) => (
+            <div key={role} className="flex gap-2">
+              <dt className="text-faint w-10 shrink-0 capitalize">{role}</dt>
+              <dd className={cn("text-muted-foreground", resource.paths[role] === AT_ONCE && "text-signal")}>{resource.paths[role]}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {(has || waiting) && holding && <YourAccess resource={resource} holding={holding} checks={checks} onVerify={onVerify} />}
-      <div className="mt-auto pt-4">
-        <Button size="sm" variant="outline" className="text-primary hover:bg-accent hover:text-primary w-full rounded-full" disabled={!canRequest} onClick={onAsk} title={canRequest ? undefined : "Contractors ask their sponsor or the service desk"}>
-          {askLabel(rolesFor(resource), holding)}
-        </Button>
-      </div>
+      {canRequest && (
+        <div className="mt-auto pt-4">
+          <Button size="sm" variant="outline" className="text-primary hover:bg-accent hover:text-primary w-full rounded-full" onClick={onAsk}>
+            {askLabel(rolesFor(resource), holding)}
+          </Button>
+        </div>
+      )}
     </article>
   );
 }

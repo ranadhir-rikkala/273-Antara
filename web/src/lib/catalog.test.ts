@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { askLabel, endsIn, endsSoon, holdingsOf, isMine, platformOf, proofOf } from "./catalog.ts";
+import { askLabel, endsIn, endsSoon, holdingsOf, isMine, platformOf, proofOf, sponsorOf, whoRequests } from "./catalog.ts";
 
 const NOW = Date.parse("2026-12-10T12:00:00Z");
 const HOUR = 3600;
@@ -117,5 +117,26 @@ describe("the request button reads for what you already hold", () => {
     const ask = { kind: "access", id: "a1", status: "Waiting on Carol Smith", open: true, role: "read", pending: true };
     assert.equal(askLabel(["read", "write"], { grants: [grant("x", "write")], pending: [ask] }), "Extend access");
     assert.equal(askLabel(["read", "write"], { grants: [], pending: [ask] }), "Request write access");
+  });
+});
+
+describe("whoRequests", () => {
+  const people = [
+    { user_id: "bob", display_name: "Bob Taylor", manager_id: "jun" },
+    { user_id: "jun", display_name: "Jun Park", manager_id: null },
+    { user_id: "lone", display_name: "Lone Wolf", manager_id: null },
+  ];
+
+  test("names the sponsor when the directory knows one", () => {
+    assert.equal(sponsorOf(people, "bob"), "Jun Park");
+    assert.equal(whoRequests("Jun Park"), "Contractors can't request access themselves. Ask your sponsor, Jun Park, to request it for you, or ask the service desk in the assistant.");
+  });
+
+  test("falls back to the service desk without a sponsor", () => {
+    assert.equal(sponsorOf(people, "lone"), null);
+    assert.equal(sponsorOf(people, "ghost"), null);
+    assert.equal(sponsorOf(undefined, "bob"), null);
+    assert.equal(sponsorOf([{ user_id: "bob", display_name: "Bob", manager_id: "gone" }], "bob"), null);
+    assert.equal(whoRequests(null), "Contractors can't request access themselves. Ask your sponsor or the service desk in the assistant to request it for you.");
   });
 });
