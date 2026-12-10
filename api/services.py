@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from agent import chain
+from agent.clarify import DURATION_CHOICES
 from api.ports import (
     AccessHoldings,
     ApprovalInbox,
@@ -439,9 +440,14 @@ def _context(
     }
 
 
+def lease_choices(lasts: int) -> list[int]:
+    return sorted({*(seconds for seconds in DURATION_CHOICES if seconds < lasts), lasts})
+
+
 def _with_lease(item: dict[str, Any], cap: int) -> dict[str, Any]:
     requested = item.get("requested_seconds")
-    return {**item, "lasts_seconds": min(requested, cap) if requested else cap, "cap_seconds": cap}
+    lasts = min(requested, cap) if requested else cap
+    return {**item, "lasts_seconds": lasts, "cap_seconds": cap, "lease_choices": lease_choices(lasts)}
 
 
 def approved_lease(outcome: DecisionOutcome, chosen: int | None) -> int | None:
@@ -509,13 +515,22 @@ OUTCOMES = {
     "DENIED": "denied",
     "REJECTED": "denied",
     "EXPIRED": "expired",
+    "CANCELLED": "withdrawn",
 }
+NOTICE_EXTRAS = ("subject_status", "escalation_level", "escalated_to", "decided_by")
+ALL_LEADS = "the security leads"
 
 
 def _with_outcome(item: Mapping[str, Any]) -> dict[str, Any]:
-    status = item.get("subject_status")
-    rest = {key: value for key, value in item.items() if key != "subject_status"}
-    return {**rest, "outcome": OUTCOMES.get(str(status)) if status else None}
+    rest = {key: value for key, value in item.items() if key not in NOTICE_EXTRAS}
+    outcome = OUTCOMES.get(str(item.get("subject_status") or ""))
+    level = int(item.get("escalation_level") or 0)
+    if outcome:
+        detail = item.get("decided_by") if outcome in ("approved", "denied") else None
+        return {**rest, "outcome": outcome, "outcome_detail": detail}
+    if level:
+        return {**rest, "outcome": "escalated", "outcome_detail": item.get("escalated_to") if level == 1 else ALL_LEADS}
+    return {**rest, "outcome": None, "outcome_detail": None}
 
 
 async def notifications_for(user: UserContext, feed: NotificationFeed) -> dict[str, Any]:

@@ -220,6 +220,45 @@ async def test_the_audit_trail_leaves_out_what_test_accounts_did_and_asked_for(d
     ]
 
 
+async def test_the_audit_trail_brings_the_requester_resource_role_and_duration_of_each_request(db) -> None:
+    store = PostgresGovernance(db)
+    grant_id = await insert_grant(db, "frank", 7200)
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO resources (resource_id, name, kind, risk) "
+            "VALUES ('vpn', 'Corporate VPN', 'network', 'medium') "
+            "ON CONFLICT (resource_id) DO NOTHING"
+        )
+        approval_id = (
+            await (
+                await conn.execute(
+                    "INSERT INTO approvals (requester_id, system, role, status, resource_id, requested_seconds) "
+                    "VALUES ('alice', 'corporate vpn', 'read', 'PENDING', 'vpn', 604800) RETURNING approval_id::text"
+                )
+            ).fetchone()
+        )[0]
+        await conn.execute(
+            "INSERT INTO audit_log (actor_id, action, detail) VALUES "
+            "('alice', 'approval.opened', jsonb_build_object('approval_id', %s::text)), "
+            "('system', 'approval.escalated', jsonb_build_object('request_id', %s::text)), "
+            "('system', 'access.revoked', jsonb_build_object('grant_id', %s::text)), "
+            "('system', 'approval.expired', '{\"request_id\": \"not-a-uuid\"}')",
+            (approval_id, approval_id, grant_id),
+        )
+    since = datetime.now(UTC) - timedelta(days=1)
+    rows = {row["action"]: row for row in await store.trail(("approval.", "access."), since, 50)}
+    asked = {"requester_id": "alice", "resource": "Corporate VPN", "role": "read", "seconds": 604800}
+    assert rows["approval.opened"]["context"] == asked
+    assert rows["approval.escalated"]["context"] == asked
+    assert rows["access.revoked"]["context"] == {
+        "requester_id": "frank",
+        "resource": "Finance ledger (BigQuery)",
+        "role": "read",
+        "seconds": 7200,
+    }
+    assert rows["approval.expired"]["context"] == {}
+
+
 async def test_a_review_holds_its_items_records_each_decision_once_and_closes_once(db) -> None:
     reviews = PostgresReviews(db)
     deadline = datetime.now(UTC) + timedelta(days=14)

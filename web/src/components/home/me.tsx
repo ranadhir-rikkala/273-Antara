@@ -6,6 +6,7 @@ import { List, StatusBadge } from "@/components/page";
 import { requestTone } from "@/components/preview";
 import { api } from "@/lib/api";
 import { remaining } from "@/lib/numerals";
+import { openSplit, requestCounts } from "@/lib/requests";
 import { usePolled } from "@/lib/session";
 import { useRequests } from "@/pages/requests";
 import { Band, Clear, Kpi, listTone, Loading, Pane, secondsUntil, Strip, WEEK } from "./frame";
@@ -20,8 +21,7 @@ export function MyHome() {
   const { data: requests } = useRequests();
   const { data: grants } = useMyGrants();
   if (!requests || !grants) return <Loading />;
-  const open = requests.filter((item) => item.open);
-  const waiting = open.filter((item) => item.status.startsWith("Waiting"));
+  const counts = requestCounts(requests);
   const ending = grants
     .map((grant) => ({ grant, left: secondsUntil(grant.expires_at) }))
     .filter((row): row is { grant: MyGrant; left: number } => row.left != null && row.left < WEEK)
@@ -50,7 +50,7 @@ export function MyHome() {
   return (
     <div className="grid gap-7">
       <Strip>
-        <Kpi label="Open requests" value={<Num value={open.length} />} foot={<><Num value={waiting.length} plain /> waiting for an approver</>} />
+        <Kpi label="Open requests" value={<Num value={counts.open} />} foot={openSplit(counts)} />
         <Kpi label="Access you hold" value={<Num value={grants.length} />} foot={<><Num value={leased} plain /> end on their own</>} />
         <Kpi
           label="Ending within 7 days"

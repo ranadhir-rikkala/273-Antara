@@ -24,6 +24,7 @@ import { AskContext } from "@/chat/welcome";
 import { api, passwordLogin, signOut } from "@/lib/api";
 import { DEMO_PEOPLE, roleOf } from "@/lib/antara";
 import { AUDIT_READERS } from "@/lib/audit";
+import { requestCounts } from "@/lib/requests";
 import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AlertsPage } from "@/pages/alerts";
@@ -42,7 +43,7 @@ import { DeskPage, useDeskQueue } from "@/pages/desk";
 import { DocumentsPage, useDocuments } from "@/pages/documents";
 import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
-import { RequestsPage, useRequests } from "@/pages/requests";
+import { RequestsPage, RequestsProvider, useRequests } from "@/pages/requests";
 
 type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts" | "governance" | "audit";
 const PAGES: Record<PageKey, ComponentType> = {
@@ -132,21 +133,23 @@ function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; ch
 
   return (
     <SidebarProvider className="bg-shell">
-      <AppSidebar page={page} startChat={startChat} />
-      <main className="flex h-svh min-w-0 flex-1 flex-col p-2 ps-0 max-md:ps-2">
-        <div className="bg-background shadow-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
-          <TopBar />
-          <div className={cn("min-h-0 flex-1", page === "assistant" ? "overflow-hidden" : "overflow-y-auto")}>
-            {identity ? <Current key={identity.user} /> : null}
-          </div>
-          {chatError && page === "assistant" && (
-            <div role="alert" className="bg-popover border-destructive/40 text-destructive absolute bottom-28 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2.5 text-sm shadow-lg">
-              {chatError}
-              <button type="button" className="text-muted-foreground hover:text-foreground" onClick={clearChatError}>Dismiss</button>
+      <RequestsProvider>
+        <AppSidebar page={page} startChat={startChat} />
+        <main className="flex h-svh min-w-0 flex-1 flex-col p-2 ps-0 max-md:ps-2">
+          <div className="bg-background shadow-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+            <TopBar />
+            <div className={cn("min-h-0 flex-1", page === "assistant" ? "overflow-hidden" : "overflow-y-auto")}>
+              {identity ? <Current key={identity.user} /> : null}
             </div>
-          )}
-        </div>
-      </main>
+            {chatError && page === "assistant" && (
+              <div role="alert" className="bg-popover border-destructive/40 text-destructive absolute bottom-28 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2.5 text-sm shadow-lg">
+                {chatError}
+                <button type="button" className="text-muted-foreground hover:text-foreground" onClick={clearChatError}>Dismiss</button>
+              </div>
+            )}
+          </div>
+        </main>
+      </RequestsProvider>
     </SidebarProvider>
   );
 }
@@ -169,7 +172,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
   const { data: docs } = useDocuments();
   const { data: approvals } = useApprovals();
   const counts: Partial<Record<PageKey, [number, boolean]>> = {
-    requests: [(requests || []).filter((item) => item.open).length, false],
+    requests: [requestCounts(requests).open, false],
     desk: [(queue || []).filter((ticket) => ticket.status === "OPEN").length, true],
     documents: [(docs || []).length, false],
     approvals: [(approvals || []).length, true],

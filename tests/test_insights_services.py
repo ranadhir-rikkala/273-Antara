@@ -627,7 +627,8 @@ async def test_activity_shows_when_and_who_with_families_and_operator_events() -
         {"key": "approval", "count": 1},
         {"key": "tool", "count": 1},
     ]
-    assert view["actions"][0] == {"key": "agent.retrieve", "count": 5}
+    assert view["actions"][0] == {"key": "agent.retrieve", "count": 5, "label": "Searched the documents"}
+    assert all(item["label"] and "." not in item["label"] for item in view["actions"])
     assert view["actors"] == [{"key": "alice", "count": 6}, {"key": "agent", "count": 4}, {"key": "bob", "count": 1}]
     assert view["ops_kinds"] == [{"key": "chaos.kill-worker", "count": 2}, {"key": "ops.reconcile", "count": 1}]
     assert view["ops_events"][0]["at"] == at(-H).isoformat()

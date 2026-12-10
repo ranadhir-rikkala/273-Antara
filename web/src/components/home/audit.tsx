@@ -3,6 +3,8 @@ import { ActionList, BarList, ChartCard, COLORS, TimeChart, timeTable } from "@/
 import { ago } from "@/components/insights/format";
 import { useInsight, values, type Access, type Activity, type Approvals } from "@/components/insights/data";
 import { Num, TimeLeft } from "@/components/num";
+import { usePeopleNames } from "@/components/person";
+import { askLine } from "@/lib/approvals";
 import { useApprovalSla } from "@/pages/approvals";
 import { Band, busy, Clear, Kpi, Loading, Pane, Strip } from "./frame";
 
@@ -12,6 +14,7 @@ export function AuditHome() {
   const { data: approvals } = useInsight<Approvals>("approvals", "30d");
   const { data: access } = useInsight<Access>("access", "30d");
   const sla = useApprovalSla();
+  const nameOf = usePeopleNames();
   if (!activity || !approvals || !access || !sla) return <Loading />;
   const a = approvals.tiles;
   const slow = approvals.pending.filter((row) => row.waiting_seconds > sla);
@@ -19,7 +22,7 @@ export function AuditHome() {
     ...access.overdue.map((row) => ({
       key: row.grant_id,
       tone: "bad" as const,
-      title: `${row.requester_id} still holds ${row.role} on ${row.system}`,
+      title: `${nameOf(row.requester_id)} still holds ${row.role} access to ${row.system}`,
       detail: "The lease ended but no revocation is on record yet",
       when: <TimeLeft seconds={row.seconds_left} />,
       href: "#insights",
@@ -27,7 +30,7 @@ export function AuditHome() {
     ...slow.map((row) => ({
       key: row.approval_id,
       tone: "warn" as const,
-      title: `${row.requester_id} asked for ${row.role} on ${row.system}`,
+      title: askLine(nameOf(row.requester_id), row.role, row.system),
       detail: row.escalated ? "Escalated, still undecided past the approval SLA" : "Still undecided past the approval SLA",
       when: <TimeLeft seconds={sla - row.waiting_seconds} late="over SLA" />,
       href: "#insights",
@@ -49,7 +52,7 @@ export function AuditHome() {
         </Pane>
         <Pane className="lg:col-span-5" title="Who decided" about="Approvals and denials by approver, last 30 days. Self-approval is refused by the API." link={{ label: "Approvals insights", insights: ["approvals", "30d"] }}>
           {approvals.approvers.length ? (
-            <BarList rows={approvals.approvers.map((row) => ({ key: row.key, label: row.key, values: [row.approved, row.denied] }))} segments={[{ key: "approved", label: "approved", color: COLORS[0] }, { key: "denied", label: "denied", color: COLORS[1] }]} />
+            <BarList rows={approvals.approvers.map((row) => ({ key: row.key, label: nameOf(row.key), values: [row.approved, row.denied] }))} segments={[{ key: "approved", label: "approved", color: COLORS[0] }, { key: "denied", label: "denied", color: COLORS[1] }]} />
           ) : (
             <Clear>No one decided anything in the last 30 days.</Clear>
           )}
@@ -66,7 +69,7 @@ export function AuditHome() {
         <Band label="Detail" className="lg:grid-cols-2">
           {activity.actions.length > 0 && (
             <Pane title="Most common actions" about="The audit actions behind the trail." link={{ label: "Audit log", insights: ["activity", "30d"] }}>
-              <BarList rows={activity.actions.map((item) => ({ key: item.key, label: item.key, values: [item.count] }))} segments={[{ key: "events", label: "events", color: COLORS[0] }]} />
+              <BarList rows={activity.actions.map((item) => ({ key: item.key, label: item.label || item.key, values: [item.count] }))} segments={[{ key: "events", label: "events", color: COLORS[0] }]} />
             </Pane>
           )}
           {activity.ops_events.length > 0 && (

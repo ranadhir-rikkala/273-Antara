@@ -131,6 +131,7 @@ async def test_approvals_include_everything_pending_and_anything_that_moved_in_t
         "now() - interval '5 minutes'), "
         "('dave', 'wiki', 'read', 'EXPIRED', false, NULL, now() - interval '5 days', now() - interval '4 days')",
     )
+    await run(db, "UPDATE approvals SET target = 'Corporate VPN' WHERE system = 'vpn'")
     rows = sorted(
         await PostgresInsights(db).approvals_since(since()), key=lambda row: (row["requester_id"], row["status"])
     )
@@ -140,7 +141,7 @@ async def test_approvals_include_everything_pending_and_anything_that_moved_in_t
         ("bob", "DENIED", False, "carol"),
     ]
     assert rows[0]["decided_at"] - rows[0]["created_at"] == timedelta(minutes=15)
-    assert {row["system"] for row in rows} == {"prod-db", "vpn", "wiki"}
+    assert {row["system"] for row in rows} == {"prod-db", "Corporate VPN", "wiki"}
     assert all(row["created_at"].tzinfo is not None for row in rows)
     assert isinstance(rows[0]["approval_id"], str)
 

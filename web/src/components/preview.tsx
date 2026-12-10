@@ -14,6 +14,7 @@ import { api, apiBlob, postJson } from "@/lib/api";
 import { DATE_TIME, audience, leaseText, minutesAgo, readable } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { usePeopleNames } from "@/components/person";
 
 // One side panel for the whole app: a document's text and file, or a request with its conversation.
 
@@ -44,6 +45,11 @@ export function PreviewProvider({ children }: { children: ReactNode }) {
   const openDocument = useCallback((id: string) => setTarget({ kind: "document", id }), []);
   const openRequest = useCallback((item: RequestItem) => setTarget({ kind: "request", item }), []);
   const value = useMemo(() => ({ openDocument, openRequest }), [openDocument, openRequest]);
+  useEffect(() => {
+    const close = () => setTarget(null);
+    window.addEventListener("hashchange", close);
+    return () => window.removeEventListener("hashchange", close);
+  }, []);
   return (
     <PreviewContext.Provider value={value}>
       {children}
@@ -477,6 +483,7 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const nameOf = usePeopleNames();
   const ticket = sent && polled && sent.comments.length > polled.comments.length ? sent : polled || sent;
   if (!ticket) return <p className="text-muted-foreground p-6 text-sm">{error || "Opening the ticket…"}</p>;
   const resolved = ticket.status === "RESOLVED";
@@ -498,17 +505,19 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
         <p className="text-muted-foreground text-xs">
           Opened {DATE_TIME.format(new Date(ticket.created_at))}
-          {ticket.assignee_id ? `, with ${ticket.assignee_id}` : ", waiting for someone on the service desk"}
+          {ticket.assignee_id ? `, with ${nameOf(ticket.assignee_id)}` : ", waiting for someone on the service desk"}
         </p>
-        <Bubble mine={ticket.requester_id === identity?.user} author={ticket.requester_id} when={ticket.created_at}>
+        <Bubble mine={ticket.requester_id === identity?.user} author={nameOf(ticket.requester_id)} when={ticket.created_at}>
           {ticket.description || "No description"}
         </Bubble>
         {ticket.comments.map((comment, index) => (
-          <Bubble key={index} mine={comment.author_id === identity?.user} author={comment.author_id} when={comment.created_at}>
+          <Bubble key={index} mine={comment.author_id === identity?.user} author={nameOf(comment.author_id)} when={comment.created_at}>
             {comment.text}
           </Bubble>
         ))}
-        {resolved && <p className="text-muted-foreground text-center text-xs">Resolved. Ask the assistant if you need something new.</p>}
+        <p role="status" className={cn("border-t pt-3 text-center text-xs", resolved ? "text-signal" : "text-muted-foreground")}>
+          {resolved ? "Status: resolved by the service desk. Ask the assistant if you need something new." : `Status: ${ticketState(ticket.status)}. Replies do not change it; the service desk marks it resolved.`}
+        </p>
       </div>
       {!resolved && (
         <form
@@ -542,6 +551,10 @@ function TicketConversation({ ticketId }: { ticketId: string }) {
       )}
     </>
   );
+}
+
+function ticketState(status: string): string {
+  return status === "IN_PROGRESS" ? "in progress with the service desk" : "open, waiting on the service desk";
 }
 
 function Bubble({ mine, author, when, children }: { mine: boolean; author: string; when: string; children: ReactNode }) {

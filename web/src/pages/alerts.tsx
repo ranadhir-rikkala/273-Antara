@@ -12,7 +12,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, minutesAgo } from "@/lib/antara";
-import { groupAlerts, type AlertGroup } from "@/lib/ops";
+import { alertLabels, groupAlerts, type AlertGroup } from "@/lib/ops";
+import { tidyText } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -217,7 +218,7 @@ function AlertItem({ alert, onOpen, title, nested }: { alert: AlertRow; onOpen: 
           <h3 className={cn("font-semibold", nested && "font-mono text-sm font-medium")}>{title || alert.name}</h3>
           {alert.fire_count > 1 && <span className="text-faint text-xs tabular-nums">×{alert.fire_count}</span>}
         </div>
-        <p className="text-muted-foreground line-clamp-2 text-sm">{alert.summary}</p>
+        <p className="text-muted-foreground line-clamp-2 text-sm">{tidyText(alert.summary)}</p>
         <p className="text-faint flex flex-wrap gap-x-3 gap-y-1 text-xs">
           <span>{alert.system || "monitoring"}</span>
           <span>{firing ? `firing since ${minutesAgo(alert.fired_at)}` : `resolved ${minutesAgo(alert.ends_at || alert.last_seen_at)}`}</span>
@@ -260,7 +261,7 @@ function AlertSheet({ alertId, onClose }: { alertId: number | null; onClose: () 
   const firing = alert?.status === "firing";
   return (
     <Sheet open={alertId !== null} onOpenChange={(next) => !next && (onClose(), setProblem(null), setNotice(null))}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-full overflow-x-hidden overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         {!alert ? (
           <div className="p-6"><ErrorText>{error || "Loading…"}</ErrorText></div>
         ) : (
@@ -271,10 +272,10 @@ function AlertSheet({ alertId, onClose }: { alertId: number | null; onClose: () 
                 <AlertState alert={alert} />
               </div>
               <SheetTitle className="font-display text-xl leading-snug">{alert.name}</SheetTitle>
-              <SheetDescription>{alert.summary}</SheetDescription>
+              <SheetDescription className="break-words">{tidyText(alert.summary)}</SheetDescription>
             </SheetHeader>
-            <div className="grid gap-6 px-6 pb-8">
-              {alert.description && <p className="text-muted-foreground text-sm leading-relaxed">{alert.description}</p>}
+            <div className="grid min-w-0 gap-6 px-6 pb-8">
+              {alert.description && <p className="text-muted-foreground text-sm leading-relaxed break-words">{tidyText(alert.description)}</p>}
               <dl className="grid grid-cols-[8.5rem_1fr] gap-x-4 gap-y-2 text-sm">
                 <Fact name="System">{alert.system || "monitoring"}</Fact>
                 <Fact name={firing ? "Firing since" : "Fired"}>{DATE_TIME.format(new Date(alert.fired_at))}</Fact>
@@ -285,10 +286,12 @@ function AlertSheet({ alertId, onClose }: { alertId: number | null; onClose: () 
                 {alert.silenced && <Fact name="Silenced until">{DATE_TIME.format(new Date(alert.silenced_until!))}</Fact>}
                 <Fact name="Incident">{alert.incident_id ? <a className="text-primary hover:underline" href="#operations">Open on Operations</a> : "none"}</Fact>
               </dl>
-              {Object.keys(alert.labels).length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(alert.labels).map(([key, value]) => (
-                    <span key={key} className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 font-mono text-[11px]">{key}={value}</span>
+              {alertLabels(alert.labels).length > 0 && (
+                <div className="flex min-w-0 flex-wrap gap-1.5">
+                  {alertLabels(alert.labels).map(([name, value]) => (
+                    <span key={name} className="bg-muted text-muted-foreground max-w-full rounded-md px-2 py-0.5 text-xs break-words">
+                      {name}: <span className="text-foreground">{value}</span>
+                    </span>
                   ))}
                 </div>
               )}
@@ -331,7 +334,7 @@ function AlertSheet({ alertId, onClose }: { alertId: number | null; onClose: () 
                       <i className={cn("absolute top-1.5 -left-[21px] size-2 rounded-full", event.kind === "fired" || event.kind === "refired" ? "bg-destructive" : event.kind === "resolved" ? "bg-signal" : "bg-primary/50")} aria-hidden />
                       <span className="font-medium">{EVENT_NAME[event.kind] ?? event.kind}</span>
                       <span className="text-faint"> · {event.actor} · {DATE_TIME.format(new Date(event.at))}</span>
-                      <p className="text-muted-foreground">{event.detail}</p>
+                      <p className="text-muted-foreground break-words">{tidyText(event.detail)}</p>
                     </li>
                   ))}
                 </ol>

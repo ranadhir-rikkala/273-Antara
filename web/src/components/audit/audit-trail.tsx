@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, apiBlob } from "@/lib/api";
 import { DATE_TIME } from "@/lib/antara";
-import { AUDIT_KINDS, AUDIT_PERIODS, csvName, detailEntries, trailQuery, type AuditFilters, type AuditKind, type AuditPeriod, type AuditRow } from "@/lib/audit";
+import { AUDIT_KINDS, AUDIT_PERIODS, csvName, rowAbout, rowFacts, rowWho, trailQuery, type AuditFilters, type AuditKind, type AuditPeriod, type AuditRow } from "@/lib/audit";
 import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -15,11 +15,6 @@ const KIND_LABEL = Object.fromEntries(AUDIT_KINDS) as Record<string, string>;
 
 function when(iso: string) {
   return DATE_TIME.format(new Date(iso));
-}
-
-function headline(row: AuditRow): string {
-  const summary = row.detail?.summary;
-  return typeof summary === "string" && summary ? summary : row.subject;
 }
 
 export function AuditTrail({ intro }: { intro?: string }) {
@@ -105,12 +100,12 @@ export function AuditTrail({ intro }: { intro?: string }) {
                         </button>
                       </td>
                       <td className="text-faint px-3 py-2 whitespace-nowrap tabular-nums">{when(row.created_at)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{row.actor_id}</td>
+                      <td className="px-3 py-2 whitespace-nowrap" title={row.actor_id}>{rowWho(row)}</td>
                       <td className="px-3 py-2">
                         <span className="block font-medium">{row.event}</span>
                         <span className="text-faint text-xs">{KIND_LABEL[row.kind] || row.kind}</span>
                       </td>
-                      <td className="text-muted-foreground max-w-xs truncate px-3 py-2 text-xs" title={headline(row)}>{headline(row) || "–"}</td>
+                      <td className="text-muted-foreground max-w-sm truncate px-3 py-2 text-xs" title={rowAbout(row)}>{rowAbout(row) || "–"}</td>
                     </tr>
                     {expanded && (
                       <tr className="bg-primary/[0.04]">
@@ -119,14 +114,21 @@ export function AuditTrail({ intro }: { intro?: string }) {
                           <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-6 gap-y-1.5 text-xs">
                             <dt className="text-muted-foreground">Time</dt>
                             <dd className="tabular-nums">{new Date(row.created_at).toLocaleString()}</dd>
-                            <dt className="text-muted-foreground">Event code</dt>
-                            <dd><code>{row.action}</code></dd>
-                            {detailEntries(row.detail).map(([name, value], index) => (
+                            <dt className="text-muted-foreground">Done by</dt>
+                            <dd>
+                              {rowWho(row)}
+                              {rowWho(row) !== row.actor_id && <span className="text-faint"> ({row.actor_id})</span>}
+                            </dd>
+                            <dt className="text-muted-foreground">What happened</dt>
+                            <dd>{row.event}</dd>
+                            {rowFacts(row).map(([name, value], index) => (
                               <Fragment key={`${name}-${index}`}>
                                 <dt className="text-muted-foreground">{name}</dt>
                                 <dd className="break-all">{value}</dd>
                               </Fragment>
                             ))}
+                            <dt className="text-muted-foreground">Event code</dt>
+                            <dd className="text-faint"><code>{row.action}</code></dd>
                             <dt className="text-muted-foreground">Record</dt>
                             <dd className="text-faint"><code>{row.audit_id}</code></dd>
                           </dl>

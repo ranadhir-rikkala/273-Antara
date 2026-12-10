@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ago, difference, elapsed, format, level, parts, relative, remaining, risk, DASH, MINUS } from "./numerals.ts";
+import { ago, difference, elapsed, format, level, parts, relative, remaining, risk, tidyText, DASH, MINUS } from "./numerals.ts";
 
 describe("parts splits a figure from its unit so the unit can sit in a muted tone", () => {
   test("counts stay whole below ten thousand and go compact above", () => {
@@ -169,5 +169,20 @@ describe("changes from a near-zero base stay readable", () => {
   test("a relative change of more than ten times reads as new", () => {
     assert.deepEqual(relative(86.94, "neither"), { trend: "up", tone: "neutral", text: "new", verdict: "changed" });
     assert.equal(relative(4.2, "up")?.text, "+420%");
+  });
+
+  test("a big rise from a real baseline reads as a multiple, not as new", () => {
+    assert.equal(relative(1959 / 128 - 1, "neither", 128)?.text, "15× more");
+    assert.equal(relative(86.94, "neither", 0.4)?.text, "new");
+    assert.equal(relative(0.3, "neither", 128)?.text, "+30%");
+  });
+});
+
+describe("tidyText rounds the long decimals monitoring writes into prose", () => {
+  test("seconds, milliseconds and bare numbers go through the shared formatter", () => {
+    assert.equal(tidyText("p95 model calls take 28.999999999999996 s"), "p95 model calls take 29 s");
+    assert.equal(tidyText("took 1234.5678 ms"), "took 1.2 s");
+    assert.equal(tidyText("ratio 0.33333333 now"), "ratio 0.3 now");
+    assert.equal(tidyText("p95 model calls take 24 s"), "p95 model calls take 24 s");
   });
 });

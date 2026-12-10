@@ -253,7 +253,11 @@ class PostgresGovernance:
         self, prefixes: Sequence[str], since: datetime, limit: int, actor: str | None = None
     ) -> list[dict[str, Any]]:
         rows = await self._fetch(
-            "SELECT * FROM ("
+            "SELECT t.audit_id, t.actor_id, t.action, t.detail, t.created_at, jsonb_strip_nulls(jsonb_build_object("
+            "'requester_id', coalesce(a.requester_id, g.requester_id), "
+            "'resource', coalesce(r.name, a.target, a.system, g.system), 'role', coalesce(a.role, g.role), "
+            "'seconds', coalesce(a.requested_seconds, round(extract(epoch FROM g.expires_at - g.granted_at))::int))) "
+            "FROM (SELECT * FROM ("
             "SELECT audit_id::text AS audit_id, actor_id, action, detail, created_at FROM audit_log "
             "WHERE created_at >= %(since)s AND action LIKE ANY(%(patterns)s) "
             "AND (%(actor)s::text IS NULL OR actor_id = %(actor)s) "
@@ -269,7 +273,12 @@ class PostgresGovernance:
             "AND 'approval.' || e.kind LIKE ANY(%(patterns)s) "
             "AND (%(actor)s::text IS NULL OR e.actor_id = %(actor)s) "
             "AND c.requester_id !~ %(tests)s AND c.subject_id !~ %(tests)s AND coalesce(e.actor_id, '') !~ %(tests)s"
-            ") AS trail ORDER BY created_at DESC, audit_id DESC LIMIT %(limit)s",
+            ") AS trail ORDER BY created_at DESC, audit_id DESC LIMIT %(limit)s) AS t "
+            "LEFT JOIN approvals a "
+            "ON a.approval_id::text = coalesce(t.detail->>'approval_id', t.detail->>'request_id') "
+            "LEFT JOIN resources r ON r.resource_id = a.resource_id "
+            "LEFT JOIN access_grants g ON g.grant_id::text = t.detail->>'grant_id' "
+            "ORDER BY t.created_at DESC, t.audit_id DESC",
             {
                 "since": since,
                 "patterns": [f"{prefix}%" for prefix in prefixes],
@@ -278,7 +287,7 @@ class PostgresGovernance:
                 "tests": TestAccounts.PATTERN,
             },
         )
-        return _rows(("audit_id", "actor_id", "action", "detail", "created_at"), rows)
+        return _rows(("audit_id", "actor_id", "action", "detail", "created_at", "context"), rows)
 
     async def record_use(self, grant_id: str, source: str, used_at: datetime) -> bool:
         return (

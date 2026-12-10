@@ -579,6 +579,23 @@ async def test_an_approval_lasts_what_the_requester_asked_for_within_the_cap() -
     ]
 
 
+async def test_an_approver_picks_from_the_same_durations_a_requester_does() -> None:
+    class Inbox(FakeInbox):
+        async def pending(self) -> list[dict[str, object]]:
+            return [
+                {"approval_id": "a1", "role": "read", "escalated": False, "requested_seconds": 30 * 86400},
+                {"approval_id": "a2", "role": "read", "escalated": False, "requested_seconds": 3 * 86400},
+                {"approval_id": "a3", "role": "read", "escalated": False, "requested_seconds": None},
+            ]
+
+    items = await services.approvals_for(CAROL, Inbox(), {"read": 2_592_000})
+    assert [item["lease_choices"] for item in items] == [
+        [3600, 86400, 604_800, 2_592_000],
+        [3600, 86400, 259_200],
+        [3600, 86400, 604_800, 2_592_000],
+    ]
+
+
 @pytest.mark.parametrize(
     ("approved", "chosen", "requested", "granted"),
     [
@@ -934,6 +951,46 @@ async def test_the_bell_says_how_a_request_it_asked_you_about_turned_out() -> No
     assert [item["outcome"] for item in bell["items"]] == ["approved", "denied", "expired", None, None]
     assert "subject_status" not in bell["items"][0]
     assert bell["unread"] == 2
+
+
+async def test_the_approver_bell_says_who_decided_and_where_an_ask_escalated_away() -> None:
+    feed = FakeNotificationFeed(
+        [
+            {
+                "notification_id": 5,
+                "read": False,
+                "subject_status": "PENDING",
+                "escalation_level": 1,
+                "escalated_to": "Dave Okafor",
+            },
+            {
+                "notification_id": 4,
+                "read": False,
+                "subject_status": "PENDING",
+                "escalation_level": 2,
+                "escalated_to": None,
+            },
+            {
+                "notification_id": 3,
+                "read": False,
+                "subject_status": "APPROVED",
+                "escalation_level": 2,
+                "decided_by": "Dave Okafor",
+            },
+            {"notification_id": 2, "read": False, "subject_status": "CANCELLED", "escalation_level": 0},
+            {"notification_id": 1, "read": False, "subject_status": "PENDING", "escalation_level": 0},
+        ]
+    )
+    bell = await services.notifications_for(CAROL, feed)
+    assert [(item["outcome"], item["outcome_detail"]) for item in bell["items"]] == [
+        ("escalated", "Dave Okafor"),
+        ("escalated", "the security leads"),
+        ("approved", "Dave Okafor"),
+        ("withdrawn", None),
+        (None, None),
+    ]
+    assert not {"escalation_level", "escalated_to", "decided_by"} & set(bell["items"][0])
+    assert bell["unread"] == 1
 
 
 async def test_notifications_are_marked_read_for_their_owner_only() -> None:

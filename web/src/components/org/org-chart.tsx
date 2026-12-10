@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { Filter } from "@/components/page";
-import { frameView } from "@/lib/org-view";
+import { frameView, visiblePort } from "@/lib/org-view";
 import { cn } from "@/lib/utils";
 import type { ActionContext, PersonAction } from "./actions";
 import { HOVER_CARD_W, PersonHoverCard } from "./hover-card";
@@ -125,7 +125,8 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
         .map((id) => layout.byId.get(id))
         .filter((node): node is Placed => !!node)
         .map((node) => ({ left: node.x, top: node.y, right: node.x + CARD_W, bottom: node.y + CARD_H }));
-      setView(frameView(layout, { w: element.clientWidth, h: element.clientHeight }, { pad: PAD, floor: READABLE, ceil: 1 }, focus));
+      const port = fullscreen ? { w: element.clientWidth, h: element.clientHeight } : visiblePort({ w: element.clientWidth, h: element.clientHeight, top: element.getBoundingClientRect().top }, window.innerHeight);
+      setView(frameView(layout, port, { pad: PAD, floor: READABLE, ceil: 1 }, focus));
       want.fit = false;
       want.focus = undefined;
     }

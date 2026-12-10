@@ -52,8 +52,8 @@ export const ComposerScope: FC = () => {
 
 /** Right of the composer's toolbar: the private model answering. */
 export const ComposerModel: FC = () => {
-  const { config } = useSession();
-  if (!config?.model) return null;
+  const { config, has } = useSession();
+  if (!config?.model || !has("operators")) return null;
   return <span className="text-faint me-1 hidden text-xs sm:inline" title="Runs inside the company network">{config.model}</span>;
 };
 

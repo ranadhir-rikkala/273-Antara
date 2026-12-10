@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { DATE_TIME, PUBLISHERS, ROLE_NAMES, UPLOAD_GROUPS, audience, audienceKind, authorOf, canUpload, readable, type AudienceKind } from "@/lib/antara";
+import { DATE_TIME, PUBLISHERS, ROLE_NAMES, UPLOAD_GROUPS, audience, audienceFilters, audienceKind, authorOf, canUpload, readable, type AudienceKind } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -46,9 +46,7 @@ export function DocumentsPage() {
   const shown = (docs || []).filter((doc) => inScope(doc) && (!wanted || readable(doc.title).toLowerCase().includes(wanted)));
   const scopes: [Shown, string][] = [
     ["all", "All"],
-    ["everyone", "Everyone"],
-    ["employees", "Employees"],
-    ["restricted", "Restricted"],
+    ...audienceFilters(docs || []),
     ...((docs || []).some((doc) => doc.owner_id === identity?.user) ? [["mine", "Added by me"] as [Shown, string]] : []),
     ...((docs || []).some((doc) => doc.status !== "READY") ? [["attention", "Not ready"] as [Shown, string]] : []),
   ];

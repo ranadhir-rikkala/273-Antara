@@ -1,8 +1,9 @@
 import { ChevronRightIcon, KeyRoundIcon, SirenIcon, TicketIcon } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { ApprovalStepper, currentStep, SlaCountdown } from "@/components/approval-timeline";
 import { TimeLeft } from "@/components/num";
 import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
+import { usePeopleNames } from "@/components/person";
 import { requestTone, usePreview, type RequestItem } from "@/components/preview";
 import { api } from "@/lib/api";
 import { DATE_TIME, leaseText, minutesAgo } from "@/lib/antara";
@@ -19,13 +20,23 @@ const KINDS = {
   incident: { name: "Incident", icon: SirenIcon, label: "Latest update" },
 };
 
-function detailLabel(item: RequestItem, label: string, user: string): string {
+function detailLabel(item: RequestItem, label: string, user: string, nameOf: (id: string) => string): string {
   if (!item.detail_by) return label;
-  return item.detail_by === user ? "Your latest reply" : `Latest reply from ${item.detail_by}`;
+  return item.detail_by === user ? "Your latest reply" : `Latest reply from ${nameOf(item.detail_by)}`;
 }
 
-export function useRequests() {
-  return usePolled(() => api<RequestItem[]>("/me/requests"));
+type Polled = { data: RequestItem[] | null; error: string | null };
+const RequestsContext = createContext<Polled | null>(null);
+
+export function RequestsProvider({ children }: { children: ReactNode }) {
+  const polled = usePolled(() => api<RequestItem[]>("/me/requests"));
+  return <RequestsContext.Provider value={polled}>{children}</RequestsContext.Provider>;
+}
+
+export function useRequests(): Polled {
+  const shared = useContext(RequestsContext);
+  const own = usePolled(shared ? null : () => api<RequestItem[]>("/me/requests"));
+  return shared ?? own;
 }
 
 export function RequestsPage() {
@@ -33,6 +44,7 @@ export function RequestsPage() {
   const { data: items, error } = useRequests();
   const { openRequest } = usePreview();
   const user = useSession().identity?.user || "";
+  const nameOf = usePeopleNames();
   const shown = (items || []).filter((item) => show === "all" || item.open);
 
   return (
@@ -62,8 +74,8 @@ export function RequestsPage() {
                     </div>
                     {item.detail && (
                       <p className="text-muted-foreground line-clamp-2 text-sm">
-                        <span className="text-faint">{detailLabel(item, kind.label, user)}: </span>
-                        {item.detail}
+                        <span className="text-faint">{detailLabel(item, kind.label, user, nameOf)}: </span>
+                        {item.kind === "access" ? item.detail : `“${item.detail}”`}
                       </p>
                     )}
                     {item.chain && item.chain.steps.length > 0 && <ApprovalStepper chain={item.chain} className="py-0.5" />}

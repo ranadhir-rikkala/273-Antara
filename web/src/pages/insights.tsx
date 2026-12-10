@@ -15,6 +15,8 @@ import { Empty, ErrorText, Filter, Page, PageHeader } from "@/components/page";
 import { IMPACT_GROUPS } from "@/components/panes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readable, ROLE_NAMES } from "@/lib/antara";
+import { askLine } from "@/lib/approvals";
+import { usePeopleNames } from "@/components/person";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ExecutiveHome } from "@/pages/home-executive";
@@ -166,11 +168,11 @@ function lines(data: SeriesData, items: [string, string, string][]): Line[] {
 }
 
 function counts(items: Count[], label = (key: string) => key) {
-  return items.map((item) => ({ key: item.key, label: label(item.key), values: [item.count] }));
+  return items.map((item) => ({ key: item.key, label: item.label || label(item.key), values: [item.count] }));
 }
 
 function countTable(items: Count[], unit: string, label = (key: string) => key) {
-  return <DataTable columns={["Name", unit]} rows={items.map((item) => [label(item.key), item.count])} />;
+  return <DataTable columns={["Name", unit]} rows={items.map((item) => [item.label || label(item.key), item.count])} />;
 }
 
 function OverviewTab({ range }: { range: Range }) {
@@ -191,7 +193,7 @@ function OverviewTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Answers served" value={<Num value={t.answers} />} delta={relative(t.answers_change, "neither")} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
+            <StatTile label="Answers served" value={<Num value={t.answers} />} delta={relative(t.answers_change, "neither", t.answers_previous)} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
             <StatTile label="Grounded in documents" value={<Num value={t.grounded_rate} kind="percent" />} sub="answered from permitted sources" />
             <StatTile label="Served from the answer cache" value={<Num value={t.cache_hit_rate} kind="percent" />} sub="answers that needed no new search" />
             <StatTile label="Documents ready" value={<Num value={t.documents_ready} />} sub={`of ${t.documents_total} · ${percent(t.embedding_coverage)} of passages embedded`} />
@@ -333,6 +335,7 @@ function DeskTab({ range }: { range: Range }) {
 
 function ApprovalsTab({ range }: { range: Range }) {
   const { data, stale, error } = useInsight<Approvals>("approvals", range);
+  const nameOf = usePeopleNames();
   const t = data?.tiles;
   const split = new Map((data?.split || []).map((item) => [item.key, item.count]));
   const parts: Part[] = [
@@ -363,8 +366,8 @@ function ApprovalsTab({ range }: { range: Range }) {
             <ChartCard title={`Decisions, ${PER[range]}`} about="Approvals, denials and requests that expired with no answer, by when they were settled." table={timeTable(data.decisions.buckets, decisionLines, range, true)}>
               <TimeChart buckets={data.decisions.buckets} series={decisionLines} range={range} stacked label="Approval decisions" />
             </ChartCard>
-            <ChartCard title="Decisions by approver" about="Who is carrying the approval load, and how often they say no." table={<DataTable columns={["Approver", "Approved", "Denied"]} rows={data.approvers.map((row) => [row.key, row.approved, row.denied])} />}>
-              <BarList rows={data.approvers.map((row) => ({ key: row.key, label: row.key, values: [row.approved, row.denied] }))} segments={[{ key: "approved", label: "approved", color: S1 }, { key: "denied", label: "denied", color: S2 }]} empty="No one decided anything in this window." />
+            <ChartCard title="Decisions by approver" about="Who is carrying the approval load, and how often they say no." table={<DataTable columns={["Approver", "Approved", "Denied"]} rows={data.approvers.map((row) => [nameOf(row.key), row.approved, row.denied])} />}>
+              <BarList rows={data.approvers.map((row) => ({ key: row.key, label: nameOf(row.key), values: [row.approved, row.denied] }))} segments={[{ key: "approved", label: "approved", color: S1 }, { key: "denied", label: "denied", color: S2 }]} empty="No one decided anything in this window." />
             </ChartCard>
             <ChartCard title="Requests by system" about="Which systems people ask to reach. A system near the top may deserve a standing role." table={countTable(data.systems, "requests")}>
               <BarList rows={counts(data.systems)} segments={[{ key: "requests", label: "requests", color: S1 }]} />
@@ -376,7 +379,7 @@ function ApprovalsTab({ range }: { range: Range }) {
               items={data.pending.map((row) => ({
                 key: row.approval_id,
                 tone: row.escalated ? "bad" : "warn",
-                title: `${row.requester_id} wants ${row.role} on ${row.system}`,
+                title: askLine(nameOf(row.requester_id), row.role, row.system),
                 detail: row.escalated ? "Escalated · waiting for a security lead" : "Waiting for a manager",
                 when: `waiting ${duration(row.waiting_seconds)}`,
                 href: "#approvals",

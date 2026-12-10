@@ -3,16 +3,18 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, postJson } from "@/lib/api";
 import { waitedFor } from "@/lib/antara";
-import { noticeOutcome } from "@/lib/approvals";
+import { noticeFoot, noticeOutcome } from "@/lib/approvals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export type Notice = { notification_id: number; kind: string; title: string; body: string; link: string; read: boolean; created_at: string; outcome?: string | null };
+export type Notice = { notification_id: number; kind: string; title: string; body: string; link: string; read: boolean; created_at: string; outcome?: string | null; outcome_detail?: string | null };
 
 const OUTCOME_LOOK: Record<string, string> = {
   Approved: "text-signal border-signal/30 bg-signal/[0.06]",
   Denied: "text-destructive border-destructive/25 bg-destructive/[0.05]",
   Expired: "text-muted-foreground border-border bg-muted",
+  Escalated: "text-waiting border-waiting/30 bg-waiting/[0.06]",
+  Withdrawn: "text-muted-foreground border-border bg-muted",
 };
 type Bell = { items: Notice[]; unread: number };
 
@@ -70,7 +72,7 @@ export function NotificationBell() {
                   </span>
                   {notice.body && <span className="text-muted-foreground line-clamp-2 ps-3.5 text-xs">{notice.body}</span>}
                   <span className="text-faint ps-3.5 text-[11px]">
-                    {waitedFor(notice.created_at)} ago{outcome ? ` · ${outcome.toLowerCase()}, nothing left to do` : ""}
+                    {waitedFor(notice.created_at)} ago{outcome ? ` · ${noticeFoot(notice)}` : ""}
                   </span>
                 </DropdownMenuItem>
               );

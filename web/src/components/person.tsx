@@ -1,4 +1,17 @@
+import { useMemo } from "react";
+import { api } from "@/lib/api";
+import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
+
+const SERVICES: Record<string, string> = { policy: "Policy", system: "Antara", agent: "Assistant" };
+
+export function usePeopleNames(): (id: string | null | undefined) => string {
+  const { data } = usePolled(() => api<{ people: { user_id: string; display_name: string }[] }>("/directory"));
+  return useMemo(() => {
+    const names = new Map((data?.people || []).map((person) => [person.user_id, person.display_name]));
+    return (id: string | null | undefined) => (id ? names.get(id) || SERVICES[id] || id : "");
+  }, [data]);
+}
 
 const TONES = ["--series-1", "--series-3", "--series-2", "--series-4"];
 

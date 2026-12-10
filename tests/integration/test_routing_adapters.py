@@ -59,6 +59,56 @@ async def test_a_notification_about_a_request_reads_back_how_the_request_stands(
     assert statuses == {"Alice asks": "DENIED", "Other": None, "Plain": None}
 
 
+async def test_an_approver_notice_reads_back_who_decided_or_where_the_request_escalated(db) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO directory_users (user_id, display_name, groups) VALUES "
+            "('t-boss', 'Bea Boss', '{managers}'), ('t-lead', 'Lee Lead', '{security-leads}') "
+            "ON CONFLICT (user_id) DO NOTHING"
+        )
+        ids = []
+        for key, status, decided in (
+            ("k-esc-1", "PENDING", None),
+            ("k-esc-2", "PENDING", None),
+            ("k-dec", "APPROVED", "t-lead"),
+        ):
+            ids.append(
+                (
+                    await (
+                        await conn.execute(
+                            "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, status, "
+                            "decided_by) "
+                            "VALUES (%s, %s, 'alice', 'vpn', 'read', %s, %s) RETURNING approval_id::text",
+                            (key, key, status, decided),
+                        )
+                    ).fetchone()
+                )[0]
+            )
+        for request_id, level, to in ((ids[0], 1, "t-boss"), (ids[1], 2, None)):
+            await conn.execute(
+                "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+                "VALUES (%s, 'access', 'alice', 'alice', 'for read access to VPN')",
+                (request_id,),
+            )
+            await conn.execute(
+                "INSERT INTO approval_steps (request_id, position, total, kind, approver_id, status, "
+                "escalation_level, escalated_to) VALUES (%s, 1, 1, 'manager', 't-mgr', 'PENDING', %s, %s)",
+                (request_id, level, to),
+            )
+    notifier, feed = PostgresNotifier(db), PostgresNotificationFeed(db)
+    for title, subject in (("Boss", ids[0]), ("Leads", ids[1]), ("Decided", ids[2])):
+        await notifier.notify(("t-mgr",), "approval", title, "", "#approvals", subject=subject)
+    await notifier.notify(("t-boss",), "approval", "Mine now", "", "#approvals", subject=ids[0])
+    rows = {item["title"]: item for item in await feed.recent("t-mgr")}
+    assert (rows["Boss"]["escalation_level"], rows["Boss"]["escalated_to"]) == (1, "Bea Boss")
+    assert (rows["Leads"]["escalation_level"], rows["Leads"]["escalated_to"]) == (2, None)
+    assert (rows["Decided"]["escalation_level"], rows["Decided"]["decided_by"]) == (0, "Lee Lead")
+    [mine] = await feed.recent("t-boss")
+    assert mine["escalation_level"] == 0
+    async with db.connection() as conn:
+        await conn.execute("DELETE FROM directory_users WHERE user_id IN ('t-boss', 't-lead')")
+
+
 async def test_the_real_resources_carry_their_connector_and_locator(db) -> None:
     resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
     assert (resources["finance-ledger"].connector, resources["finance-ledger"].locator) == (
