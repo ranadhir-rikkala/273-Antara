@@ -125,6 +125,12 @@ async def test_an_approver_routed_request_asks_why_then_for_how_long() -> None:
     assert values(when) == [str(DAY), str(7 * DAY)]
 
 
+async def test_the_approver_reads_the_users_own_reason_not_the_models() -> None:
+    question = "I need access to the production database for the billing migration"
+    turn = await settle(question, {"reason": "Needs database access"})
+    assert turn.clarify.arguments["reason"] == question
+
+
 async def test_no_duration_is_asked_when_the_policy_allows_only_one() -> None:
     request = GenerateRequest(
         "I need write access to the production database for the billing migration",

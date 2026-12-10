@@ -343,7 +343,9 @@ def _from_words(arguments: dict[str, Any], question: str) -> dict[str, Any]:
     args = dict(arguments)
     target = ACCESS_TARGET.search(question)
     args["system"] = target.group(1).strip() if target else ""
-    if not clarify.justified(question):
+    if clarify.justified(question):
+        args["reason"] = question.strip()
+    else:
         args.pop("reason", None)
     lease = clarify.lease_in(question)
     if lease:
