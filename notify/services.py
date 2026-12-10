@@ -14,6 +14,7 @@ from notify.models import (
     SENT,
     SKIPPED,
     SLACK,
+    SMS,
     TEAMS,
     WEBHOOK,
     ChannelError,
@@ -28,6 +29,7 @@ from notify.ports import Channel, DeliveryQueue, Outbox
 
 ERROR_LIMIT = 500
 DEFAULT_SMTP_PORT = "587"
+DEFAULT_SMS_API = "https://api.twilio.com"
 
 
 @dataclass(frozen=True)
@@ -203,5 +205,13 @@ def _webhook(env: Mapping[str, str]) -> dict[str, Any]:
     return {"configured": bool(url and secret), "dm": False, "rooms": [], "hints": hints}
 
 
+def _sms(env: Mapping[str, str]) -> dict[str, Any]:
+    sid, token, sender = _value(env, "SMS_ACCOUNT_SID"), _value(env, "SMS_AUTH_TOKEN"), _value(env, "SMS_FROM_NUMBER")
+    host = (_value(env, "SMS_API_URL") or DEFAULT_SMS_API).split("://", 1)[-1].split("/", 1)[0]
+    hints = [f"Twilio-compatible API at {host}"] * bool(sid or sender)
+    hints += [f"From {sender[:2]}…{sender[-4:]}"] * bool(sender) + [f"Account {mask(sid)}"] * bool(sid)
+    return {"configured": bool(sid and token and sender), "dm": False, "rooms": [], "hints": hints}
+
+
 def describe(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
-    return {SLACK: _slack(env), TEAMS: _teams(env), EMAIL: _email(env), WEBHOOK: _webhook(env)}
+    return {SLACK: _slack(env), TEAMS: _teams(env), EMAIL: _email(env), SMS: _sms(env), WEBHOOK: _webhook(env)}

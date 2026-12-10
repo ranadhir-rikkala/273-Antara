@@ -7,6 +7,7 @@ from notify.models import (
     EMAIL,
     PREVIEW,
     SLACK,
+    SMS,
     TEAMS,
     WEBHOOK,
     Category,
@@ -140,7 +141,7 @@ def _chat_probe(channel: str, dm: bool, rooms: frozenset[str], email: str, audie
     return Route(PREVIEW, f"dm:{email}", key, audience, "dm")
 
 
-def probe_route(channel: str, status: ChannelStatus, email: str, audience: str, key: str) -> Route:
+def probe_route(channel: str, status: ChannelStatus, email: str, audience: str, key: str, phone: str = "") -> Route:
     if channel == SLACK:
         return _chat_probe(SLACK, status.slack_dm, status.slack_rooms, email, audience, key)
     if channel == TEAMS:
@@ -149,6 +150,10 @@ def probe_route(channel: str, status: ChannelStatus, email: str, audience: str, 
         if status.email and email:
             return Route(EMAIL, email, key, audience, "email")
         return Route(PREVIEW, f"email:{email}", key, audience, "email")
+    if channel == SMS:
+        if status.sms and phone:
+            return Route(SMS, phone, key, audience, "sms")
+        return Route(PREVIEW, f"sms:{phone}", key, audience, "sms")
     if channel == WEBHOOK:
         if status.webhook:
             return Route(WEBHOOK, WEBHOOK_TARGET, key, "webhook", "event")
@@ -157,12 +162,13 @@ def probe_route(channel: str, status: ChannelStatus, email: str, audience: str, 
 
 
 def status_from(channels: Mapping[str, Any]) -> ChannelStatus:
-    slack, teams, email, webhook = (channels.get(name) or {} for name in (SLACK, TEAMS, EMAIL, WEBHOOK))
+    slack, teams, email, sms, webhook = (channels.get(name) or {} for name in (SLACK, TEAMS, EMAIL, SMS, WEBHOOK))
     return ChannelStatus(
         slack_dm=bool(slack.get("dm")),
         teams_dm=bool(teams.get("dm")),
         email=bool(email.get("configured")),
         webhook=bool(webhook.get("configured")),
+        sms=bool(sms.get("configured")),
         slack_rooms=frozenset(slack.get("rooms") or ()),
         teams_rooms=frozenset(teams.get("rooms") or ()),
     )

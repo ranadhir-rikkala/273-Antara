@@ -67,8 +67,11 @@ def test_only_configured_channels_are_built_and_the_preview_is_always_there() ->
         smtp_from="it@northwind.example",
         webhook_url="https://siem.example/in",
         webhook_secret="s3cret",
+        sms_account_sid="AC123",
+        sms_auth_token="token",
+        sms_from_number="+14155550199",
     )
-    assert set(everything.channels()) == {"preview", "slack", "teams", "email", "webhook"}
+    assert set(everything.channels()) == {"preview", "slack", "teams", "email", "sms", "webhook"}
     assert everything.env()["SMTP_PORT"] == "587"
     assert everything.described()["slack"]["rooms"] == ["ops"]
     assert ChannelSettings(slack_channel_people="C0PEOPLE").env().get("SLACK_CHANNEL_PEOPLE") is None

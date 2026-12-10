@@ -153,9 +153,29 @@ def test_nothing_configured_describes_every_channel_as_off() -> None:
         "slack": False,
         "teams": False,
         "email": False,
+        "sms": False,
         "webhook": False,
     }
     assert all(entry["hints"] == [] for entry in described.values())
+
+
+def test_sms_needs_an_account_a_token_and_a_sender_and_never_shows_the_token() -> None:
+    env = {
+        "SMS_ACCOUNT_SID": "AC0123456789abcdef",
+        "SMS_AUTH_TOKEN": "auth-token-secret-9999",
+        "SMS_FROM_NUMBER": "+14155550199",
+    }
+    described = services.describe(env)["sms"]
+    assert described == {
+        "configured": True,
+        "dm": False,
+        "rooms": [],
+        "hints": ["Twilio-compatible API at api.twilio.com", "From +1…0199", "Account …cdef"],
+    }
+    assert "9999" not in str(described)
+    other = services.describe({**env, "SMS_API_URL": "https://example.signalwire.com/api/laml"})["sms"]
+    assert other["hints"][0] == "Twilio-compatible API at example.signalwire.com"
+    assert services.describe({"SMS_ACCOUNT_SID": "AC1", "SMS_FROM_NUMBER": "+1"})["sms"]["configured"] is False
 
 
 def test_a_slack_webhook_reaches_the_ops_room_and_only_a_named_channel_reaches_security() -> None:

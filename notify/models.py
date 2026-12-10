@@ -6,8 +6,9 @@ SLACK = "slack"
 TEAMS = "teams"
 EMAIL = "email"
 WEBHOOK = "webhook"
+SMS = "sms"
 PREVIEW = "preview"
-TRANSPORTS = (SLACK, TEAMS, EMAIL, WEBHOOK, PREVIEW)
+TRANSPORTS = (SLACK, TEAMS, EMAIL, SMS, WEBHOOK, PREVIEW)
 
 CHAT = "chat"
 PERSONAL_CHANNELS = (CHAT, EMAIL)
@@ -62,6 +63,7 @@ class ChannelStatus:
     teams_dm: bool = False
     email: bool = False
     webhook: bool = False
+    sms: bool = False
     slack_rooms: frozenset[str] = frozenset()
     teams_rooms: frozenset[str] = frozenset()
 

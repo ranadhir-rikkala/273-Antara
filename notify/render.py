@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from notify.models import EMAIL, SLACK, TEAMS, WEBHOOK, Category, Message, Notice, Route
+from notify.models import EMAIL, SLACK, SMS, TEAMS, WEBHOOK, Category, Message, Notice, Route
 
 ORG = "Northwind Ledger IT"
 FOOTER = f"Antara, {ORG}. Choose which messages reach you under Notification settings."
@@ -18,6 +18,7 @@ CARD_SCHEMA = "http://adaptivecards.io/schemas/adaptive-card.json"
 HEADER_LIMIT = 150
 TEXT_LIMIT = 3000
 FIELD_LIMIT = 2000
+SMS_LIMIT = 320
 FIXED_TONES = {"security_escalation": "urgent", "incident": "urgent", "approval_waiting": "action", "test": "info"}
 SLACK_EMOJI = {
     "urgent": ":rotating_light:",
@@ -204,9 +205,17 @@ def event(message: Message) -> dict[str, Any]:
     }
 
 
+def sms(message: Message, to: str) -> dict[str, Any]:
+    text = _one_line(f"[Antara] {message.title}. {message.body}" if message.body else f"[Antara] {message.title}")
+    room = SMS_LIMIT - len(message.url) - 1
+    return {"to": to, "body": f"{_cut(text, room)} {message.url}"}
+
+
 def preview(route: Route, message: Message) -> dict[str, Any]:
     if route.intent == "email":
         renders = {EMAIL: email(message, route.target.removeprefix("email:"))}
+    elif route.intent == "sms":
+        renders = {SMS: sms(message, route.target.removeprefix("sms:"))}
     elif route.intent == "event":
         renders = {WEBHOOK: event(message)}
     else:
@@ -223,6 +232,8 @@ def payload(route: Route, message: Message) -> dict[str, Any]:
         return email(message, route.target)
     if route.channel == WEBHOOK:
         return event(message)
+    if route.channel == SMS:
+        return sms(message, route.target)
     return preview(route, message)
 
 

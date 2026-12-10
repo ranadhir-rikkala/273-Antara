@@ -111,6 +111,7 @@ def test_the_webhook_event_is_flat_json_with_a_stable_id() -> None:
         (Route("preview", "#ops", "k", "#ops", "room"), ["slack", "teams"]),
         (Route("preview", "email:dave@x", "k", "Dave", "email"), ["email"]),
         (Route("preview", "webhook", "k", "webhook", "event"), ["webhook"]),
+        (Route("preview", "sms:+14155550100", "k", "Dave", "sms"), ["sms"]),
     ],
 )
 def test_a_preview_keeps_every_rendering_the_intent_could_use(route: Route, keys: list[str]) -> None:
@@ -130,10 +131,23 @@ def test_a_previewed_email_is_addressed_to_the_person() -> None:
         (Route("teams", "#ops", "k", "#ops", "room"), "attachments"),
         (Route("email", "dave@x", "k", "Dave", "email"), "html"),
         (Route("webhook", "events", "k", "webhook", "event"), "category"),
+        (Route("sms", "+14155550100", "k", "Dave", "sms"), "body"),
     ],
 )
 def test_each_channel_gets_its_own_payload(route: Route, marker: str) -> None:
     assert marker in render.payload(route, message())
+
+
+def test_a_text_message_is_one_short_plain_line_with_the_link() -> None:
+    text = render.sms(message(), "+14155550100")
+    assert text["to"] == "+14155550100"
+    assert text["body"] == (
+        "[Antara] Alice asks for write access to Payroll <db>. A & B second line https://antara.example/#approvals"
+    )
+    long = render.sms(message(body="x" * 1000), "+1")["body"]
+    assert len(long) == render.SMS_LIMIT and long.endswith("https://antara.example/#approvals")
+    previewed = render.payload(Route("preview", "sms:+14155550100", "k", "Dave", "sms"), message())
+    assert previewed["renders"]["sms"]["to"] == "+14155550100"
 
 
 def test_a_teams_direct_message_names_its_recipient_for_the_workflow() -> None:

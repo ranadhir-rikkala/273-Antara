@@ -36,7 +36,18 @@ PERMANENT = frozenset(
     }
 )
 
+TWILIO_API = "https://api.twilio.com"
+SMS_UNREACHABLE = frozenset({21211, 21214, 21217, 21408, 21610, 21612, 21614})
+
 ClientFactory = Callable[[], httpx.AsyncClient]
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
 
 
 def http_client() -> httpx.AsyncClient:
@@ -222,6 +233,41 @@ class EmailChannel:
         except (smtplib.SMTPException, OSError) as error:
             raise ChannelError(f"The mail server could not be reached ({type(error).__name__})") from error
         return ChannelReceipt({"via": "smtp", "host": self._host, "message_id": mail["Message-ID"]})
+
+
+class SmsChannel:
+    def __init__(
+        self,
+        account_sid: str,
+        auth_token: str,
+        sender: str,
+        api_url: str = TWILIO_API,
+        client: ClientFactory = http_client,
+    ) -> None:
+        self._account_sid = account_sid
+        self._auth_token = auth_token
+        self._sender = sender
+        self._url = f"{api_url.rstrip('/')}/2010-04-01/Accounts/{account_sid}/Messages.json"
+        self._client = client
+
+    async def send(self, message: Outgoing) -> ChannelReceipt:
+        form = {"To": message.payload["to"], "From": self._sender, "Body": message.payload["body"]}
+        try:
+            async with self._client() as http:
+                response = await http.post(self._url, data=form, auth=(self._account_sid, self._auth_token))
+        except httpx.HTTPError as error:
+            raise ChannelError(f"The SMS provider could not be reached ({type(error).__name__})") from error
+        body = _json(response)
+        if response.status_code >= 400:
+            code = body.get("code")
+            detail = str(body.get("message") or response.text.strip())[:200]
+            raise ChannelError(
+                f"The SMS provider answered HTTP {response.status_code}: {detail}",
+                retryable=response.status_code in (408, 429) or response.status_code >= 500,
+                retry_after=_retry_after(response),
+                unreachable=code in SMS_UNREACHABLE,
+            )
+        return ChannelReceipt({"via": "sms", "sid": body.get("sid"), "status": body.get("status")})
 
 
 class PreviewChannel:

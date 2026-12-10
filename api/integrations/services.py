@@ -12,6 +12,7 @@ from notify.models import (
     PERSONAL_CHANNELS,
     PREVIEW,
     SLACK,
+    SMS,
     STATUSES,
     TEAMS,
     TRANSPORTS,
@@ -31,6 +32,7 @@ NAMES = {
     SLACK: "Slack",
     TEAMS: "Microsoft Teams",
     EMAIL: "Email",
+    SMS: "SMS",
     WEBHOOK: "Signed webhook",
     PREVIEW: "Preview sink",
 }
@@ -49,6 +51,10 @@ EXAMPLES = {
     "SMTP_USERNAME": "'it-alerts@northwind.example'",
     "SMTP_PASSWORD": "'<app password>'",
     "SMTP_FROM": "'it-alerts@northwind.example'",
+    "SMS_ACCOUNT_SID": "'AC0000000000000000000000000000000'",
+    "SMS_AUTH_TOKEN": "'<auth token>'",
+    "SMS_FROM_NUMBER": "'+14155550199'",
+    "SMS_API_URL": "'https://api.twilio.com'",
     "WEBHOOK_URL": "'https://siem.northwind.example/hooks/antara'",
     "WEBHOOK_SECRET": '"$(openssl rand -hex 32)"',
 }
@@ -61,6 +67,7 @@ KEYS = {
     ),
     TEAMS: ("TEAMS_WEBHOOK_URL", "TEAMS_WEBHOOK_URL_SECURITY", "TEAMS_WEBHOOK_URL_OPS", "TEAMS_DM_WEBHOOK_URL"),
     EMAIL: ("SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM"),
+    SMS: ("SMS_ACCOUNT_SID", "SMS_AUTH_TOKEN", "SMS_FROM_NUMBER", "SMS_API_URL"),
     WEBHOOK: ("WEBHOOK_URL", "WEBHOOK_SECRET"),
     PREVIEW: (),
 }
@@ -68,6 +75,7 @@ COMMAND_KEYS = {
     SLACK: ("SLACK_BOT_TOKEN", "SLACK_WEBHOOK_URL", "SLACK_CHANNEL_SECURITY", "SLACK_CHANNEL_OPS"),
     TEAMS: ("TEAMS_WEBHOOK_URL", "TEAMS_WEBHOOK_URL_SECURITY", "TEAMS_DM_WEBHOOK_URL"),
     EMAIL: KEYS[EMAIL],
+    SMS: ("SMS_ACCOUNT_SID", "SMS_AUTH_TOKEN", "SMS_FROM_NUMBER"),
     WEBHOOK: KEYS[WEBHOOK],
     PREVIEW: (),
 }
@@ -153,6 +161,24 @@ STEPS: dict[str, tuple[tuple[str, str], ...]] = {
         ),
         STORE_STEP,
     ),
+    SMS: (
+        (
+            "Get a number that can send SMS",
+            "In the Twilio console, buy or port a phone number with the SMS capability under Phone Numbers, then "
+            "Messaging. Any Twilio-compatible provider works; put its base URL in SMS_API_URL.",
+        ),
+        (
+            "Copy the account credentials",
+            "From the console home, copy the Account SID into SMS_ACCOUNT_SID and the Auth Token into SMS_AUTH_TOKEN. "
+            "Put the number in SMS_FROM_NUMBER in E.164 form, for example +14155550199.",
+        ),
+        (
+            "Add on-call numbers",
+            "On the Alerts page, open On-call and add each phone number in E.164 form with the lowest severity that "
+            "should page it. Trial accounts can only text numbers verified in the Twilio console.",
+        ),
+        STORE_STEP,
+    ),
     WEBHOOK: (
         (
             "Point it at your receiver",
@@ -199,6 +225,7 @@ class Probe:
     base_url: str
     now: datetime
     key: str
+    phone: str = ""
 
 
 def can_manage(user: UserContext) -> bool:
@@ -221,7 +248,9 @@ def _reach(channel: str, described: dict[str, Any]) -> list[str]:
         return ["Everything that is not connected"]
     reach = ["Direct messages"] if described.get("dm") else []
     if channel == EMAIL and described.get("configured"):
-        reach.append("Each person's directory address")
+        reach += ["Each person's directory address", "On-call alert addresses"]
+    if channel == SMS and described.get("configured"):
+        reach.append("On-call phone numbers")
     if channel == WEBHOOK and described.get("configured"):
         reach.append("Incidents, signed")
     return reach + [f"#{room}" for room in described.get("rooms", [])]
@@ -265,7 +294,7 @@ async def overview(user: UserContext, dispatchers: Dispatchers, log: DeliveryLog
     live = await dispatchers.live(LIVE_SECONDS)
     described = live[0]["channels"] if live else {}
     stats = await log.stats(STATS_HOURS)
-    every = [key for channel in (SLACK, TEAMS, EMAIL, WEBHOOK) for key in COMMAND_KEYS[channel]]
+    every = [key for channel in (SLACK, TEAMS, EMAIL, SMS, WEBHOOK) for key in COMMAND_KEYS[channel]]
     return {
         "dispatchers": live,
         "channels": [
@@ -288,7 +317,7 @@ async def send_test(
     status = routing.status_from(live[0]["channels"] if live else {})
     person = await contacts.contact(user.user_id)
     email, name = (person.email, person.display_name) if person else ("", user.user_id)
-    route = routing.probe_route(probe.channel, status, email, name, probe.key)
+    route = routing.probe_route(probe.channel, status, email, name, probe.key, probe.phone)
     notice = Notice(
         0,
         user.user_id,

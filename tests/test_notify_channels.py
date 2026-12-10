@@ -262,3 +262,67 @@ def test_a_sender_without_a_domain_still_gets_a_message_id() -> None:
 async def test_the_preview_sink_accepts_everything() -> None:
     receipt = await channels.PreviewChannel().send(outgoing("dm:dave@x", {"intent": "dm"}))
     assert receipt.detail == {"via": "preview", "intent": "dm"}
+
+
+SMS_API = "https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json"
+SMS_BODY = {"to": "+14155550100", "body": "[Antara] Queue backlog high"}
+
+
+def sms(api: Recorder, url: str = "https://api.twilio.com/") -> channels.SmsChannel:
+    return channels.SmsChannel("AC123", "auth-token", "+14155550199", url, api.client)
+
+
+async def test_sms_posts_a_form_to_the_twilio_messages_resource_with_basic_auth() -> None:
+    api = Recorder(httpx.Response(201, json={"sid": "SM1", "status": "queued"}))
+    receipt = await sms(api).send(outgoing("+14155550100", SMS_BODY))
+    [request] = api.requests
+    assert str(request.url) == SMS_API
+    assert request.headers["authorization"].startswith("Basic ")
+    assert parse_qs(request.content.decode()) == {
+        "To": ["+14155550100"],
+        "From": ["+14155550199"],
+        "Body": ["[Antara] Queue backlog high"],
+    }
+    assert receipt.detail == {"via": "sms", "sid": "SM1", "status": "queued"}
+
+
+@pytest.mark.parametrize(
+    ("answer", "retryable", "unreachable"),
+    [
+        (httpx.Response(400, json={"code": 21211, "message": "Invalid 'To' Phone Number"}), False, True),
+        (httpx.Response(400, json={"code": 21610, "message": "Unsubscribed recipient"}), False, True),
+        (httpx.Response(401, json={"code": 20003, "message": "Authenticate"}), False, False),
+        (httpx.Response(429, json={"code": 20429, "message": "Too Many Requests"}), True, False),
+        (httpx.Response(503, text="unavailable"), True, False),
+    ],
+)
+async def test_sms_provider_answers_decide_whether_to_retry(
+    answer: httpx.Response, retryable: bool, unreachable: bool
+) -> None:
+    with pytest.raises(ChannelError) as raised:
+        await sms(Recorder(answer)).send(outgoing("+14155550100", SMS_BODY))
+    assert (raised.value.retryable, raised.value.unreachable) == (retryable, unreachable)
+    assert f"HTTP {answer.status_code}" in str(raised.value)
+
+
+async def test_sms_carries_retry_after_and_retries_network_failures() -> None:
+    limited = Recorder(httpx.Response(429, headers={"retry-after": "7"}, json={"code": 20429}))
+    with pytest.raises(ChannelError) as raised:
+        await sms(limited).send(outgoing("+14155550100", SMS_BODY))
+    assert raised.value.retry_after == 7.0
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    def client() -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(down))
+
+    with pytest.raises(ChannelError) as failed:
+        await channels.SmsChannel("AC123", "t", "+1", client=client).send(outgoing("+14155550100", SMS_BODY))
+    assert failed.value.retryable is True and "could not be reached" in str(failed.value)
+
+
+async def test_sms_works_with_any_twilio_compatible_base_url() -> None:
+    api = Recorder(httpx.Response(200, json={"sid": "SM2"}))
+    await sms(api, "https://example.signalwire.com/api/laml").send(outgoing("+14155550100", SMS_BODY))
+    assert str(api.requests[0].url) == "https://example.signalwire.com/api/laml/2010-04-01/Accounts/AC123/Messages.json"

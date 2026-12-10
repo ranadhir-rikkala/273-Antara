@@ -38,7 +38,14 @@ async def test_operators_see_the_integrations_overview(setup) -> None:
     http, _, _ = setup
     response = await http.get("/integrations", headers=ERIN)
     assert response.status_code == 200
-    assert [card["key"] for card in response.json()["channels"]] == ["slack", "teams", "email", "webhook", "preview"]
+    assert [card["key"] for card in response.json()["channels"]] == [
+        "slack",
+        "teams",
+        "email",
+        "sms",
+        "webhook",
+        "preview",
+    ]
     denied = await http.get("/integrations", headers=ALICE)
     assert denied.status_code == 403 and "operators and security leads" in denied.json()["detail"]
     assert (await http.get("/integrations")).status_code == 401
