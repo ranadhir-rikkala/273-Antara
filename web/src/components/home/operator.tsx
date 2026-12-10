@@ -3,13 +3,15 @@ import { relative } from "@/components/insights/format";
 import { useInsight, values, type Overview } from "@/components/insights/data";
 import { Num, StatusIcon } from "@/components/num";
 import { api } from "@/lib/api";
-import { groupAlerts, nodeLabels, podAlerts } from "@/lib/ops";
+import { tidyText } from "@/lib/numerals";
+import { groupAlerts, modelAlerts, modelTile, nodeLabels, podAlerts } from "@/lib/ops";
 import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { AlertRow } from "@/pages/alerts";
 import { Band, busy, Clear, Kpi, Loading, Pane, Strip } from "./frame";
 
 const ALERT_TONE: Record<string, "bad" | "warn" | ""> = { critical: "bad", error: "bad", warning: "warn", info: "" };
+const TONE_TEXT = { good: "text-num-good", warn: "text-num-warn", bad: "text-num-bad" };
 
 type Pod = { name: string; app: string; ready: boolean; terminating: boolean; restarts: number; node: string | null };
 type NodeRow = { name: string; ready: boolean; schedulable: boolean; control_plane: boolean };
@@ -69,6 +71,7 @@ export function OperatorHome() {
   if (!state && !error && !overview) return <Loading />;
   const summary = state?.summary;
   const rejected = state?.metrics ? (state.metrics.rejected_429 ?? 0) + (state.metrics.model_busy_429 ?? 0) : null;
+  const counted = state?.metrics ? state.metrics.rejected_429 != null || state.metrics.model_busy_429 != null : false;
   const pods = state?.pods || [];
   const nodes = state?.nodes || [];
   const queues = (state?.queues || []).filter((queue) => !queue.error);
@@ -76,6 +79,8 @@ export function OperatorHome() {
   const alerts = firing?.alerts || [];
   const groups = groupAlerts(alerts);
   const podAlerting = podAlerts(alerts);
+  const modelFiring = modelAlerts(alerts);
+  const model = modelTile(state?.model, modelFiring);
   const labels = nodeLabels(nodes.map((node) => node.name));
   return (
     <div className="grid gap-7">
@@ -91,14 +96,22 @@ export function OperatorHome() {
           label="Rejected with 429"
           value={<Num value={rejected} />}
           tone={rejected == null ? "neutral" : rejected > 0 ? "warn" : "good"}
-          foot={state?.metrics ? <>API <Num value={state.metrics.rejected_429} plain /> · model <Num value={state.metrics.model_busy_429} plain /></> : "metrics unavailable here"}
+          foot={
+            !state?.metrics ? (
+              "metrics unavailable here"
+            ) : counted ? (
+              <>API <Num value={state.metrics.rejected_429 ?? 0} plain /> · model <Num value={state.metrics.model_busy_429 ?? 0} plain /></>
+            ) : (
+              <span title="The counters appear in SigNoz after the first rejection since the pods started">no rejections recorded yet</span>
+            )
+          }
         />
         <Kpi label="Open incidents" value={<Num value={summary?.incidents_open ?? overview?.tiles.incidents_open} />} tone={(summary?.incidents_open ?? overview?.tiles.incidents_open) ? "warn" : "good"} foot={overview ? <><Num value={overview.tiles.incident_reports_open} plain /> reports folded in</> : undefined} />
         <Kpi
           label="Model"
-          value={state?.model ? <span className={state.model.ok ? "text-num-good" : "text-num-bad"}>{state.model.ok ? "Serving" : "Down"}</span> : <Num value={null} />}
-          tone={state?.model ? (state.model.ok ? "good" : "bad") : "neutral"}
-          foot="through the model gateway"
+          value={model ? <span className={TONE_TEXT[model.tone]}>{model.word}</span> : <Num value={null} />}
+          tone={model?.tone ?? "neutral"}
+          foot={modelFiring.length ? <a href="#alerts" className="text-num-warn hover:underline">{modelFiring[0].name}{modelFiring.length > 1 ? ` +${modelFiring.length - 1}` : ""} firing</a> : "through the model gateway"}
         />
       </Strip>
       <Band label="Needs your action" className="lg:grid-cols-12">
@@ -113,7 +126,7 @@ export function OperatorHome() {
                     key: group.name,
                     tone: ALERT_TONE[group.severity] ?? "",
                     title: many ? `${group.name} · ${group.alerts.length} firing` : group.name,
-                    detail: many ? group.subjects.join(", ") || first.summary : first.summary,
+                    detail: tidyText(many ? group.subjects.join(", ") || first.summary : first.summary),
                     when: `firing ${relative(first.fired_at)}`,
                     href: "#alerts",
                   };

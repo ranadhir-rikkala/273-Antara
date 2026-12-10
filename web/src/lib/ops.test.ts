@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { groupAlerts, nodeLabels, podAlerts } from "./ops.ts";
+import { alertLabels, groupAlerts, modelAlerts, modelTile, nodeLabels, podAlerts } from "./ops.ts";
 
 const alert = (name: string, severity: string, subject: string, system = "kubernetes") => ({ name, severity, subject, system, summary: `${subject} is unwell` });
 
@@ -48,5 +48,43 @@ describe("nodeLabels drops the prefix every node name shares", () => {
   test("a single node, or names with nothing in common, stay whole", () => {
     assert.deepEqual(nodeLabels(["antara-server"]), { "antara-server": "antara-server" });
     assert.deepEqual(nodeLabels(["alpha", "beta"]), { alpha: "alpha", beta: "beta" });
+  });
+});
+
+describe("the alert drawer shows the labels a person can use", () => {
+  test("internal and repeated labels are hidden and keys read as words", () => {
+    const labels = {
+      kind: "chat",
+      ruleId: "01a25eb9",
+      ruleSource: "http://localhost:8000/signoz/alerts/overview?ruleId=01a25eb9",
+      system: "model-gateway",
+      severity: "warning",
+      alertname: "Model calls slow",
+      "threshold.name": "warning",
+      "service.name": "gateway",
+      __name__: "x",
+    };
+    assert.deepEqual(alertLabels(labels), [
+      ["Kind", "chat"],
+      ["Service name", "gateway"],
+    ]);
+  });
+});
+
+describe("model alerts are told apart from the rest", () => {
+  test("alerts on the model gateway or about model calls count", () => {
+    const alerts = [alert("Model calls slow", "warning", "chat", "model-gateway"), alert("Pod restarting", "error", "api"), alert("Ollama down", "critical", "x", "ollama")];
+    assert.deepEqual(modelAlerts(alerts).map((item) => item.name), ["Model calls slow", "Ollama down"]);
+  });
+});
+
+describe("the model tile agrees with the alerts", () => {
+  const slow = [alert("Model calls slow", "warning", "chat", "model-gateway")];
+
+  test("serving only when the gateway answers and no model alert fires", () => {
+    assert.deepEqual(modelTile({ ok: true }, []), { word: "Serving", tone: "good" });
+    assert.deepEqual(modelTile({ ok: true }, slow), { word: "Degraded", tone: "warn" });
+    assert.deepEqual(modelTile({ ok: false }, slow), { word: "Down", tone: "bad" });
+    assert.equal(modelTile(undefined, slow), null);
   });
 });
