@@ -19,6 +19,7 @@ from agent.postgres import (
 )
 from agent.tools import genai_tool
 from api.directory.postgres import PostgresDirectory
+from api.lifecycle.postgres import PostgresBirthrights
 from common import gcp
 from common.config import settings
 from common.connectors import KubernetesRbacConnector
@@ -143,6 +144,7 @@ async def open_approval(request: ApprovalOpenRequest) -> str:
         PostgresDirectory(db),
         PostgresResources(db),
         PostgresNotifier(db),
+        PostgresBirthrights(db),
     )
 
 

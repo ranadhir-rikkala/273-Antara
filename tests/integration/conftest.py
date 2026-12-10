@@ -5,6 +5,7 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 
 TABLES = (
+    "lifecycle_steps, lifecycle_events, scim_group_members, "
     "alert_events, alerts, oncall_contacts, notifier_replicas, notification_preferences, deliveries, "
     "notifications, role_changes, ops_events, answer_cache, incident_updates, incident_reports, incidents, "
     "access_grants, approvals, tickets, "

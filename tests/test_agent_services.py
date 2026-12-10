@@ -5,6 +5,7 @@ import pytest
 from agent import services
 from common.models import (
     ApprovalOpenRequest,
+    BirthrightPolicy,
     CachedAnswer,
     CacheLookupRequest,
     CacheStoreRequest,
@@ -27,6 +28,7 @@ from tests.fakes import (
     FakeAnswerCache,
     FakeApprovalStore,
     FakeAudit,
+    FakeBirthrights,
     FakeDirectory,
     FakeGrantRecords,
     FakeIncidentUnitOfWork,
@@ -837,3 +839,53 @@ async def test_verifying_asks_the_real_system() -> None:
     assert (await services.verify_access("g-1", {"gcs": FakeConnector(live=False)}, records))["live"] is False
     assert await services.verify_access("g-1", {}, records) is None
     assert await services.verify_access("g-unknown", {"gcs": FakeConnector()}, records) is None
+
+
+PROD_READS = BirthrightPolicy("finance-prod", "prod-db", "read", department="Finance", description="Ledger checks")
+
+
+def _birthright(system: str, role: str = "read") -> ApprovalOpenRequest:
+    request = _access(system, role)
+    return replace(request, call=replace(request.call, arguments={**request.call.arguments, "birthright": "yes"}))
+
+
+async def test_a_birthright_request_the_person_is_entitled_to_is_approved_by_policy_and_says_so() -> None:
+    store, audit, notifier = FakeApprovalStore(), FakeAudit(), FakeNotifier()
+    birthrights = FakeBirthrights([PROD_READS])
+    approval_id = await services.open_approval(
+        _birthright("the production database"), store, audit, FakeDirectory(), FakeResources(), notifier, birthrights
+    )
+    assert store.routes[approval_id].auto_approve is True and notifier.sent == []
+    assert await services.apply_policy(approval_id, store, audit, notifier) is True
+    title, body = notifier.sent[0][2], notifier.sent[0][3]
+    assert title == "Read access to Production database was approved by policy"
+    assert body == "Birthright access for the Finance department, granted by policy."
+
+
+async def test_a_birthright_marker_without_an_entitlement_goes_to_a_person() -> None:
+    store, notifier = FakeApprovalStore(), FakeNotifier()
+    birthrights = FakeBirthrights([PROD_READS])
+    approval_id = await services.open_approval(
+        _birthright("the production database", "write"),
+        store,
+        FakeAudit(),
+        FakeDirectory(),
+        FakeResources(),
+        notifier,
+        birthrights,
+    )
+    assert (store.routes[approval_id].auto_approve, store.routes[approval_id].approver_id) == (False, "carol")
+
+
+async def test_an_ordinary_request_never_reads_the_birthright_policies() -> None:
+    store, birthrights = FakeApprovalStore(), FakeBirthrights([PROD_READS])
+    approval_id = await services.open_approval(
+        _access("the production database"),
+        store,
+        FakeAudit(),
+        FakeDirectory(),
+        FakeResources(),
+        FakeNotifier(),
+        birthrights,
+    )
+    assert store.routes[approval_id].auto_approve is False and birthrights.reads == 0

@@ -27,6 +27,8 @@ from agent.workflows import (
     RevokeAccessWorkflow,
     VerifyAccessWorkflow,
 )
+from api.lifecycle.activities import ACTIVITIES as LIFECYCLE_ACTIVITIES
+from api.lifecycle.workflows import JoinerWorkflow, LeaverWorkflow, MoverWorkflow
 from common.config import settings
 from common.queues import AGENT, TOOLS
 from common.temporal_client import connect
@@ -39,7 +41,15 @@ async def main() -> None:
         worker = Worker(
             client,
             task_queue=TOOLS,
-            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow, VerifyAccessWorkflow, RevokeAccessWorkflow],
+            workflows=[
+                IncidentReportWorkflow,
+                AccessLeaseWorkflow,
+                VerifyAccessWorkflow,
+                RevokeAccessWorkflow,
+                JoinerWorkflow,
+                MoverWorkflow,
+                LeaverWorkflow,
+            ],
             activities=[
                 revoke_access,
                 execute_tool,
@@ -50,6 +60,7 @@ async def main() -> None:
                 report_incident,
                 verify_access,
                 check_eligibility,
+                *LIFECYCLE_ACTIVITIES,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),

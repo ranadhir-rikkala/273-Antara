@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState, type ComponentType, type ReactNode } fr
 import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { canAskFor, canSeeAccess, isSelf, type ActionContext, type PeopleExtension, type PersonAction, type ProfileTab } from "@/components/org/actions";
 import { buildOrg, type DirectoryView, type Person, type RoleChange } from "@/components/org/model";
+import { LIFECYCLE } from "@/components/lifecycle/extension";
 import { OrgChart } from "@/components/org/org-chart";
 import { Avatar, DepartmentChip } from "@/components/org/person-bits";
 import { PersonPanel } from "@/components/org/person-panel";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 export type { DirectoryView, Person, RoleChange };
 
-const EXTENSIONS: PeopleExtension[] = [];
+const EXTENSIONS: PeopleExtension[] = [LIFECYCLE];
 
 const PRIVILEGED = new Set(["security-leads", "operators"]);
 const STATUS_TONE: Record<RoleChange["status"], Tone> = { PENDING: "warn", APPROVED: "good", REJECTED: "bad" };

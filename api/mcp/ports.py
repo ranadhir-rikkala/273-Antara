@@ -1,6 +1,6 @@
 from typing import Any, Protocol
 
-from common.models import DirectoryEntry, Resource, UserContext
+from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
 
 Row = dict[str, Any]
 
@@ -25,3 +25,7 @@ class Operations(Protocol):
     async def approvals(self, actor: UserContext) -> list[Row]: ...
 
     async def decide(self, actor: UserContext, approval_id: str, approve: bool, note: str) -> Row: ...
+
+    async def lifecycle_preview(self, actor: UserContext, ask: LifecycleAsk) -> Row: ...
+
+    async def lifecycle_start(self, actor: UserContext, ask: LifecycleAsk) -> Row: ...

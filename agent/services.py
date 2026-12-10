@@ -12,6 +12,7 @@ from agent.ports import (
     AnswerCache,
     ApprovalStore,
     AuditLog,
+    Birthrights,
     ChatModel,
     Embedder,
     GrantRecords,
@@ -83,6 +84,9 @@ APPROVAL_NOTICE = "approval"
 REQUEST_ACCESS = "request_access"
 APPROVALS_LINK = "#approvals"
 REQUESTS_LINK = "#requests"
+POLICY_BODY = (
+    "Low-risk read access is pre-approved, so nobody had to sign off. The grant is on a lease and ends by itself."
+)
 UNSAFE_ANSWER = "I can't help with that safely. Please contact the IT helpdesk directly."
 NOT_FOUND_ANSWER = "I couldn't find that in company documents. Try rephrasing, or ask the IT helpdesk."
 HOLLOW_RETRY = "Answer the question in one or two full sentences using the passages, then cite them like [1]."
@@ -532,12 +536,18 @@ async def execute_tool(request: ToolRequest, unit_of_work: ToolUnitOfWork) -> To
     return ToolResult(idempotency_key=key, status="COMPLETED", output=output)
 
 
-async def _route(request: ApprovalOpenRequest, people: People, resources: Resources) -> tuple[ApprovalRoute, str]:
+async def _route(
+    request: ApprovalOpenRequest, people: People, resources: Resources, birthrights: Birthrights | None
+) -> tuple[ApprovalRoute, str]:
     system = str(request.call.arguments.get("system") or "").strip()
     role = str(request.call.arguments.get("role") or "read")
     requester = await people.get(request.user.user_id)
     manager = await people.get(requester.manager_id) if requester and requester.manager_id else None
-    route = routing.route_access(requester, manager, routing.match_resource(system, await resources.all()), role)
+    resource = routing.match_resource(system, await resources.all())
+    entitlement = None
+    if birthrights is not None and request.call.arguments.get("birthright"):
+        entitlement = routing.birthright(requester, resource, role, await birthrights.all())
+    route = routing.route_access(requester, manager, resource, role, entitlement)
     name = requester.display_name if requester else request.user.user_id
     return (route if route.target else replace(route, target=system or "a system")), name
 
@@ -567,8 +577,9 @@ async def open_approval(
     people: People,
     resources: Resources,
     notifier: Notifier,
+    birthrights: Birthrights | None = None,
 ) -> str:
-    route, name = await _route(request, people, resources)
+    route, name = await _route(request, people, resources, birthrights)
     approval_id, created = await store.open(
         request.approval_key, request.run_id, request.user.user_id, request.call, route
     )
@@ -599,7 +610,7 @@ async def apply_policy(approval_id: str, store: ApprovalStore, audit: AuditLog, 
         (summary.requester_id,),
         APPROVAL_NOTICE,
         f"{summary.role.capitalize()} access to {summary.target} was approved by policy",
-        "Low-risk read access is pre-approved, so nobody had to sign off. The grant is on a lease and ends by itself.",
+        summary.note if summary.note.startswith(routing.BIRTHRIGHT) else POLICY_BODY,
         REQUESTS_LINK,
     )
     return True

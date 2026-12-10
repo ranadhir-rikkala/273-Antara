@@ -189,7 +189,12 @@ async def test_an_approval_keeps_its_route_and_policy_can_approve_it(db) -> None
     approval_id, _ = await store.open("run-21:0", "run-21", "alice", ToolCall("request_access", {"role": "read"}), auto)
     manual, _ = await store.open("run-22:0", "run-22", "alice", ToolCall("request_access", {"role": "read"}), ROUTE)
     approved = await store.auto_approve(approval_id)
-    assert (approved.requester_id, approved.target, approved.role) == ("alice", "Jira", "read")
+    assert (approved.requester_id, approved.target, approved.role, approved.note) == (
+        "alice",
+        "Jira",
+        "read",
+        "Pre-approved",
+    )
     assert await store.auto_approve(approval_id) is None
     assert await store.auto_approve(manual) is None
     async with db.connection() as conn:

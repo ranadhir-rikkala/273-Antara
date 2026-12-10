@@ -4,8 +4,9 @@ from typing import Any
 
 from agent import clarify
 from api.access.services import AccessError
+from api.lifecycle.services import LifecycleError
 from api.mcp.ports import Operations, Row
-from common.models import DirectoryEntry, Resource, UserContext
+from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER = {"name": "antara", "title": "Antara access and helpdesk", "version": "1.0.0"}
@@ -23,6 +24,9 @@ NEEDS = {
     "reason": "why it is needed; the approver reads it",
     "approval_id": "from list_approvals",
     "decision": "approve or deny",
+    "name": "the new person's full name",
+    "department": "the department they join, for example Finance",
+    "person": "who, by name or user id",
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
@@ -43,6 +47,8 @@ PERSON = _text("A person's name or user id; leave out for yourself")
 RESOURCE = _text("A resource id, name or alias, for example finance-ledger")
 REASON = _text("Why, in a sentence; the approver and the person read it")
 GRANT_ID = _text("The grant id from get_access or who_has_access")
+CONFIRM = _text("Leave out to see exactly what will change; send true to go ahead", "boolean")
+MANAGER = _text("Their manager's name or user id")
 
 
 @dataclass(frozen=True)
@@ -146,6 +152,49 @@ TOOLS = (
         },
         ("approval_id", "decision"),
         read_only=False,
+    ),
+    McpTool(
+        "onboard_person",
+        "Onboard a person",
+        "Add a joiner to the directory. Their department's birthright access is granted at once through the normal "
+        "request path. Without confirm it only shows what they will get.",
+        {
+            "name": _text("Full name"),
+            "user_id": _text("Sign-in id; defaults to the first name in lowercase"),
+            "title": _text("Job title"),
+            "department": _text("Department, for example Finance"),
+            "manager": MANAGER,
+            "contractor": _text("true for a contractor, who gets no automatic access", "boolean"),
+            "confirm": CONFIRM,
+        },
+        ("name", "department"),
+        read_only=False,
+    ),
+    McpTool(
+        "move_person",
+        "Move a person",
+        "Change someone's department, title or manager. New birthright access is granted, access only the old role "
+        "justified ends after a short overlap, and their open requests follow them. Without confirm it only previews.",
+        {
+            "person": PERSON,
+            "department": _text("Their new department"),
+            "title": _text("Their new title"),
+            "manager": MANAGER,
+            "reason": REASON,
+            "confirm": CONFIRM,
+        },
+        ("person", "reason"),
+        read_only=False,
+    ),
+    McpTool(
+        "offboard_person",
+        "Offboard a person",
+        "A leaver: disable sign-in, revoke every live grant on the real systems, cancel their open requests and hand "
+        "their approvals, resources and reports to their manager. Without confirm it only previews.",
+        {"person": PERSON, "reason": REASON, "confirm": CONFIRM},
+        ("person", "reason"),
+        read_only=False,
+        destructive=True,
     ),
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -362,6 +411,83 @@ async def decide_approval(arguments: Mapping[str, Any], actor: UserContext, ops:
     return f"Approval {approval_id} is {outcome['status']}.", outcome
 
 
+def _names(items: list[dict[str, Any]]) -> str:
+    return "; ".join(f"{item['role']} on {item.get('name') or item.get('system')}" for item in items) or "nothing"
+
+
+def _preview_text(plan: Row) -> str:
+    who = plan["display_name"]
+    lines: list[str] = []
+    if plan["kind"] == "joiner":
+        lines.append(f"Onboarding {who} grants {_names(plan['grants'])} by birthright.")
+    elif plan["kind"] == "mover":
+        lines.append(f"Moving {who} grants {_names(plan['grants'])}.")
+        minutes = max(1, plan["overlap_seconds"] // 60)
+        lines.append(f"After a {minutes}-minute overlap it removes {_names(plan['revokes'])}.")
+        if plan["keeps"]:
+            lines.append(f"Their new manager is asked to review {_names(plan['keeps'])}.")
+        if plan["reroutes"]:
+            lines.append(f"{_plural(plan['reroutes'], 'open request moves', 'open requests move')} to the new manager.")
+    else:
+        lines.append(f"Offboarding {who} disables sign-in and removes {_names(plan['revokes'])}.")
+        lines.append(
+            f"It cancels {_plural(plan['cancels'], 'open request', 'open requests')} and hands "
+            f"{_plural(plan['owed'], 'approval', 'approvals')}, {_plural(len(plan['owned']), 'resource', 'resources')} "
+            f"and {_plural(len(plan['reports']), 'report', 'reports')} to {plan['handover_name']}."
+        )
+    return " ".join(lines + plan["notes"])
+
+
+def _confirmed(arguments: Mapping[str, Any]) -> bool:
+    value = arguments.get("confirm")
+    return value is True or str(value).strip().lower() == "true"
+
+
+async def _lifecycle(
+    ask: LifecycleAsk, arguments: Mapping[str, Any], actor: UserContext, ops: Operations
+) -> tuple[str, Row]:
+    if not _confirmed(arguments):
+        preview = await ops.lifecycle_preview(actor, ask)
+        text = _preview_text(preview["plan"]) + " Nothing has changed yet; call again with confirm: true to go ahead."
+        return text, preview
+    started = await ops.lifecycle_start(actor, ask)
+    verb = {"joiner": "Onboarding", "mover": "Moving", "leaver": "Offboarding"}[ask.kind]
+    name, event = started["plan"]["display_name"], started["event_id"]
+    return f"{verb} {name} has started. Its timeline is on People (event {event}).", started
+
+
+async def _manager(arguments: Mapping[str, Any], ops: Operations) -> str:
+    query = str(arguments.get("manager") or "").strip()
+    return resolve_person(query, await ops.people()).user_id if query else ""
+
+
+async def onboard_person(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
+    name = str(arguments["name"]).strip()
+    user_id = str(arguments.get("user_id") or name.split()[0]).strip().lower()
+    group = "contractors" if str(arguments.get("contractor") or "").lower() == "true" else "employees"
+    manager = await _manager(arguments, ops) or (actor.user_id if "managers" in actor.groups else "")
+    ask = LifecycleAsk(
+        "joiner", user_id, name, str(arguments.get("title") or ""), str(arguments["department"]), manager, group
+    )
+    return await _lifecycle(ask, arguments, actor, ops)
+
+
+async def move_person(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
+    person = resolve_person(str(arguments["person"]), await ops.people())
+    department, title = str(arguments.get("department") or ""), str(arguments.get("title") or "")
+    manager = await _manager(arguments, ops)
+    if not (department or title or manager):
+        raise Clarify(f"What changes for {person.display_name}: the department, the title or the manager?")
+    ask = LifecycleAsk("mover", person.user_id, "", title, department, manager, reason=str(arguments["reason"]))
+    return await _lifecycle(ask, arguments, actor, ops)
+
+
+async def offboard_person(arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> tuple[str, Row]:
+    person = resolve_person(str(arguments["person"]), await ops.people())
+    ask = LifecycleAsk("leaver", person.user_id, reason=str(arguments["reason"]))
+    return await _lifecycle(ask, arguments, actor, ops)
+
+
 HANDLERS: dict[str, Handler] = {
     "whoami": whoami,
     "find_people": find_people,
@@ -374,6 +500,9 @@ HANDLERS: dict[str, Handler] = {
     "verify_access": verify_access,
     "list_approvals": list_approvals,
     "decide_approval": decide_approval,
+    "onboard_person": onboard_person,
+    "move_person": move_person,
+    "offboard_person": offboard_person,
 }
 
 
@@ -387,7 +516,7 @@ async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext,
         return _problem("Before I do that I need: " + ", ".join(f"{key} ({NEEDS[key]})" for key in missing) + ".")
     try:
         text, data = await HANDLERS[name](arguments, actor, ops)
-    except (Clarify, AccessError) as problem:
+    except (Clarify, AccessError, LifecycleError) as problem:
         return _problem(str(problem))
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
 

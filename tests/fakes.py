@@ -11,8 +11,10 @@ from api.alerts.models import Alert, Contact, Event, Signal
 from common.models import (
     ApprovalRoute,
     ApprovalSummary,
+    BirthrightPolicy,
     CachedAnswer,
     ChunkResult,
+    DirectoryAccount,
     DirectoryEntry,
     IncidentResult,
     IngestRequest,
@@ -20,6 +22,7 @@ from common.models import (
     QueueStats,
     Resource,
     RoleChange,
+    ScimGroup,
     ToolCall,
 )
 from ingest.services import CorruptDocumentError
@@ -168,7 +171,7 @@ class FakeApprovalStore:
         if created:
             self.routes[approval_id] = route
             role = str(call.arguments.get("role") or "read")
-            self.summaries[approval_id] = ApprovalSummary(approval_id, requester_id, route.target, role)
+            self.summaries[approval_id] = ApprovalSummary(approval_id, requester_id, route.target, role, route.note)
             self.pending.add(approval_id)
         return approval_id, created
 
@@ -627,6 +630,16 @@ class FakeResources:
         return list(self.resources)
 
 
+class FakeBirthrights:
+    def __init__(self, policies: Sequence[BirthrightPolicy] = ()) -> None:
+        self.policies = list(policies)
+        self.reads = 0
+
+    async def all(self) -> list[BirthrightPolicy]:
+        self.reads += 1
+        return list(self.policies)
+
+
 class FakeNotifier:
     def __init__(self) -> None:
         self.sent: list[tuple[Any, str, str, str, str]] = []
@@ -970,3 +983,211 @@ class FakeOnCallBook:
     async def enqueue(self, deliveries: Sequence[Delivery]) -> int:
         self.enqueued += deliveries
         return len(deliveries)
+
+
+class FakePeopleStore(FakeDirectory):
+    def __init__(self, entries: Sequence[DirectoryEntry] = DEMO_DIRECTORY) -> None:
+        super().__init__(entries)
+        self.saved: list[DirectoryEntry] = []
+
+    async def add(self, entry: DirectoryEntry) -> bool:
+        if entry.user_id in self.entries:
+            return False
+        self.entries[entry.user_id] = copy.deepcopy(entry)
+        return True
+
+    async def save(self, entry: DirectoryEntry) -> None:
+        self.saved.append(copy.deepcopy(entry))
+        self.entries[entry.user_id] = copy.deepcopy(entry)
+
+    async def deactivate(self, user_id: str) -> bool:
+        entry = self.entries[user_id]
+        changed, entry.active = entry.active, False
+        return changed
+
+    async def reassign_reports(self, manager_id: str, to_id: str | None) -> list[str]:
+        moved = [e.user_id for e in self.entries.values() if e.manager_id == manager_id and e.user_id != to_id]
+        for user_id in moved:
+            self.entries[user_id].manager_id = to_id
+        return moved
+
+
+class FakeLiveGrants:
+    def __init__(self, rows: Sequence[dict[str, Any]] = ()) -> None:
+        self.rows = [dict(row) for row in rows]
+
+    async def live_for(self, user_id: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.rows if row["requester_id"] == user_id and not row.get("revoked")]
+
+
+class FakeLifecycleApprovals:
+    def __init__(self, rows: Sequence[dict[str, Any]] = ()) -> None:
+        self.rows = [{"status": "PENDING", "approver_group": "managers", **row} for row in rows]
+
+    async def requested_by(self, user_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.rows if r["requester_id"] == user_id and r["status"] == "PENDING"]
+
+    async def owed_by(self, user_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.rows if r["approver_id"] == user_id and r["status"] == "PENDING"]
+
+    async def cancel(self, user_id: str, note: str) -> list[str]:
+        for row in self.rows:
+            if row["requester_id"] == user_id and row["status"] == "PENDING":
+                row["status"], row["note"] = "CANCELLED", note
+        return [r["run_id"] for r in self.rows if r["requester_id"] == user_id and r["status"] == "CANCELLED"]
+
+    async def reroute(self, approval_ids: Sequence[str], approver_id: str | None, approver_group: str) -> int:
+        moved = 0
+        for row in self.rows:
+            if row["approval_id"] in approval_ids and row["status"] == "PENDING":
+                row["approver_id"], row["approver_group"] = approver_id, approver_group
+                moved += 1
+        return moved
+
+
+class FakeOwnedResources(FakeResources):
+    async def reassign_owner(self, owner_id: str, to_id: str) -> list[str]:
+        names = [resource.name for resource in self.resources if resource.owner_id == owner_id]
+        self.resources = [
+            replace(resource, owner_id=to_id) if resource.owner_id == owner_id else resource
+            for resource in self.resources
+        ]
+        return names
+
+
+class FakeEvents:
+    def __init__(self) -> None:
+        self.events: dict[str, dict[str, Any]] = {}
+        self.steps: dict[str, dict[str, dict[str, Any]]] = {}
+
+    async def open(self, user_id: str, kind: str, actor_id: str, source: str, reason: str, summary: dict) -> str:
+        event_id = f"evt-{len(self.events) + 1}"
+        self.events[event_id] = {
+            "event_id": event_id,
+            "user_id": user_id,
+            "kind": kind,
+            "actor_id": actor_id,
+            "source": source,
+            "reason": reason,
+            "summary": summary,
+            "status": "RUNNING",
+        }
+        self.steps[event_id] = {}
+        return event_id
+
+    async def step(self, event_id: str, key: str, title: str, detail: dict) -> None:
+        self.steps.setdefault(event_id, {}).setdefault(key, {"key": key, "title": title, "detail": detail})
+
+    async def finish(self, event_id: str, status: str, summary: dict) -> None:
+        self.events[event_id].update(status=status, summary=summary)
+
+    async def recent(self, limit: int) -> list[dict[str, Any]]:
+        return list(reversed(self.events.values()))[:limit]
+
+    async def of(self, user_id: str) -> list[dict[str, Any]]:
+        return [
+            {**event, "steps": list(self.steps.get(event["event_id"], {}).values())}
+            for event in reversed(self.events.values())
+            if event["user_id"] == user_id
+        ]
+
+
+class FakeScimDirectory:
+    def __init__(self, accounts: Sequence[DirectoryAccount] = ()) -> None:
+        self.accounts = {account.entry.user_id: copy.deepcopy(account) for account in accounts}
+        self.deleted: set[str] = set()
+
+    async def get(self, user_id: str) -> DirectoryAccount | None:
+        return None if user_id in self.deleted else copy.deepcopy(self.accounts.get(user_id))
+
+    async def find(self, attribute: str, value: str) -> DirectoryAccount | None:
+        for user_id, account in self.accounts.items():
+            if user_id in self.deleted:
+                continue
+            linked = account.user_name.lower() == value.lower()
+            unlinked = not account.user_name and user_id == value.split("@")[0].lower()
+            if attribute == "userName" and (linked or unlinked):
+                return copy.deepcopy(account)
+            if attribute == "externalId" and account.external_id and account.external_id == value:
+                return copy.deepcopy(account)
+        return None
+
+    async def page(self, start: int, count: int) -> tuple[int, list[DirectoryAccount]]:
+        live = [a for uid, a in sorted(self.accounts.items()) if uid not in self.deleted]
+        return len(live), copy.deepcopy(live[start - 1 : start - 1 + count])
+
+    async def with_role(self, role: str) -> list[DirectoryAccount]:
+        return [
+            copy.deepcopy(a) for uid, a in self.accounts.items() if uid not in self.deleted and role in a.entry.groups
+        ]
+
+    async def taken(self, user_id: str) -> bool:
+        return user_id in self.accounts
+
+    async def create(self, account: DirectoryAccount) -> None:
+        self.accounts[account.entry.user_id] = copy.deepcopy(account)
+
+    async def save(self, account: DirectoryAccount) -> None:
+        self.accounts[account.entry.user_id] = copy.deepcopy(account)
+
+    async def delete(self, user_id: str) -> None:
+        self.accounts[user_id].entry.active = False
+        self.deleted.add(user_id)
+
+
+class FakeScimGroups:
+    def __init__(self, groups: Sequence[ScimGroup] = ()) -> None:
+        self.groups = {group.group_id: copy.deepcopy(group) for group in groups}
+        self.memberships: dict[str, list[str]] = {}
+        self.directory: FakeScimDirectory | None = None
+
+    async def page(self, start: int, count: int) -> tuple[int, list[ScimGroup]]:
+        items = sorted(self.groups.values(), key=lambda group: group.display_name)
+        return len(items), copy.deepcopy(items[start - 1 : start - 1 + count])
+
+    async def get(self, group_id: str) -> ScimGroup | None:
+        return copy.deepcopy(self.groups.get(group_id))
+
+    async def find(self, attribute: str, value: str) -> ScimGroup | None:
+        for group in self.groups.values():
+            if (attribute == "displayName" and group.display_name.lower() == value.lower()) or (
+                attribute == "externalId" and group.external_id and group.external_id == value
+            ):
+                return copy.deepcopy(group)
+        return None
+
+    async def create(self, group: ScimGroup) -> None:
+        self.groups[group.group_id] = copy.deepcopy(group)
+
+    async def save(self, group: ScimGroup) -> None:
+        self.groups[group.group_id] = copy.deepcopy(group)
+
+    async def delete(self, group_id: str) -> None:
+        self.groups.pop(group_id)
+        self.memberships.pop(group_id, None)
+
+    async def members(self, group_id: str) -> list[str]:
+        return list(self.memberships.get(group_id, []))
+
+    async def set_members(self, group_id: str, user_ids: Sequence[str]) -> None:
+        self.memberships[group_id] = list(user_ids)
+
+    async def of(self, user_id: str) -> list[ScimGroup]:
+        account = self.directory.accounts.get(user_id) if self.directory else None
+        roles = set(account.entry.groups) if account else set()
+        return [
+            copy.deepcopy(group)
+            for group in self.groups.values()
+            if (group.role and group.role in roles) or user_id in self.memberships.get(group.group_id, [])
+        ]
+
+
+class FakeLifecycleStarter:
+    def __init__(self) -> None:
+        self.started: list[tuple[str, str, str]] = []
+
+    async def begin(
+        self, kind: str, before: DirectoryEntry | None, after: DirectoryEntry, actor_id: str, source: str
+    ) -> dict[str, Any]:
+        self.started.append((kind, after.user_id, source))
+        return {"event_id": f"evt-{len(self.started)}"}

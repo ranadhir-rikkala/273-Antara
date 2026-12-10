@@ -1,7 +1,7 @@
 import pytest
 
 from agent import routing
-from common.models import DirectoryEntry, Resource
+from common.models import BirthrightPolicy, DirectoryEntry, Resource
 
 PROD_DB = Resource(
     "prod-db", "Production database", "database", "medium", ("production database", "prod-db", "prod db")
@@ -138,3 +138,38 @@ def test_the_audience_reads_as_plain_words() -> None:
     assert routing.audience(LOCKED, "write") == "nobody by request"
     assert routing.eligible_roles(ALICE, LEDGER) == ["read", "write"]
     assert routing.eligible_roles(KIM, CLUSTER) == ["read"]
+
+
+FINANCE_READS = BirthrightPolicy("finance-reads", "prod-db", "read", department="Finance", description="Books")
+WIKI = BirthrightPolicy("wiki", "jira", "read", group="employees")
+MANAGERS_PAYROLL = BirthrightPolicy("payroll", "payroll-db", "read", department="Finance", group="managers")
+POLICIES = (FINANCE_READS, WIKI, MANAGERS_PAYROLL)
+
+
+def test_birthrights_match_the_department_and_the_group_a_person_is_in() -> None:
+    assert routing.birthrights_for(ALICE, POLICIES) == [FINANCE_READS, WIKI]
+    assert routing.birthrights_for(CAROL, POLICIES) == [WIKI]
+    finance_manager = DirectoryEntry("grace", "Grace", "Controller", "Finance", None, ["employees", "managers"])
+    assert routing.birthrights_for(finance_manager, POLICIES) == list(POLICIES)
+
+
+def test_nobody_inactive_or_unknown_has_a_birthright() -> None:
+    gone = DirectoryEntry("leo", "Leo", "Engineer", "Finance", None, ["employees"], active=False)
+    assert routing.birthrights_for(gone, POLICIES) == routing.birthrights_for(None, POLICIES) == []
+
+
+def test_a_birthright_is_found_for_one_resource_and_role() -> None:
+    assert routing.birthright(ALICE, PROD_DB, "read", POLICIES) == FINANCE_READS
+    assert routing.birthright(ALICE, PROD_DB, "write", POLICIES) is None
+    assert routing.birthright(ALICE, None, "read", POLICIES) is None
+
+
+def test_a_birthright_is_approved_by_policy_whatever_the_risk() -> None:
+    route = routing.route_access(ALICE, CAROL, PAYROLL, "read", MANAGERS_PAYROLL)
+    assert (route.auto_approve, route.approver_group, route.approver_id, route.risk) == (True, "policy", None, "high")
+    assert route.note == "Birthright access for the Finance department's managers, granted by policy."
+
+
+def test_a_birthright_reason_names_who_it_is_for() -> None:
+    assert routing.birthright_reason(FINANCE_READS) == "Birthright access for the Finance department: Books"
+    assert routing.birthright_reason(WIKI) == "Birthright access for employees"
