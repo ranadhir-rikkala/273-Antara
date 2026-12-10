@@ -169,3 +169,17 @@ async def test_rerunning_migrations_makes_the_databases_and_bastion_real_and_lab
     assert all(value[2].count("Simulated:") == 1 for value in simulated.values())
     assert not any("Simulated:" in value[2] for key, value in found.items() if key not in simulated)
     assert all(len(value[1].split("/")) == 3 for value in found.values() if value[0] in ("bigquery", "compute"))
+
+
+async def test_rerunning_migrations_drops_the_demo_prefix_from_on_call_labels(db: AsyncConnectionPool) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO oncall_contacts (channel, target, label) VALUES "
+            "('email', 'oncall@example.com', 'Demo on-call email'), ('sms', '+14155550100', 'Demo on-call phone'), "
+            "('email', 'lead@example.com', 'Team lead')"
+        )
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        labels = await (await conn.execute("SELECT label FROM oncall_contacts ORDER BY contact_id")).fetchall()
+    assert labels == [("On-call email",), ("On-call phone",), ("Team lead",)]

@@ -11,7 +11,8 @@ BUCKET = "date_bin(%s::interval, created_at, timestamptz '2000-01-01 00:00:00+00
 MATCH_WINDOW = "3 minutes"
 OUTCOME_ACTIONS = [f"harness.{event}" for event in OUTCOMES]
 PEOPLE = TestAccounts.PATTERN
-ASKED_BY_PERSON = "coalesce(detail->>'user', '') !~ %s"
+PERSON_ASKED = "coalesce({row}detail->>'user' !~ %s, {row}detail->>'" + Synthetic.FLAG + "' = 'true')"
+ASKED_BY_PERSON = PERSON_ASKED.format(row="")
 MARKED = "count(*) FILTER (WHERE {key}::text LIKE %(pattern)s), count(*) FROM {table} WHERE {at} >= %(since)s"
 
 
@@ -206,12 +207,15 @@ class PostgresInsights:
 
     async def unanswered(self, since: datetime, limit: int) -> list[dict[str, Any]]:
         rows = await self._rows(
-            "SELECT h.detail->>'run_id', h.created_at, r.detail->>'query', r.actor_id FROM audit_log h "
-            "LEFT JOIN LATERAL (SELECT s.detail, s.actor_id FROM audit_log s WHERE s.action = 'agent.retrieve' "
+            "SELECT h.detail->>'run_id', h.created_at, r.detail->>'query', coalesce(h.detail->>'user', r.actor_id) "
+            "FROM audit_log h LEFT JOIN LATERAL (SELECT s.detail, s.actor_id FROM audit_log s "
+            "WHERE s.action = 'agent.retrieve' "
             f"AND s.created_at <= h.created_at AND s.created_at > h.created_at - interval '{MATCH_WINDOW}' "
+            "AND CASE WHEN s.detail ? 'run_id' THEN s.detail->>'run_id' = h.detail->>'run_id' "
+            "ELSE s.actor_id = h.detail->>'user' END "
             "ORDER BY s.created_at DESC LIMIT 1) r ON true "
             "WHERE h.action = 'harness.refused-ungrounded' AND h.created_at >= %s "
-            "AND coalesce(h.detail->>'user', r.actor_id, '') !~ %s "
+            f"AND {PERSON_ASKED.format(row='h.')} "
             "ORDER BY h.created_at DESC LIMIT %s",
             (since, PEOPLE, limit),
         )

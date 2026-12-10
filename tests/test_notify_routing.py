@@ -76,7 +76,6 @@ async def test_the_notices_antara_already_writes_are_classified_by_what_they_mea
     )
     await agent_services.apply_policy(policy, store, audit, notifier)
     outcome = api_services.DecisionOutcome("a1", "r1", False, "alice", "Payroll database", "write")
-    await api_services.announce_decision(outcome, UserContext("carol", ["managers"]), "", notifier)
     people = FakeDirectory(
         (
             DirectoryEntry("alice", "Alice", manager_id="carol", groups=["employees"]),
@@ -84,6 +83,7 @@ async def test_the_notices_antara_already_writes_are_classified_by_what_they_mea
             DirectoryEntry("dave", "Dave", groups=["employees", "security-leads"]),
         )
     )
+    await api_services.announce_decision(outcome, UserContext("carol", ["managers"]), "", notifier, people)
     changes = FakeRoleChanges(people)
     change = await directory_services.request_role_change(
         UserContext("carol", ["managers"]), people, changes, notifier, "alice", ["operators"], [], "on call rota"

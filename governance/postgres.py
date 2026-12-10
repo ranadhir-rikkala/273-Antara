@@ -76,6 +76,7 @@ ITEM_KEYS = (
     "outcome",
 )
 SEVERITY_ORDER = "CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END"
+REAL_HOLDER = "coalesce(holder_id, '') !~ %s"
 
 
 def _rows(keys: Sequence[str], rows: Sequence[tuple]) -> list[dict[str, Any]]:
@@ -194,8 +195,8 @@ class PostgresGovernance:
     async def unexplained(self, limit: int) -> list[dict[str, Any]]:
         rows = await self._fetch(
             f"SELECT {FINDING_COLUMNS} FROM governance_recommendations WHERE status = 'OPEN' "
-            "AND explanation IS NULL ORDER BY created_at DESC LIMIT %s",
-            (limit,),
+            f"AND explanation IS NULL AND {REAL_HOLDER} ORDER BY created_at DESC LIMIT %s",
+            (TestAccounts.PATTERN, limit),
         )
         return _rows(FINDING_KEYS, rows)
 
@@ -209,9 +210,9 @@ class PostgresGovernance:
     async def recommendations(self, statuses: Sequence[str], category: str | None, limit: int) -> list[dict[str, Any]]:
         rows = await self._fetch(
             f"SELECT {FINDING_COLUMNS} FROM governance_recommendations WHERE status = ANY(%s) "
-            f"AND (%s::text IS NULL OR category = %s) ORDER BY {SEVERITY_ORDER}, "
+            f"AND (%s::text IS NULL OR category = %s) AND {REAL_HOLDER} ORDER BY {SEVERITY_ORDER}, "
             "coalesce(decided_at, created_at) DESC LIMIT %s",
-            (list(statuses), category, category, limit),
+            (list(statuses), category, category, TestAccounts.PATTERN, limit),
         )
         return _rows(FINDING_KEYS, rows)
 
@@ -263,6 +264,7 @@ class PostgresGovernance:
             "AND (%(actor)s::text IS NULL OR actor_id = %(actor)s) "
             "AND actor_id !~ %(tests)s AND coalesce(detail->>'user', '') !~ %(tests)s "
             "AND coalesce(detail->>'requester_id', '') !~ %(tests)s "
+            "AND coalesce(detail->>'holder_id', '') !~ %(tests)s "
             "UNION ALL "
             "SELECT 'approval-' || e.event_id, coalesce(e.actor_id, 'system'), 'approval.' || e.kind, "
             "jsonb_strip_nulls(jsonb_build_object('request_id', e.request_id, 'step', e.position, "

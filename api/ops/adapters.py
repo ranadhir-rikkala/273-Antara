@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from temporalio.client import Client
 
-from common.names import TestAccounts
+from common.names import Synthetic, TestAccounts
 
 EGRESS_WINDOW = "egress-open-window"
 OPEN_UNTIL = "antara.dev/open-until"
@@ -236,14 +236,21 @@ class PostgresOpsStore:
             row = await (
                 await conn.execute(
                     "SELECT "
-                    "(SELECT count(*) FROM approvals WHERE status = 'PENDING'), "
-                    "(SELECT count(*) FROM approvals WHERE status = 'PENDING' AND escalated), "
-                    "(SELECT count(*) FROM incidents WHERE status = 'OPEN'), "
-                    "(SELECT count(*) FROM tickets), "
-                    "(SELECT count(*) FROM access_grants WHERE revoked_at IS NULL), "
-                    "(SELECT count(*) FROM access_grants WHERE revoked_at IS NULL AND expires_at IS NOT NULL), "
-                    "(SELECT count(*) FROM tickets WHERE status <> 'RESOLVED'), "
-                    "(SELECT count(*) FROM tickets WHERE status = 'OPEN' AND assignee_id IS NULL)"
+                    "(SELECT count(*) FROM approvals WHERE status = 'PENDING' AND requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM approvals WHERE status = 'PENDING' AND escalated "
+                    "AND requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM incidents i WHERE status = 'OPEN' AND NOT (EXISTS "
+                    "(SELECT 1 FROM incident_reports r WHERE r.incident_id = i.incident_id) AND NOT EXISTS "
+                    "(SELECT 1 FROM incident_reports r WHERE r.incident_id = i.incident_id "
+                    "AND r.reporter_id !~ %(tests)s))), "
+                    "(SELECT count(*) FROM tickets WHERE requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM access_grants WHERE revoked_at IS NULL AND requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM access_grants WHERE revoked_at IS NULL AND expires_at IS NOT NULL "
+                    "AND requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM tickets WHERE status <> 'RESOLVED' AND requester_id !~ %(tests)s), "
+                    "(SELECT count(*) FROM tickets WHERE status = 'OPEN' AND assignee_id IS NULL "
+                    "AND requester_id !~ %(tests)s)",
+                    {"tests": TestAccounts.PATTERN},
                 )
             ).fetchone()
             documents = await (
@@ -258,9 +265,11 @@ class PostgresOpsStore:
                     "WHEN action = 'agent.retrieve' THEN 'searches' "
                     "WHEN action LIKE 'tool.%%' THEN 'tool-actions' "
                     "ELSE 'approvals' END, count(*) FROM audit_log "
-                    "WHERE action LIKE 'harness.%%' OR action LIKE 'tool.%%' "
-                    "OR action IN ('agent.retrieve', 'approval.opened') "
-                    "GROUP BY 1"
+                    "WHERE (action LIKE 'tool.%%' OR action IN ('agent.retrieve', 'approval.opened') "
+                    "OR (action LIKE 'harness.%%' AND coalesce(detail->>'user' !~ %(tests)s, "
+                    f"detail->>'{Synthetic.FLAG}' = 'true'))) "
+                    "AND actor_id !~ %(tests)s GROUP BY 1",
+                    {"tests": TestAccounts.PATTERN},
                 )
             ).fetchall()
         keys = (

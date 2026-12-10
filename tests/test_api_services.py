@@ -921,18 +921,21 @@ async def test_an_approval_routed_to_someone_else_cannot_be_decided() -> None:
 async def test_the_requester_hears_the_decision() -> None:
     notifier = FakeNotifier()
     outcome = services.DecisionOutcome("a1", "run-1", False, "alice", "Payroll database", "write")
-    await services.announce_decision(outcome, CAROL, "Use the reporting replica.", notifier)
+    people = FakeDirectory((DirectoryEntry("carol", "Carol Smith"),))
+    await services.announce_decision(outcome, CAROL, "Use the reporting replica.", notifier, people)
     approved = services.DecisionOutcome("a2", "run-2", True, "alice", "Jira", "read")
-    await services.announce_decision(approved, CAROL, "", notifier)
+    await services.announce_decision(approved, CAROL, "", notifier, people)
+    await services.announce_decision(approved, DAVE, "", notifier, people)
     assert notifier.sent == [
         (
             ("alice",),
             "approval",
             "Your write access to Payroll database was denied",
-            "carol denied it: Use the reporting replica.",
+            "Carol Smith denied it: Use the reporting replica.",
             "#requests",
         ),
-        (("alice",), "approval", "Your read access to Jira was approved", "carol approved it.", "#requests"),
+        (("alice",), "approval", "Your read access to Jira was approved", "Carol Smith approved it.", "#requests"),
+        (("alice",), "approval", "Your read access to Jira was approved", "dave approved it.", "#requests"),
     ]
 
 

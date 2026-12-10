@@ -105,7 +105,7 @@ class AccessOperations:
     async def _signal(self, outcome: desk.DecisionOutcome, actor: UserContext, note: str) -> None:
         decision = ApprovalDecision(approved=outcome.approved, approver_id=actor.user_id, comment=note)
         await self._client.get_workflow_handle(outcome.run_id).signal(Signals.APPROVAL, decision)
-        await desk.announce_decision(outcome, actor, note, self._notifier)
+        await desk.announce_decision(outcome, actor, note, self._notifier, self._people)
 
     async def _start(self, actor: UserContext, run: AgentRunRequest) -> dict[str, Any]:
         run_id = f"agent-{uuid.uuid4()}"

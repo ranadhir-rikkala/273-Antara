@@ -144,11 +144,16 @@ async def request_role_change(
     await notifier.notify_group(
         IDENTITY_ADMINS,
         ROLE_NOTICE,
-        f"{actor.user_id} asks to {_asks_to(target.display_name, add, remove)}",
+        f"{await _name(directory, actor.user_id)} asks to {_asks_to(target.display_name, add, remove)}",
         reason.strip(),
         PEOPLE_LINK,
     )
     return change_id
+
+
+async def _name(directory: Directory, user_id: str) -> str:
+    person = await directory.get(user_id)
+    return person.display_name if person else user_id
 
 
 async def _steps(chains: RoleChains | None, change_id: str) -> list[ApprovalStep]:
@@ -211,7 +216,7 @@ async def decide_role_change(
         tuple(dict.fromkeys((change.user_id, change.requested_by))),
         ROLE_NOTICE,
         f"{target.display_name}: {_summary(change.add, change.remove)} was {verdict}",
-        f"{actor.user_id} {verdict} it.",
+        f"{await _name(directory, actor.user_id)} {verdict} it.",
         PEOPLE_LINK,
     )
     return verdict.upper()

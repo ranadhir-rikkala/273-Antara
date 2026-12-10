@@ -30,6 +30,20 @@ async def test_the_queue_lists_open_tickets_oldest_first_and_filters_by_assignee
     assert first != second
 
 
+async def test_the_full_queue_puts_open_tickets_first_then_the_newest_resolved_ones(db) -> None:
+    desk = PostgresTicketDesk(db)
+    for title, status in (
+        ("Old fixed", "RESOLVED"),
+        ("Waiting", "OPEN"),
+        ("New fixed", "RESOLVED"),
+        ("Newest", "OPEN"),
+        ("Just fixed", "RESOLVED"),
+    ):
+        await ticket(db, title, status=status)
+    everything = await desk.tickets(open_only=False, assignee_id=None, limit=4)
+    assert [row["title"] for row in everything] == ["Waiting", "Newest", "Just fixed", "New fixed"]
+
+
 async def test_a_ticket_reads_back_with_its_comments_in_order(db) -> None:
     desk = PostgresTicketDesk(db)
     ticket_id = await ticket(db, "Dock")
