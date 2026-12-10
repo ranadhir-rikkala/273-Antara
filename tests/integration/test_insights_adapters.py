@@ -31,11 +31,12 @@ async def run(db, sql: str, *params: object) -> None:
 
 
 async def test_outcomes_count_each_run_once_and_searches_count_every_search(db) -> None:
-    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "10 minutes")
-    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "9 minutes")
-    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r2"}, "8 minutes")
-    await audit(db, "agent", "harness.secrets-redacted", {"run_id": "r2"}, "8 minutes")
-    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r3"}, "3 days")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1", "user": "alice"}, "10 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1", "user": "alice"}, "9 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r2", "synthetic": True}, "8 minutes")
+    await audit(db, "agent", "harness.secrets-redacted", {"run_id": "r2", "synthetic": True}, "8 minutes")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r3", "user": "bob"}, "3 days")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r4"}, "7 minutes")
     for who in ("alice", "alice", "bob"):
         await audit(db, who, "agent.retrieve", {"query": "vpn", "chunk_ids": []}, "11 minutes")
     insights = PostgresInsights(db)
@@ -290,11 +291,12 @@ async def test_activity_reads_hourly_volume_actions_actors_and_operator_events(d
 
 
 async def test_impact_reads_each_question_once_with_whether_it_became_a_ticket(db) -> None:
-    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "10 minutes")
-    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1"}, "9 minutes")
-    await audit(db, "agent", "harness.secrets-redacted", {"run_id": "r1"}, "9 minutes")
-    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r2"}, "8 minutes")
-    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r3"}, "3 days")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1", "user": "bob"}, "10 minutes")
+    await audit(db, "agent", "harness.answered-from-sources", {"run_id": "r1", "user": "bob"}, "9 minutes")
+    await audit(db, "agent", "harness.secrets-redacted", {"run_id": "r1", "user": "bob"}, "9 minutes")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r2", "user": "alice"}, "8 minutes")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r3", "user": "alice"}, "3 days")
+    await audit(db, "agent", "harness.refused-ungrounded", {"run_id": "r4"}, "7 minutes")
     await audit(db, "alice", "agent.retrieve", {"query": "vpn drops", "chunk_ids": []}, "11 minutes")
     await audit(db, "bob", "agent.retrieve", {"query": "old", "chunk_ids": []}, "2 days")
     await run(

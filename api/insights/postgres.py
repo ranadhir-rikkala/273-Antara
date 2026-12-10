@@ -11,7 +11,7 @@ BUCKET = "date_bin(%s::interval, created_at, timestamptz '2000-01-01 00:00:00+00
 MATCH_WINDOW = "3 minutes"
 OUTCOME_ACTIONS = [f"harness.{event}" for event in OUTCOMES]
 PEOPLE = TestAccounts.PATTERN
-ASKED_BY_PERSON = "coalesce(detail->>'user', '') !~ %s"
+ASKED_BY_PERSON = f"coalesce(detail->>'user' !~ %s, detail->>'{Synthetic.FLAG}' = 'true')"
 MARKED = "count(*) FILTER (WHERE {key}::text LIKE %(pattern)s), count(*) FROM {table} WHERE {at} >= %(since)s"
 
 
