@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from common.models import Provisioning
+from common.models import LiveBinding, Provisioning
 
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 KUBERNETES_API = "https://kubernetes.default.svc"
@@ -69,9 +69,26 @@ class KubernetesRbacConnector:
         return name
 
     async def revoke(self, provisioning: Provisioning) -> bool:
-        path = f"{self._bindings(self._namespace(provisioning))}/{binding_name(provisioning.grant_id)}"
+        return await self._delete(self._namespace(provisioning), binding_name(provisioning.grant_id))
+
+    async def bindings(self, locator: str) -> list[LiveBinding]:
         async with self._client() as client:
-            response = await client.delete(path)
+            response = await client.get(self._bindings(locator or self.namespace))
+        levels = {role: level for level, role in CLUSTER_ROLES.items()}
+        return [
+            LiveBinding(subject["name"], levels[item["roleRef"]["name"]], item["metadata"]["name"])
+            for item in response.raise_for_status().json().get("items", [])
+            if item["roleRef"].get("kind") == "ClusterRole" and item["roleRef"].get("name") in levels
+            for subject in item.get("subjects") or []
+            if subject.get("kind") == "User"
+        ]
+
+    async def unbind(self, locator: str, binding: LiveBinding) -> bool:
+        return await self._delete(locator or self.namespace, binding.handle)
+
+    async def _delete(self, namespace: str, name: str) -> bool:
+        async with self._client() as client:
+            response = await client.delete(f"{self._bindings(namespace)}/{name}")
         if response.status_code == NOT_FOUND:
             return False
         response.raise_for_status()
