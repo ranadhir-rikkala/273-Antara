@@ -628,5 +628,31 @@
         }
       }
     ]
+  },
+  {
+    "id": "duplicate-access-request-points-to-the-first",
+    "question": "I need read access to the corporate VPN for 7 days for the vendor security audit",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "WAITING_APPROVAL",
+      "intent": "action",
+      "approval": true
+    },
+    "then": [
+      {
+        "reply": "I need read access to the corporate VPN for 7 days for the vendor security audit",
+        "expect": {
+          "status": "COMPLETED",
+          "intent": "action",
+          "no_tools": true,
+          "no_approval": true,
+          "answer_contains_all": [
+            "already asked",
+            "eval-manager"
+          ]
+        }
+      }
+    ]
   }
 ]
