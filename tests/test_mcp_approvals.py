@@ -112,3 +112,14 @@ async def test_only_approvers_hand_over_and_only_to_a_peer() -> None:
     assert text(vague) == "For how many days? Give a whole number from 1 to 30."
     missing = await call("delegate_approvals", {"person": "jun"}, CAROL)
     assert text(missing) == "Before I do that I need: days (how many days, 1 to 30)."
+
+
+async def test_a_test_account_cannot_hand_its_approvals_to_a_real_person() -> None:
+    ops = Approvals()
+    tester = UserContext("eval-manager", ["employees", "managers"])
+    refused = await call("delegate_approvals", {"person": "carol", "days": 2}, tester, ops)
+    assert (refused["isError"], text(refused)) == (
+        True,
+        "Test accounts and real people cannot hand approvals to each other",
+    )
+    assert ops.notifier.sent == []

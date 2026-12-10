@@ -2,6 +2,7 @@ from typing import Any
 
 from api.approvals.ports import DelegationBook, Notifier, People
 from common.models import DirectoryEntry, UserContext
+from common.names import is_test_account
 
 APPROVER_GROUPS = frozenset({"managers", "security-leads"})
 MAX_DAYS = 30
@@ -17,8 +18,18 @@ def _shared(user: UserContext, person: DirectoryEntry) -> bool:
     return bool(APPROVER_GROUPS.intersection(user.groups).intersection(person.groups))
 
 
+def _same_side(user_id: str, other_id: str) -> bool:
+    return is_test_account(user_id) == is_test_account(other_id)
+
+
 def _peer(user: UserContext, person: DirectoryEntry | None) -> bool:
-    return person is not None and person.active and person.user_id != user.user_id and _shared(user, person)
+    return (
+        person is not None
+        and person.active
+        and person.user_id != user.user_id
+        and _same_side(user.user_id, person.user_id)
+        and _shared(user, person)
+    )
 
 
 async def _name(people: People, user_id: str) -> str:
@@ -59,6 +70,8 @@ async def hand_over(
         raise DelegationError("Only approvers can hand over their approvals")
     if delegate_id == user.user_id:
         raise DelegationError("Pick someone other than yourself")
+    if not _same_side(user.user_id, delegate_id):
+        raise DelegationError("Test accounts and real people cannot hand approvals to each other")
     delegate = await people.get(delegate_id)
     if not _peer(user, delegate):
         name = delegate.display_name if delegate else delegate_id

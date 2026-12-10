@@ -1,7 +1,7 @@
 import pytest
 
 from api.approvals import services
-from common.models import UserContext
+from common.models import DirectoryEntry, UserContext
 from tests.fakes import NORTHWIND, FakeDelegationBook, FakeDirectory, FakeNotifier
 
 CAROL = UserContext("carol", ["employees", "managers"])
@@ -104,3 +104,22 @@ async def test_ending_a_hand_over_takes_the_approvals_back() -> None:
     assert await services.end_hand_over(CAROL, desk.book) is True
     assert await services.end_hand_over(CAROL, desk.book) is False
     assert await services.acting_for(UserContext("jun", ["managers"]), desk.book) == []
+
+
+async def test_test_accounts_and_real_people_never_hand_approvals_to_each_other() -> None:
+    desk = Desk()
+    tester = DirectoryEntry("eval-manager", "Eval Manager", "Manager", "Testing", None, ["employees", "managers"])
+    desk.people.entries["eval-manager"] = tester
+    desk.people.entries["eval-lead"] = DirectoryEntry("eval-lead", "Eval Lead", "", "", None, ["managers"])
+    eval_manager = UserContext("eval-manager", ["employees", "managers"])
+    for user, delegate_id in ((eval_manager, "carol"), (CAROL, "eval-manager")):
+        with pytest.raises(services.DelegationError, match="Test accounts and real people cannot hand approvals"):
+            await desk.hand_over(user, delegate_id)
+    assert desk.notifier.sent == []
+    assert await desk.book.current("eval-manager") is None
+    assert "eval-manager" not in [
+        peer["user_id"] for peer in (await services.delegation_view(CAROL, desk.book, desk.people))["peers"]
+    ]
+    testers = (await services.delegation_view(eval_manager, desk.book, desk.people))["peers"]
+    assert [peer["user_id"] for peer in testers] == ["eval-lead"]
+    assert (await desk.hand_over(eval_manager, "eval-lead"))["delegate_id"] == "eval-lead"
