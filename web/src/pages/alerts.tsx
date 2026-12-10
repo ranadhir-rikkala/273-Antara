@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, minutesAgo } from "@/lib/antara";
+import { groupAlerts, type AlertGroup } from "@/lib/ops";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +42,7 @@ export type AlertRow = {
   silenced_until: string | null;
   silenced: boolean;
   incident_id: string | null;
+  subject: string;
 };
 
 export type AlertSummary = {
@@ -112,6 +114,9 @@ export function AlertsPage() {
     );
   }
   const summary = data?.summary;
+  const rows = data?.alerts || [];
+  const groups = groupAlerts(rows.filter((alert) => alert.status === "firing"));
+  const cleared = rows.filter((alert) => alert.status !== "firing");
   return (
     <Page className="max-w-6xl">
       <PageHeader eyebrow="Teams" title="Alerts">
@@ -146,7 +151,16 @@ export function AlertsPage() {
               {show === "resolved" ? "Alerts that cleared in the last seven days appear here." : "No SigNoz alert is firing. New ones appear here within a minute."}
             </Empty>
           ) : (
-            <List>{(data?.alerts || []).map((alert) => <AlertItem key={alert.alert_id} alert={alert} onOpen={() => setOpen(alert.alert_id)} />)}</List>
+            <List>
+              {groups.map((group) =>
+                group.alerts.length > 1 ? (
+                  <AlertGroupItem key={group.name} group={group} onOpen={setOpen} />
+                ) : (
+                  <AlertItem key={group.alerts[0].alert_id} alert={group.alerts[0]} onOpen={() => setOpen(group.alerts[0].alert_id)} />
+                ),
+              )}
+              {cleared.map((alert) => <AlertItem key={alert.alert_id} alert={alert} onOpen={() => setOpen(alert.alert_id)} />)}
+            </List>
           )}
         </TabsContent>
         <TabsContent value="oncall"><OnCall /></TabsContent>
@@ -163,7 +177,24 @@ function AlertState({ alert }: { alert: AlertRow }) {
   return <StatusBadge tone="warn">Triggered</StatusBadge>;
 }
 
-function AlertItem({ alert, onOpen }: { alert: AlertRow; onOpen: () => void }) {
+function AlertGroupItem({ group, onOpen }: { group: AlertGroup<AlertRow>; onOpen: (id: number) => void }) {
+  return (
+    <li className="relative px-5 pt-4 pb-1">
+      <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", SEVERITY_BAR[group.severity as Severity])} aria-hidden />
+      <div className="flex flex-wrap items-center gap-2">
+        <SeverityBadge severity={group.severity as Severity} />
+        <h3 className="font-semibold">{group.name}</h3>
+        <span className="text-muted-foreground text-xs tabular-nums">{group.alerts.length} firing</span>
+      </div>
+      <p className="text-faint mt-1 text-xs">{group.alerts[0].system || "monitoring"} · the same rule fired for each of these</p>
+      <ul className="mt-2 -mx-5 divide-y border-t">
+        {group.alerts.map((alert) => <AlertItem key={alert.alert_id} alert={alert} title={alert.subject || alert.name} nested onOpen={() => onOpen(alert.alert_id)} />)}
+      </ul>
+    </li>
+  );
+}
+
+function AlertItem({ alert, onOpen, title, nested }: { alert: AlertRow; onOpen: () => void; title?: string; nested?: boolean }) {
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const firing = alert.status === "firing";
@@ -178,12 +209,12 @@ function AlertItem({ alert, onOpen }: { alert: AlertRow; onOpen: () => void }) {
   };
   return (
     <li className="relative flex items-start gap-4 px-5 py-4">
-      <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", firing ? SEVERITY_BAR[alert.severity] : "bg-signal/40")} aria-hidden />
+      {!nested && <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", firing ? SEVERITY_BAR[alert.severity] : "bg-signal/40")} aria-hidden />}
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 space-y-1.5 text-start">
         <div className="flex flex-wrap items-center gap-2">
-          <SeverityBadge severity={alert.severity} />
+          {!nested && <SeverityBadge severity={alert.severity} />}
           <AlertState alert={alert} />
-          <h3 className="font-semibold">{alert.name}</h3>
+          <h3 className={cn("font-semibold", nested && "font-mono text-sm font-medium")}>{title || alert.name}</h3>
           {alert.fire_count > 1 && <span className="text-faint text-xs tabular-nums">×{alert.fire_count}</span>}
         </div>
         <p className="text-muted-foreground line-clamp-2 text-sm">{alert.summary}</p>
