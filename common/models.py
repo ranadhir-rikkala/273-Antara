@@ -429,3 +429,15 @@ class LifecycleResult:
     granted: dict[str, str] = field(default_factory=dict)
     removed: dict[str, str] = field(default_factory=dict)
     seconds: float = 0.0
+
+
+@dataclass
+class LifecycleAsk:
+    kind: str
+    user_id: str
+    display_name: str = ""
+    title: str = ""
+    department: str = ""
+    manager_id: str = ""
+    group: str = "employees"
+    reason: str = ""

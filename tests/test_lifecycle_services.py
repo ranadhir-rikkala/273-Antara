@@ -4,6 +4,7 @@ from api.lifecycle import services
 from common.models import (
     BirthrightPolicy,
     DirectoryEntry,
+    LifecycleAsk,
     LifecyclePlan,
     LifecycleProgress,
     LifecycleRequest,
@@ -519,3 +520,30 @@ async def test_a_timeline_is_for_the_person_their_managers_and_admins() -> None:
         await services.timeline(FIONA, "alice", w["store"], w["events"])
     with pytest.raises(services.LifecycleNotFoundError):
         await services.timeline(HELEN, "nobody", w["store"], w["events"])
+
+
+async def _prepared(ask, actor=HELEN):
+    w = world(grants=[grant("g-1", "leo", "Eng artifacts")])
+    args = (w["store"], w["policies"], w["resources"], w["grants"], w["approvals"], "persona-{user_id}@x", 120)
+    before, after, plan = await services.prepare(ask, actor, *args)
+    request = await services.commit(ask, actor, before, after, w["store"], w["events"], w["audit"], 120)
+    return before, after, plan, request, w
+
+
+async def test_an_ask_is_prepared_and_committed_for_each_kind() -> None:
+    join = LifecycleAsk("joiner", "nina", "Nina Shah", "Analyst", "Finance", "fiona", "employees", "")
+    before, after, plan, started, w = await _prepared(join)
+    assert (before, after.cloud_principal, plan.kind, started.kind) == (None, "persona-nina@x", "joiner", "joiner")
+    assert "nina" in w["store"].entries
+    move = LifecycleAsk("mover", "alice", department="Finance", manager_id="fiona", reason="Joins the close team")
+    before, after, plan, started, w = await _prepared(move)
+    assert (before.department, after.department, started.overlap_seconds) == ("Engineering", "Finance", 120)
+    leave = LifecycleAsk("leaver", "leo", reason="Last day is Friday")
+    before, after, plan, started, w = await _prepared(leave)
+    assert (after.active, [r.grant_id for r in plan.revokes], w["store"].entries["leo"].active) == (
+        False,
+        ["g-1"],
+        False,
+    )
+    with pytest.raises(services.LifecycleError, match="Choose"):
+        await _prepared(LifecycleAsk("promote", "leo"))

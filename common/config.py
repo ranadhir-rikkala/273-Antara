@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     incident_window_minutes: int = 60
     access_read_seconds: int = 30 * 86400
     access_write_seconds: int = 7 * 86400
+    lifecycle_overlap_seconds: int = 300
+    lifecycle_principal_template: str = "persona-{user_id}@antara-273-gke.iam.gserviceaccount.com"
+    scim_token: str = ""
+    scim_group_roles: dict[str, str] = {}
 
     cache_similarity: float = 0.95
     cache_ttl_hours: int = 7 * 24

@@ -23,6 +23,7 @@ from common.models import (
     AgentRunRequest,
     BirthrightPolicy,
     DirectoryEntry,
+    LifecycleAsk,
     LifecyclePlan,
     LifecycleProgress,
     LifecycleRequest,
@@ -725,3 +726,56 @@ async def timeline(actor: UserContext, user_id: str, people: People, events: Eve
     if not _sees(actor, {"user_id": user_id, "actor_id": ""}, directory):
         raise LifecycleForbiddenError("You can see your own history and the history of the people you manage")
     return await events.of(user_id)
+
+
+async def prepare(
+    ask: LifecycleAsk,
+    actor: UserContext,
+    people: People,
+    policies: Birthrights,
+    resources: Resources,
+    grants: Grants,
+    approvals: Approvals,
+    principal_template: str,
+    overlap_seconds: int,
+) -> tuple[DirectoryEntry | None, DirectoryEntry, LifecyclePlan]:
+    if ask.kind == JOINER:
+        entry = await new_person(
+            actor,
+            people,
+            ask.user_id,
+            ask.display_name,
+            ask.title,
+            ask.department,
+            ask.manager_id or None,
+            ask.group,
+            principal_template,
+        )
+        return None, entry, await plan_joiner(entry, policies, resources, grants)
+    if ask.kind == MOVER:
+        before, after = await moved_person(
+            actor, people, ask.user_id, ask.department, ask.title, ask.manager_id or None
+        )
+        planned = await plan_mover(before, after, policies, resources, grants, approvals, overlap_seconds)
+        return before, after, planned
+    if ask.kind == LEAVER:
+        person = await leaving_person(actor, people, ask.user_id)
+        return person, replace(person, active=False), await plan_leaver(person, people, grants, approvals, resources)
+    raise LifecycleError("Choose onboard, move or offboard")
+
+
+async def commit(
+    ask: LifecycleAsk,
+    actor: UserContext,
+    before: DirectoryEntry | None,
+    after: DirectoryEntry,
+    store: PeopleStore,
+    events: Events,
+    audit: AuditLog,
+    overlap_seconds: int,
+) -> LifecycleRequest:
+    if before is None:
+        return await onboard(after, actor, ask.reason, store, events, audit)
+    if ask.kind == MOVER:
+        return await move(before, after, actor, ask.reason, store, events, audit, overlap_seconds)
+    return await offboard(before, actor, ask.reason, store, events, audit)
