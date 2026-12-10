@@ -65,6 +65,7 @@ include = [
     "api/ops/services.py",
     "api/insights/impact.py",
     "scripts/history.py",
+    "scripts/access_plan.py",
     "agent/tools.py",
     "agent/triage.py",
     "agent/summary.py",
