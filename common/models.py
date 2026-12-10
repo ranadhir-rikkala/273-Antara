@@ -152,6 +152,15 @@ class StepRef:
     position: int
 
 
+@dataclass(frozen=True)
+class PendingAccess:
+    approval_id: str
+    approver_id: str | None
+    approver_group: str
+    escalation_level: int = 0
+    escalated_to: str | None = None
+
+
 @dataclass
 class StepTicket:
     position: int

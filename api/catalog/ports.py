@@ -1,6 +1,6 @@
 from typing import Any, Protocol
 
-from common.models import DirectoryEntry, Resource
+from common.models import DirectoryEntry, PendingAccess, Resource
 
 
 class Resources(Protocol):
@@ -11,6 +11,10 @@ class Grants(Protocol):
     async def live_for(self, user_id: str) -> list[dict[str, Any]]: ...
 
     async def owner_of(self, grant_id: str) -> str | None: ...
+
+
+class PendingRequests(Protocol):
+    async def pending_access(self, requester_id: str, resource: Resource, role: str) -> PendingAccess | None: ...
 
 
 class People(Protocol):

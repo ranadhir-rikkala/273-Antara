@@ -5,6 +5,7 @@ from common.models import (
     ApprovalChain,
     ApprovalOpenRequest,
     DirectoryEntry,
+    PendingAccess,
     Resource,
     StepPlan,
     StepRef,
@@ -20,6 +21,7 @@ from tests.fakes import (
     FakeDelegations,
     FakeDirectory,
     FakeNotifier,
+    FakePendingRequests,
     FakeResources,
 )
 
@@ -33,6 +35,22 @@ CATALOG = FakeResources([PROD_DB, PAYROLL, JIRA])
 def _ask(system: str, role: str = "read", user: str = "alice", key: str = "run-1:0") -> ApprovalOpenRequest:
     call = ToolCall("request_access", {"system": system, "role": role, "reason": "on call"}, requires_approval=True)
     return ApprovalOpenRequest(approval_key=key, run_id=key.split(":")[0], user=UserContext(user), call=call)
+
+
+async def test_a_pending_request_for_the_same_access_is_named_with_who_holds_it() -> None:
+    people = FakeDirectory(NORTHWIND)
+    waiting = PendingAccess("1a2b3c4d-0000", "carol", "managers")
+    pending = FakePendingRequests({("alice", "prod-db", "read"): waiting})
+    notice = await approvals.already_asked("alice", PROD_DB, "read", pending, people)
+    assert notice == (
+        "You already asked for read access to Production database; it's waiting on Carol Smith "
+        "(request 1a2b3c4d). [Open My requests](#requests)"
+    )
+    assert await approvals.already_asked("alice", PROD_DB, "write", pending, people) is None
+    escalated = PendingAccess("9f9f9f9f-0000", "carol", "managers", 2)
+    pending = FakePendingRequests({("alice", "prod-db", "read"): escalated})
+    notice = await approvals.already_asked("alice", PROD_DB, "read", pending, people)
+    assert "it's waiting on Carol Smith or the security leads (request 9f9f9f9f)." in notice
 
 
 class World:

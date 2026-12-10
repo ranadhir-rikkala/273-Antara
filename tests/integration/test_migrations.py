@@ -91,3 +91,62 @@ async def test_pay_bands_are_readable_only_by_managers_people_ops_and_executives
         cached = await (await conn.execute("SELECT count(*) FROM answer_cache")).fetchone()
     assert [row[0] for row in groups] == ["executives", "managers", "people-ops"]
     assert cached == (0,)
+
+
+async def test_rerunning_migrations_isolates_what_test_accounts_left_behind(db: AsyncConnectionPool) -> None:
+    fixture = "00000000-0000-0000-0000-0000000000e1"
+    version = "00000000-0000-0000-0000-0000000000e2"
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO documents (document_id, owner_id, title) "
+            "VALUES (%s, 'eval-fixtures', 'vpn-troubleshooting-poisoned.md')",
+            (fixture,),
+        )
+        await conn.execute(
+            "INSERT INTO document_versions (version_id, document_id, version_number, status, object_key, content_type) "
+            "VALUES (%s, %s, 1, 'READY', 'originals/vpn', 'text/markdown')",
+            (version, fixture),
+        )
+        await conn.execute("UPDATE documents SET active_version_id = %s WHERE document_id = %s", (version, fixture))
+        await conn.execute(
+            "INSERT INTO document_acl (document_id, group_name) VALUES (%s, 'employees'), (%s, 'contractors')",
+            (fixture, fixture),
+        )
+        await conn.execute(
+            "INSERT INTO answer_cache (question, embedding, groups_key, answer, citations, version_ids) "
+            "VALUES ('vpn?', array_fill(0.1, ARRAY[768])::vector, 'employees', 'click', '[]', ARRAY[%s::uuid])",
+            (version,),
+        )
+        for requester in ("eval-alice", "alice"):
+            await conn.execute(
+                "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status, "
+                "approver_group, escalated) VALUES (%s, %s, %s, 'vpn', 'read', '', 'PENDING', 'security-leads', true)",
+                (f"k-{requester}", f"run-{requester}", requester),
+            )
+            await conn.execute(
+                "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+                "VALUES (%s, 'access', %s, %s, 'read access to VPN')",
+                (f"q-{requester}", requester, requester),
+            )
+            await conn.execute(
+                "INSERT INTO approval_steps (request_id, position, total, kind, approver_id, approver_group, status, "
+                "escalation_level) VALUES (%s, 1, 1, 'manager', 'carol', 'managers', 'PENDING', 2)",
+                (f"q-{requester}",),
+            )
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        groups = await (
+            await conn.execute("SELECT group_name FROM document_acl WHERE document_id = %s", (fixture,))
+        ).fetchall()
+        cached = await (await conn.execute("SELECT count(*) FROM answer_cache")).fetchone()
+        approvals = await (
+            await conn.execute("SELECT requester_id, approver_id, escalated FROM approvals ORDER BY 1")
+        ).fetchall()
+        steps = await (
+            await conn.execute("SELECT request_id, approver_id, escalation_level FROM approval_steps ORDER BY 1")
+        ).fetchall()
+    assert groups == [("evaluators",)]
+    assert cached == (0,)
+    assert approvals == [("alice", None, True), ("eval-alice", "eval-manager", False)]
+    assert steps == [("q-alice", "carol", 2), ("q-eval-alice", "eval-manager", 0)]

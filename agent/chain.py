@@ -3,6 +3,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from common.models import ApprovalStep, DirectoryEntry, Resource, StepPlan
+from common.names import TestAccounts, is_test_account
 
 MANAGER, OWNER, SECURITY = "manager", "owner", "security-lead"
 MANAGERS, OWNERS, SECURITY_LEADS = "managers", "owners", "security-leads"
@@ -20,6 +21,7 @@ TO_PERSON, TO_SECURITY_LEADS = 1, 2
 OWN_REQUEST = "You cannot approve your own request"
 OTHER_STEP = "You already approve another step of this request, so someone else must decide this one"
 ROUTED_ELSEWHERE = "This step was routed to someone else"
+TEST_REASON = f"Test accounts are approved by {TestAccounts.APPROVER}, never by real people."
 STEP_FIELDS = tuple(field.name for field in fields(ApprovalStep))
 
 
@@ -46,6 +48,10 @@ def can_approve(person: DirectoryEntry | None, excluded: Collection[str]) -> boo
 
 def _security(reason: str) -> StepPlan:
     return StepPlan(SECURITY, None, SECURITY_LEADS, reason)
+
+
+def _test_step() -> StepPlan:
+    return StepPlan(MANAGER, TestAccounts.APPROVER, MANAGERS, TEST_REASON)
 
 
 def manager_step(subject: str, line: Sequence[DirectoryEntry], excluded: Collection[str]) -> StepPlan:
@@ -92,6 +98,8 @@ def plan_access(
 ) -> list[StepPlan]:
     if resource and resource.auto_approve_read and role == "read" and resource.risk == "low":
         return []
+    if is_test_account(requester_id):
+        return [_test_step()]
     name = requester.display_name if requester else requester_id
     first = manager_step(name, line, {requester_id})
     if resource is None or resource.risk != "high":
@@ -101,6 +109,8 @@ def plan_access(
 
 
 def plan_role_change(subject: DirectoryEntry, line: Sequence[DirectoryEntry], requested_by: str) -> list[StepPlan]:
+    if is_test_account(subject.user_id) or is_test_account(requested_by):
+        return [_test_step()]
     first = manager_step(subject.display_name, line, {requested_by, subject.user_id})
     return _one_security_step([first, _security("Role changes also need a security lead.")])
 
@@ -128,6 +138,8 @@ def assign(
 ) -> Assignment:
     if step.approver_id is None:
         return Assignment(None, step.approver_group, step.reason, None)
+    if is_test_account(step.approver_id):
+        return Assignment(step.approver_id, step.approver_group, step.reason, None)
     if not can_approve(approver, excluded):
         name = approver.display_name if approver else step.approver_id
         reason = f"{name} can no longer approve this step, so a security lead decides."
@@ -141,6 +153,8 @@ def assign(
 def escalation(
     step: ApprovalStep, approver_manager: DirectoryEntry | None, excluded: Collection[str]
 ) -> tuple[int, str | None] | None:
+    if is_test_account(step.approver_id):
+        return None
     if step.escalation_level == 0 and step.approver_id and can_approve(approver_manager, excluded):
         return TO_PERSON, approver_manager.user_id
     if step.escalation_level < TO_SECURITY_LEADS and step.approver_id is not None:

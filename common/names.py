@@ -14,6 +14,8 @@ class Synthetic:
 class TestAccounts:
     PREFIXES = ("eval-", "warm-")
     PATTERN = "^(eval|warm)-"
+    APPROVER = "eval-manager"
+    GROUP = "evaluators"
 
 
 def is_test_account(user_id: str | None) -> bool:

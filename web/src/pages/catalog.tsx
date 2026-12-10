@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, postJson } from "@/lib/api";
+import { api, ApiError, postJson } from "@/lib/api";
 import { leaseText } from "@/lib/antara";
 import { slaHours } from "@/lib/approvals";
 import { usePolled, useSession } from "@/lib/session";
@@ -166,16 +166,19 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
   };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [sent, setSent] = useState(false);
 
   const submit = async () => {
     setBusy(true);
     setProblem(null);
+    setWaiting(false);
     try {
       await postJson(`/catalog/resources/${resource.resource_id}/requests`, { role, reason: reason.trim(), ...(lease ? { lease_seconds: lease } : {}) });
       setSent(true);
     } catch (failure) {
       setProblem((failure as Error).message);
+      setWaiting(failure instanceof ApiError && failure.status === 409);
     } finally {
       setBusy(false);
     }
@@ -231,6 +234,7 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
             )}
             <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder="Why do you need it? Your approver reads this." aria-label="Reason" />
             <ErrorText>{problem}</ErrorText>
+            {waiting && <a className="text-primary text-xs font-medium underline" href="#requests" onClick={onClose}>Open My requests</a>}
           </div>
         )}
         <DialogFooter>

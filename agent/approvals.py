@@ -1,12 +1,23 @@
 from dataclasses import replace
 
 from agent import chain, routing
-from agent.ports import ApprovalChains, ApprovalStore, AuditLog, Delegations, Notifier, People, Resources
+from agent.ports import (
+    ApprovalChains,
+    ApprovalStore,
+    AuditLog,
+    Delegations,
+    Notifier,
+    PendingRequests,
+    People,
+    Resources,
+)
 from common.models import (
     ApprovalChain,
     ApprovalOpenRequest,
     ApprovalStep,
     DirectoryEntry,
+    PendingAccess,
+    Resource,
     StepRef,
     StepTicket,
 )
@@ -16,6 +27,7 @@ APPROVALS_LINK = "#approvals"
 REQUESTER_LINKS = {"access": "#requests", "role": "#people"}
 SYSTEM = "system"
 MAX_LINE = 8
+REFERENCE_LENGTH = 8
 UNITS = (("day", 86400), ("hour", 3600), ("minute", 60))
 
 
@@ -102,6 +114,34 @@ async def _tell(
         await notifier.notify((user_id,), APPROVAL_NOTICE, title, body, link, subject=subject)
     else:
         await notifier.notify_group(group, APPROVAL_NOTICE, title, body, link, subject=subject)
+
+
+async def already_asked(
+    requester_id: str, resource: Resource, role: str, pending: PendingRequests, people: People
+) -> str | None:
+    found = await pending.pending_access(requester_id, resource, role)
+    if found is None:
+        return None
+    notice = await waiting_notice(found, resource, role, people)
+    return f"{notice} [Open My requests]({REQUESTER_LINKS['access']})"
+
+
+async def waiting_notice(found: PendingAccess, resource: Resource, role: str, people: People) -> str:
+    step = ApprovalStep(
+        found.approval_id,
+        1,
+        1,
+        "",
+        found.approver_id,
+        found.approver_group,
+        "",
+        chain.PENDING,
+        found.escalation_level,
+        found.escalated_to,
+    )
+    holder = chain.holder(step, await _names(people, step))
+    reference = found.approval_id[:REFERENCE_LENGTH]
+    return f"You already asked for {role} access to {resource.name}; it's waiting on {holder} (request {reference})."
 
 
 def _numbered(step: ApprovalStep) -> str:

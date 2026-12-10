@@ -22,6 +22,7 @@ from common.models import (
     IncidentResult,
     IngestRequest,
     LiveBinding,
+    PendingAccess,
     Provisioning,
     QueueStats,
     Resource,
@@ -691,6 +692,17 @@ DEMO_RESOURCES = (
     Resource("payroll-db", "Payroll database", "database", "high", ("payroll",)),
     Resource("jira", "Jira", "saas", "low", ("jira",), auto_approve_read=True),
 )
+
+
+class FakePendingRequests:
+    def __init__(self, found: dict[tuple[str, str, str], PendingAccess] | None = None) -> None:
+        self.found = dict(found or {})
+        self.asked: list[tuple[str, str, str]] = []
+
+    async def pending_access(self, requester_id: str, resource: Resource, role: str) -> PendingAccess | None:
+        key = (requester_id, resource.resource_id, role)
+        self.asked.append(key)
+        return self.found.get(key)
 
 
 class FakeResources:

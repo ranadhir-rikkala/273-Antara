@@ -1,10 +1,15 @@
 import pytest
 
-from agent.postgres import PostgresApprovalChains, PostgresApprovalStore, PostgresDelegations
+from agent.postgres import (
+    PostgresApprovalChains,
+    PostgresApprovalStore,
+    PostgresDelegations,
+    PostgresPendingRequests,
+)
 from api.approvals.postgres import PostgresDelegationBook
 from api.directory.postgres import PostgresRoleChains
 from api.postgres import PostgresApprovalInbox, PostgresRequestLog
-from common.models import ApprovalChain, ApprovalRoute, StepPlan, ToolCall
+from common.models import ApprovalChain, ApprovalRoute, PendingAccess, Resource, StepPlan, ToolCall
 
 pytestmark = pytest.mark.integration
 
@@ -254,3 +259,33 @@ async def test_the_requested_lease_travels_from_the_request_to_the_inbox_and_the
         assert (await workspace.lock(approval_id))["requested_seconds"] == 7 * 86400
     mine = {row["approval_id"]: row for row in await PostgresRequestLog(db).access_of("alice", 5)}
     assert mine[approval_id]["requested_seconds"] == 7 * 86400
+
+
+async def test_a_pending_request_for_the_same_access_is_found_with_who_holds_it_now(db) -> None:
+    payroll = Resource("payroll-db", "Payroll database", "database", "high", ("payroll",))
+    vpn = Resource("vpn", "Corporate VPN", "network", "medium", ("vpn",))
+    pending = PostgresPendingRequests(db)
+    assert await pending.pending_access("alice", payroll, "read") is None
+    approval_id = await _approval(db)
+    chains = PostgresApprovalChains(db)
+    await chains.create(ApprovalChain(approval_id, "access", "alice", "alice", "x"), PLANS)
+    assert await pending.pending_access("alice", payroll, "read") == PendingAccess(approval_id, "carol", "managers")
+    await chains.activate(approval_id, 1, "ravi", "managers", "Delegated.", "carol", 120)
+    await chains.escalate(approval_id, 1, 1, "maya", 120)
+    assert await pending.pending_access("alice", payroll, "read") == PendingAccess(
+        approval_id, "ravi", "managers", 1, "maya"
+    )
+    assert await pending.pending_access("alice", payroll, "write") is None
+    assert await pending.pending_access("bob", payroll, "read") is None
+    store = PostgresApprovalStore(db)
+    call = ToolCall("request_access", {"system": "corporate vpn", "role": "read", "reason": "x"}, True)
+    legacy = ApprovalRoute(None, "security-leads", "medium", None, "Corporate VPN", False, "no manager")
+    legacy_id, _ = await store.open("run-legacy:0", "run-legacy", "alice", call, legacy)
+    await store.escalate(legacy_id)
+    assert await pending.pending_access("alice", vpn, "read") == PendingAccess(legacy_id, None, "security-leads", 2)
+    policy = ApprovalRoute(None, "policy", "low", "jira", "Jira", True, "policy")
+    jira = Resource("jira", "Jira", "saas", "low", ("jira",), auto_approve_read=True)
+    await store.open("run-jira:0", "run-jira", "alice", call, policy)
+    assert await pending.pending_access("alice", jira, "read") is None
+    await store.expire(legacy_id)
+    assert await pending.pending_access("alice", vpn, "read") is None

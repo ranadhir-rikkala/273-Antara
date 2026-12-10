@@ -17,7 +17,9 @@ from common.models import (
     CachedAnswer,
     ChunkResult,
     IncidentResult,
+    PendingAccess,
     Provisioning,
+    Resource,
     StepPlan,
     ToolCall,
 )
@@ -210,6 +212,28 @@ class PostgresToolUnitOfWork:
 
 def _seconds(value: Any) -> int | None:
     return int(value) if isinstance(value, int | float) and value > 0 else None
+
+
+class PostgresPendingRequests:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def pending_access(self, requester_id: str, resource: Resource, role: str) -> PendingAccess | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT a.approval_id::text, COALESCE(s.approver_id, a.approver_id), "
+                    "COALESCE(s.approver_group, a.approver_group, ''), "
+                    "COALESCE(s.escalation_level, CASE WHEN a.escalated THEN 2 ELSE 0 END), s.escalated_to "
+                    "FROM approvals a LEFT JOIN approval_steps s "
+                    "ON s.request_id = a.approval_id::text AND s.status = 'PENDING' "
+                    "WHERE a.status = 'PENDING' AND NOT a.auto_approve AND a.requester_id = %s AND a.role = %s "
+                    "AND (a.resource_id = %s OR lower(COALESCE(NULLIF(a.target, ''), a.system)) = ANY(%s)) "
+                    "ORDER BY a.created_at LIMIT 1",
+                    (requester_id, role, resource.resource_id, [resource.name.lower(), resource.resource_id.lower()]),
+                )
+            ).fetchone()
+        return PendingAccess(*row) if row else None
 
 
 class PostgresApprovalStore:

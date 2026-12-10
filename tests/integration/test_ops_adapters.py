@@ -33,6 +33,13 @@ async def test_counts_incidents_and_events(db) -> None:
     assert await store.open_incidents(5) == []
 
 
+async def test_the_operator_log_leaves_out_test_accounts(db) -> None:
+    store = PostgresOpsStore(db)
+    await store.record("ops.reconcile", "erin", {})
+    await store.record("incident.update", "eval-operator", {})
+    assert [event["actor"] for event in await store.events(5)] == ["erin"]
+
+
 async def test_counts_only_unrevoked_grants_and_the_leases_among_them(db) -> None:
     async with db.connection() as conn:
         await conn.execute(

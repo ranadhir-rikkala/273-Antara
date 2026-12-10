@@ -7,13 +7,14 @@ from api import app as api_app
 from api import auth
 from api.catalog import router as catalog_router
 from api.directory import router as directory_router
-from common.models import AgentRunState, Clarification
+from common.models import AgentRunState, Clarification, PendingAccess
 from tests.fakes import (
     FakeCatalog,
     FakeDirectory,
     FakeNotificationFeed,
     FakeNotifier,
     FakeObjectStore,
+    FakePendingRequests,
     FakeResources,
     FakeRoleChains,
     FakeRoleChanges,
@@ -598,6 +599,9 @@ def catalog(client: httpx.AsyncClient, temporal: Temporal) -> Temporal:
     api_app.app.dependency_overrides[catalog_router.resources] = lambda: FakeResources()
     api_app.app.dependency_overrides[catalog_router.people] = lambda: FakeDirectory()
     api_app.app.dependency_overrides[catalog_router.temporal] = lambda: temporal
+    api_app.app.dependency_overrides[catalog_router.pending] = lambda: FakePendingRequests(
+        {("alice", "prod-db", "read"): PendingAccess("abcdef12-0000", "carol", "managers")}
+    )
     return temporal
 
 
@@ -624,6 +628,17 @@ async def test_requesting_access_from_the_catalog_starts_a_run(client: httpx.Asy
     assert (await client.post("/catalog/resources/jira/requests", json=tiny, headers=ALICE)).status_code == 422
     short = {"role": "read", "reason": "x"}
     assert (await client.post("/catalog/resources/jira/requests", json=short, headers=ALICE)).status_code == 422
+
+
+async def test_requesting_access_already_waiting_answers_with_the_open_request(
+    client: httpx.AsyncClient, catalog: Temporal
+) -> None:
+    body = {"role": "read", "reason": "Sprint planning for the finance team"}
+    again = await client.post("/catalog/resources/prod-db/requests", json=body, headers=ALICE)
+    assert again.status_code == 409
+    assert again.json()["detail"].startswith("You already asked for read access to Production database")
+    assert again.headers["X-Approval-Id"] == "abcdef12-0000"
+    assert catalog.started == []
 
 
 class VerifyHandle:
