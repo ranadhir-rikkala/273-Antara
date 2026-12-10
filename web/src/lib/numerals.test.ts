@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ago, difference, elapsed, format, level, parts, relative, remaining, risk, tidyText, DASH, MINUS } from "./numerals.ts";
+import { ago, difference, elapsed, format, level, parts, periodHeads, relative, remaining, risk, tidyText, DASH, MINUS } from "./numerals.ts";
 
 describe("parts splits a figure from its unit so the unit can sit in a muted tone", () => {
   test("counts stay whole below ten thousand and go compact above", () => {
@@ -184,5 +184,21 @@ describe("tidyText rounds the long decimals monitoring writes into prose", () =>
     assert.equal(tidyText("took 1234.5678 ms"), "took 1.2 s");
     assert.equal(tidyText("ratio 0.33333333 now"), "ratio 0.3 now");
     assert.equal(tidyText("p95 model calls take 24 s"), "p95 model calls take 24 s");
+  });
+});
+
+describe("a before and after table names its two periods by how long they really are", () => {
+  const span = (start: string, days: number) => ({ start, end: new Date(Date.parse(start) + days * 86400000).toISOString() });
+
+  test("one week each reads as the first week and the last 7 days", () => {
+    assert.deepEqual(periodHeads(span("2026-11-10T00:00:00Z", 7), span("2026-12-03T00:00:00Z", 7)), ["First week", "Last 7 days"]);
+  });
+
+  test("two weeks each reads as the first 2 weeks and the last 14 days", () => {
+    assert.deepEqual(periodHeads(span("2026-09-10T00:00:00Z", 14), span("2026-11-26T00:00:00Z", 14)), ["First 2 weeks", "Last 14 days"]);
+  });
+
+  test("a span that is not whole weeks is counted in days", () => {
+    assert.deepEqual(periodHeads(span("2026-11-10T00:00:00Z", 3), span("2026-12-09T00:00:00Z", 1)), ["First 3 days", "Last day"]);
   });
 });

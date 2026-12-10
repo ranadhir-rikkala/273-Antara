@@ -177,3 +177,14 @@ export function tidyText(text: string): string {
     return format(value, value >= 10 ? "count" : "decimal");
   });
 }
+
+function spanDays(range: { start: string; end: string }): number {
+  return Math.round((Date.parse(range.end) - Date.parse(range.start)) / 86400000);
+}
+
+export function periodHeads(before: { start: string; end: string }, after: { start: string; end: string }): [string, string] {
+  const first = spanDays(before);
+  const last = spanDays(after);
+  const weeks = first % 7 === 0 ? (first === 7 ? "week" : `${first / 7} weeks`) : first === 1 ? "day" : `${first} days`;
+  return [`First ${weeks}`, last === 1 ? "Last day" : `Last ${last} days`];
+}
