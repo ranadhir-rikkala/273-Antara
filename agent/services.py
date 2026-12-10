@@ -505,6 +505,8 @@ async def answer_clarification(
         picked = pending.options[0].value
     if not spec.uses_catalog:
         return _fill_generic(spec, pending, text, picked)
+    if picked is None and text.endswith("?"):
+        return ModelTurn()
     args = dict(pending.arguments)
     if not _fill_access(spec, pending.field, text, picked, args, await resources.all(), caps):
         return ModelTurn() if clarify.changes_subject(text) else _again(pending)

@@ -233,6 +233,7 @@ async def test_an_answer_that_does_not_fit_asks_again_once() -> None:
 
 async def test_a_new_question_instead_of_an_answer_starts_over() -> None:
     assert await answer(pending("role", {"system": "jira"}), "How do I reset my password?") == ModelTurn()
+    assert await answer(pending("system", {}), "What is the VPN policy?") == ModelTurn()
 
 
 async def test_a_ticket_question_is_answered_by_the_next_message() -> None:
