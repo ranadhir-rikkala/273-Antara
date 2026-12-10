@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")/../deploy/local"
 export KUBECONFIG="$PWD/.kube/kubeconfig.yaml"
 WORKER_OFF="$PWD/.worker-off"
-DEPLOYMENTS="api gateway otel-collector reconciler temporal temporal-ui"
+DEPLOYMENTS="api gateway otel-collector reconciler notifier temporal temporal-ui"
 SCALED="agent ingest-cpu ingest-gpu tools"
 STANDBYS="app-db-standby temporal-db-standby object-store-replica"
 PAIRS="ollama"
@@ -93,7 +93,7 @@ case "${1:-up}" in
     ;;
   start-worker)
     start_worker
-    for name in api agent tools ingest-cpu ingest-gpu reconciler gateway temporal temporal-ui otel-collector; do
+    for name in api agent tools ingest-cpu ingest-gpu reconciler notifier gateway temporal temporal-ui otel-collector; do
       kubectl -n antara rollout restart "deploy/$name" >/dev/null
     done
     echo "Worker node back; request path rebalancing across both nodes"

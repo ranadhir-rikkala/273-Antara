@@ -7,7 +7,7 @@ OVERLAY="$GKE_DIR/overlay"
 TAG="${TAG:-$(git rev-parse --short HEAD)-$(date +%s)}"
 MODELS="qwen2.5:7b nomic-embed-text"
 CAPPED="qwen2.5:7b-antara=qwen2.5:7b=6 nomic-embed-text:antara=nomic-embed-text:latest=2"
-APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler"
+APPS="api gateway agent tools ingest-cpu ingest-gpu reconciler notifier"
 
 as_json() { kubectl create --dry-run=client -o json -f "$1"; }
 tolerated() { python3 "$GKE_DIR/tolerate.py"; }

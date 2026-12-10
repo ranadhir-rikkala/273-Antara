@@ -26,6 +26,7 @@ from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
 from api.directory.router import router as directory_router
 from api.insights.router import router as insights_router
+from api.integrations.router import router as integrations_router
 from api.mcp.router import router as mcp_router
 from api.metrics import PrometheusAdmissionMetrics, PrometheusLoadGauges
 from api.ops import services as ops_services
@@ -110,6 +111,7 @@ app.include_router(ops_router)
 app.include_router(directory_router)
 app.include_router(catalog_router)
 app.include_router(insights_router)
+app.include_router(integrations_router)
 app.include_router(access_router)
 app.include_router(mcp_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")

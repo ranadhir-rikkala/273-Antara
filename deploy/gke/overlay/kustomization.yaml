@@ -16,6 +16,7 @@ patches:
       - {op: add, path: /data/ENVIRONMENT_LABEL, value: "gke · regional"}
       - {op: add, path: /data/DEPLOYMENT_NAME, value: "GKE"}
       - {op: add, path: /data/CLOUD_PROJECT, value: "antara-273-gke"}
+      - {op: add, path: /data/ANTARA_PUBLIC_URL, value: "https://ANTARA_HOST"}
       - {op: replace, path: /data/LLM_MODEL, value: "qwen2.5:7b-antara"}
       - {op: add, path: /data/CACHE_TTL_HOURS, value: "8760"}
       - {op: replace, path: /data/EMBEDDING_MODEL, value: "nomic-embed-text:antara"}
@@ -51,7 +52,7 @@ patches:
       - {op: add, path: /spec/template/spec/hostAliases, value: [{ip: 199.36.153.8, hostnames: [oauth2.googleapis.com, iamcredentials.googleapis.com, storage.googleapis.com, bigquery.googleapis.com, compute.googleapis.com, pubsub.googleapis.com]}]}
       - {op: add, path: /spec/template/spec/volumes, value: [{name: grantor, secret: {secretName: antara-grantor, optional: true}}]}
       - {op: add, path: /spec/template/spec/containers/0/volumeMounts, value: [{name: grantor, mountPath: /var/run/secrets/antara-grantor, readOnly: true}]}
-  - target: {kind: Deployment, name: reconciler}
+  - target: {kind: Deployment, name: "reconciler|notifier"}
     patch: |-
       - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: 100m, memory: 128Mi}}}
   - target: {kind: Ingress, name: "antara|antara-tools"}
