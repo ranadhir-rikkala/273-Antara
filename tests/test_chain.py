@@ -229,3 +229,9 @@ def test_who_a_step_is_with_reads_as_a_person_or_a_group() -> None:
     assert chain.holder(step(escalation_level=2), names) == "Carol Smith or the security leads"
     assert chain.holder(step(approver_id=None, approver_group=chain.SECURITY_LEADS), names) == "the security leads"
     assert chain.holder(step(approver_id="omar", escalation_level=1, escalated_to="kim"), {}) == "omar or kim"
+
+
+def test_steps_are_read_back_from_their_json_view() -> None:
+    view = {"steps": [{**step().__dict__, "approver_name": "Carol"}]}
+    assert chain.steps_of(view) == [step()]
+    assert chain.steps_of(None) == []

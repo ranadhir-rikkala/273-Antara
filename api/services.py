@@ -2,7 +2,7 @@ import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Collection, Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from textwrap import shorten
 from typing import Any
@@ -326,13 +326,11 @@ async def register_upload(
     )
 
 
-STEP_FIELDS = tuple(field.name for field in fields(ApprovalStep))
 BETWEEN_STEPS = "The next step is still being routed. Try again in a moment."
 
 
 def chain_steps(item: Mapping[str, Any]) -> list[ApprovalStep]:
-    view = item.get("chain") or {}
-    return [ApprovalStep(**{name: step[name] for name in STEP_FIELDS}) for step in view.get("steps", [])]
+    return chain.steps_of(item.get("chain"))
 
 
 def may_decide(user: UserContext, item: Mapping[str, Any], acting_for: Collection[str] = ()) -> bool:

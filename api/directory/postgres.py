@@ -1,12 +1,14 @@
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from agent.postgres import PostgresApprovalChains
 from api.directory.ports import Directory
-from common.models import DirectoryEntry, RoleChange
+from common.approval_chains import chain_views, record_step
+from common.models import ApprovalChain, DirectoryEntry, RoleChange, StepPlan
 
 ENTRY_COLUMNS = "user_id, display_name, title, department, manager_id, groups, source, active, cloud_principal"
 CHANGE_COLUMNS = (
@@ -149,3 +151,21 @@ class PostgresRoleChanges:
                 (decided_by, f"directory.role-change-{status.lower()}", Jsonb(detail)),
             )
         return True
+
+
+class PostgresRoleChains:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        await PostgresApprovalChains(self._pool).create(chain, plans)
+
+    async def views(self, request_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        async with self._pool.connection() as conn:
+            return await chain_views(conn, request_ids)
+
+    async def decide(
+        self, request_id: str, position: int, approver_id: str, approved: bool, on_behalf_of: str | None
+    ) -> bool:
+        async with self._pool.connection() as conn, conn.transaction():
+            return await record_step(conn, request_id, position, approver_id, approved, "", on_behalf_of)

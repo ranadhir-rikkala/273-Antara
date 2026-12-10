@@ -1367,3 +1367,33 @@ class FakeDelegationBook:
 
     async def end(self, delegator_id: str) -> bool:
         return self.handed.pop(delegator_id, None) is not None
+
+
+class FakeRoleChains:
+    def __init__(self) -> None:
+        self.chains = FakeApprovalChains()
+        self.decisions: list[tuple[str, int, str, bool, str | None]] = []
+        self.lose_race = False
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        await self.chains.create(chain, plans)
+
+    async def views(self, request_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return {
+            request_id: {"steps": [dict(step.__dict__) for step in self.chains.step_rows[request_id]], "events": []}
+            for request_id in request_ids
+            if request_id in self.chains.step_rows
+        }
+
+    async def decide(
+        self, request_id: str, position: int, approver_id: str, approved: bool, on_behalf_of: str | None
+    ) -> bool:
+        if self.lose_race:
+            return False
+        self.chains.decide(request_id, position, approver_id, approved)
+        self.decisions.append((request_id, position, approver_id, approved, on_behalf_of))
+        return True
+
+    async def activate(self, request_id: str, position: int) -> None:
+        step = self.chains.step_rows[request_id][position - 1]
+        step.status = "PENDING"

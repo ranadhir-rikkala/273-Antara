@@ -2,6 +2,7 @@ import pytest
 
 from agent.postgres import PostgresApprovalChains, PostgresApprovalStore, PostgresDelegations
 from api.approvals.postgres import PostgresDelegationBook
+from api.directory.postgres import PostgresRoleChains
 from api.postgres import PostgresApprovalInbox, PostgresRequestLog
 from common.models import ApprovalChain, ApprovalRoute, StepPlan, ToolCall
 
@@ -226,3 +227,14 @@ async def test_a_hand_over_can_be_replaced_read_from_both_sides_and_ended(db) ->
     assert await book.end("carol") is True
     assert await book.end("carol") is False
     assert await book.current("carol") is None
+
+
+async def test_role_change_steps_are_stored_viewed_and_decided(db) -> None:
+    chains = PostgresRoleChains(db)
+    await chains.create(ApprovalChain("chg-int", "role", "dave", "alice", "to make Alice Wong Operator"), PLANS)
+    assert await chains.decide("chg-int", 1, "carol", True, None) is False
+    await PostgresApprovalChains(db).activate("chg-int", 1, "carol", "managers", "why", None, 120)
+    assert await chains.decide("chg-int", 1, "carol", True, None) is True
+    view = (await chains.views(["chg-int", "missing"]))["chg-int"]
+    assert [(s["status"], s["decided_by"]) for s in view["steps"]] == [("APPROVED", "carol"), ("WAITING", None)]
+    assert await chains.views([]) == {}

@@ -1,5 +1,6 @@
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from typing import Any
 
 from common.models import ApprovalStep, DirectoryEntry, Resource, StepPlan
 
@@ -19,6 +20,7 @@ TO_PERSON, TO_SECURITY_LEADS = 1, 2
 OWN_REQUEST = "You cannot approve your own request"
 OTHER_STEP = "You already approve another step of this request, so someone else must decide this one"
 ROUTED_ELSEWHERE = "This step was routed to someone else"
+STEP_FIELDS = tuple(field.name for field in fields(ApprovalStep))
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,10 @@ class Assignment:
     approver_group: str
     reason: str
     delegated_from: str | None
+
+
+def steps_of(view: Mapping[str, Any] | None) -> list[ApprovalStep]:
+    return [ApprovalStep(**{name: step[name] for name in STEP_FIELDS}) for step in (view or {}).get("steps", [])]
 
 
 def can_approve(person: DirectoryEntry | None, excluded: Collection[str]) -> bool:

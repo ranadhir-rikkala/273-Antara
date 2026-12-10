@@ -15,6 +15,7 @@ from tests.fakes import (
     FakeNotifier,
     FakeObjectStore,
     FakeResources,
+    FakeRoleChains,
     FakeRoleChanges,
 )
 
@@ -47,6 +48,11 @@ class Handle:
         if self._state is None:
             raise RPCError("missing", RPCStatusCode.NOT_FOUND, b"")
         return self._state
+
+    async def signal(self, name: str, arg: object) -> None:
+        if self._state is None:
+            raise RPCError("missing", RPCStatusCode.NOT_FOUND, b"")
+        self._state.flags.append(f"{name}:{arg.approved}")
 
 
 class Temporal:
@@ -465,9 +471,12 @@ async def test_the_kubernetes_dashboard_has_its_own_short_link(client: httpx.Asy
 
 
 @pytest.fixture
-def directory(client: httpx.AsyncClient) -> FakeRoleChanges:
+def directory(client: httpx.AsyncClient, temporal: Temporal) -> FakeRoleChanges:
     people = FakeDirectory()
     changes = FakeRoleChanges(people)
+    api_app.app.dependency_overrides[directory_router.role_chains] = lambda: None
+    api_app.app.dependency_overrides[directory_router.acting_for] = lambda: []
+    api_app.app.dependency_overrides[directory_router.temporal] = lambda: temporal
     api_app.app.dependency_overrides[auth.directory_lookup] = lambda: people
     api_app.app.dependency_overrides[directory_router.people] = lambda: people
     api_app.app.dependency_overrides[directory_router.role_changes] = lambda: changes
@@ -510,6 +519,26 @@ async def test_promoting_alice_takes_a_manager_request_and_a_security_lead_appro
     people = (await client.get("/directory", headers=as_user("dave"))).json()
     assert (asked.status_code, decided.json()["status"], me["groups"]) == (201, "APPROVED", ["employees", "managers"])
     assert people["changes"][0]["status"] == "APPROVED"
+
+
+async def test_a_chained_role_change_starts_its_approval_workflow_and_signals_each_step(
+    client: httpx.AsyncClient, directory: FakeRoleChanges, temporal: Temporal
+) -> None:
+    chains = FakeRoleChains()
+    api_app.app.dependency_overrides[directory_router.role_chains] = lambda: chains
+    body = {"add": ["operators"], "remove": [], "reason": "Joins the on-call rota"}
+    asked = await client.post("/directory/users/alice/role-changes", json=body, headers=as_user("dave"))
+    change_id = asked.json()["change_id"]
+    assert temporal.started == [f"role-change-{change_id}"]
+    temporal.runs[f"role-change-{change_id}"] = AgentRunState(status="RUNNING")
+    await chains.activate(change_id, 1)
+    decided = await client.post(
+        f"/directory/role-changes/{change_id}/decision", json={"approve": True}, headers=as_user("carol")
+    )
+    assert decided.json()["status"] == "STEP_APPROVED"
+    assert temporal.runs[f"role-change-{change_id}"].flags == ["approval:True"]
+    view = (await client.get("/directory", headers=as_user("dave"))).json()
+    assert view["changes"][0]["chain"]["steps"][0]["decided_by"] == "carol"
 
 
 async def test_role_change_errors_map_to_http_codes(client: httpx.AsyncClient, directory: FakeRoleChanges) -> None:
