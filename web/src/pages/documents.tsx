@@ -1,12 +1,12 @@
 import { FileTextIcon, LockIcon, SearchIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Empty, ErrorText, List, Page, PageHeader, StatusBadge } from "@/components/page";
+import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
 import { usePreview } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { DATE_TIME, PUBLISHERS, ROLE_NAMES, UPLOAD_GROUPS, audience, readable } from "@/lib/antara";
+import { DATE_TIME, PUBLISHERS, ROLE_NAMES, UPLOAD_GROUPS, audience, audienceKind, authorOf, canUpload, readable, type AudienceKind } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -27,8 +27,12 @@ export function useDocuments() {
   return usePolled(() => api<DocumentRow[]>("/documents"));
 }
 
+type Shown = "all" | AudienceKind | "mine" | "attention";
+
 export function DocumentsPage() {
-  const { refresh } = useSession();
+  const { refresh, identity } = useSession();
+  const [scope, setScope] = useState<Shown>("all");
+  const uploader = canUpload(identity?.groups || []);
   const { openDocument } = usePreview();
   const { data: docs, error } = useDocuments();
   const [filter, setFilter] = useState("");
@@ -36,15 +40,32 @@ export function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const wanted = filter.trim().toLowerCase();
-  const shown = (docs || []).filter((doc) => !wanted || readable(doc.title).toLowerCase().includes(wanted));
+  const inScope = (doc: DocumentRow) =>
+    scope === "all" ||
+    (scope === "mine" ? doc.owner_id === identity?.user : scope === "attention" ? doc.status !== "READY" : audienceKind(doc.groups || []) === scope);
+  const shown = (docs || []).filter((doc) => inScope(doc) && (!wanted || readable(doc.title).toLowerCase().includes(wanted)));
+  const scopes: [Shown, string][] = [
+    ["all", "All"],
+    ["everyone", "Everyone"],
+    ["employees", "Employees"],
+    ["restricted", "Restricted"],
+    ...((docs || []).some((doc) => doc.owner_id === identity?.user) ? [["mine", "Added by me"] as [Shown, string]] : []),
+    ...((docs || []).some((doc) => doc.status !== "READY") ? [["attention", "Not ready"] as [Shown, string]] : []),
+  ];
 
   return (
     <Page>
       <PageHeader eyebrow="Workspace" title="Documents">
-        <Button id="upload-open" onClick={() => setUploading(true)} className="rounded-full">
-          <UploadIcon /> Upload
-        </Button>
+        {uploader && (
+          <Button id="upload-open" onClick={() => setUploading(true)} className="rounded-full">
+            <UploadIcon /> Upload
+          </Button>
+        )}
       </PageHeader>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <Filter value={scope} onChange={setScope} options={scopes} />
+        {!uploader && <span className="text-faint text-xs">The service desk, managers, SREs and security leads add documents.</span>}
+      </div>
       <div className="relative mb-4">
         <SearchIcon className="text-faint absolute start-4 top-1/2 size-4 -translate-y-1/2" />
         <input
@@ -59,7 +80,7 @@ export function DocumentsPage() {
       <ErrorText>{error || problem}</ErrorText>
       <div id="docs">
         {docs && !docs.length ? (
-          <div className="empty"><Empty title="No documents you can read">Upload one, and it is searchable once indexing finishes.</Empty></div>
+          <div className="empty"><Empty title="No documents you can read">{uploader ? "Upload one, and it is searchable once indexing finishes." : "Ask the service desk to add the guide you need."}</Empty></div>
         ) : (
           <List className="doclist">
             {shown.map((doc) => (
@@ -69,9 +90,9 @@ export function DocumentsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{readable(doc.title)}</div>
                     <div className="groups text-faint mt-0.5 flex flex-wrap gap-x-3 text-xs">
-                      <span>{audience(doc.groups || [])}</span>
+                      <span className="inline-flex items-center gap-1">{audienceKind(doc.groups || []) === "restricted" && <LockIcon className="size-3" />}{audience(doc.groups || [])}</span>
                       <span>Version {doc.version_number}</span>
-                      <span>Added {DATE_TIME.format(new Date(doc.created_at))}{doc.owner_id ? ` by ${doc.owner_id}` : ""}</span>
+                      <span>Added {DATE_TIME.format(new Date(doc.created_at))}{doc.owner_id ? ` by ${authorOf(doc.owner_id)}` : ""}</span>
                     </div>
                   </div>
                   {doc.status !== "READY" && <StatusBadge tone={doc.status === "FAILED" ? "bad" : "warn"}>{STAGE[doc.status] || doc.status.toLowerCase()}</StatusBadge>}
@@ -90,7 +111,9 @@ export function DocumentsPage() {
                 )}
               </li>
             ))}
-            {docs && wanted && !shown.length && <li className="text-muted-foreground px-5 py-8 text-center text-sm">No document title matches “{filter}”.</li>}
+            {docs && !shown.length && (
+              <li className="text-muted-foreground px-5 py-8 text-center text-sm">{wanted ? <>No document title matches “{filter}”.</> : "No documents in this view."}</li>
+            )}
           </List>
         )}
       </div>

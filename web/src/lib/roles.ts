@@ -25,3 +25,41 @@ export function pickPerson<T extends DemoPerson>(people: T[], asked: string | nu
   if (wanted) return { person: wanted, refused: null };
   return { person: find(saved) ?? people[0], refused: asked || null };
 }
+
+const AUDIENCE_ORDER = ["executives", "security-leads", "people-ops", "managers", "operators", "service-desk", "auditors", "contractors", "employees"];
+const PLURAL: Record<string, string> = {
+  executives: "Executives",
+  "security-leads": "Security leads",
+  "people-ops": "People ops",
+  managers: "Managers",
+  operators: "SREs",
+  "service-desk": "Service desk",
+  auditors: "Auditors",
+  contractors: "Contractors",
+  employees: "Employees",
+};
+
+export type AudienceKind = "everyone" | "employees" | "restricted";
+
+export function audienceKind(groups: string[]): AudienceKind {
+  if (groups.includes("employees") && groups.includes("contractors")) return "everyone";
+  return groups.includes("employees") ? "employees" : "restricted";
+}
+
+export function audience(groups: string[]): string {
+  const kind = audienceKind(groups);
+  if (kind === "everyone") return "Everyone";
+  if (kind === "employees") return "All employees";
+  return AUDIENCE_ORDER.filter((group) => groups.includes(group)).map((group) => PLURAL[group]).join(", ") || groups.join(", ");
+}
+
+export function authorOf(owner: string | null | undefined): string {
+  if (!owner) return "";
+  return owner === "seed" ? "IT library" : owner;
+}
+
+export const UPLOADERS = ["security-leads", "operators", "service-desk", "managers", "people-ops"];
+
+export function canUpload(groups: string[]): boolean {
+  return UPLOADERS.some((group) => groups.includes(group));
+}

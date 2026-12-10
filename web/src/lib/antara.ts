@@ -1,13 +1,13 @@
 import catalog from "../../../api/static/suggestions.json";
-import { ROLE_NAMES, type DemoPerson } from "./roles";
+import type { DemoPerson } from "./roles";
 
 // Domain helpers shared by the pages: roles, document titles, citations and the guardrail receipt.
 // Ported from the original helpdesk page so the wording and rules stay the same.
 
 export const GROUPS = ["employees", "executives", "security-leads", "people-ops", "managers", "operators", "service-desk", "auditors", "contractors"];
-export const UPLOAD_GROUPS = ["employees", "contractors", "service-desk", "security-leads", "managers", "operators"];
+export const UPLOAD_GROUPS = ["employees", "contractors", "managers", "executives", "people-ops", "service-desk", "security-leads", "operators", "auditors"];
 export const PUBLISHERS = ["security-leads", "operators"];
-export { ROLE_NAMES, roleOf } from "./roles";
+export { ROLE_NAMES, audience, audienceKind, authorOf, canUpload, roleOf, type AudienceKind } from "./roles";
 
 export const DEMO_PEOPLE: DemoPerson[] = catalog.people;
 
@@ -45,10 +45,6 @@ export function readable(title: string) {
     .join(" ");
 }
 
-export function audience(groups: string[]) {
-  if (groups.includes("contractors") && groups.includes("employees")) return "everyone";
-  return GROUPS.filter((group) => groups.includes(group)).map((group) => ROLE_NAMES[group]).join(", ");
-}
 
 export type CitedDocument = { document_id: string; marks: number[]; text: string; score: number; strong: boolean };
 
