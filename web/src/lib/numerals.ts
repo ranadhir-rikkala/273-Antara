@@ -19,6 +19,8 @@ const HOUR = 3600;
 const DAY = 86400;
 const FROM_NOTHING = 100;
 const NEW_AFTER = 10;
+const NEAR_ZERO = 1;
+const LONG_DECIMAL = /(\d+\.\d{3,})(?:\s?(ms|s)\b)?/g;
 
 function measured(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -135,10 +137,11 @@ export function elapsed(at: string | number | Date, now = Date.now()): string {
   return measured(seconds) ? format(Math.max(0, seconds), "duration") : DASH;
 }
 
-export function relative(ratio: number | null | undefined, better: Better): Change | null {
+export function relative(ratio: number | null | undefined, better: Better, before?: number | null): Change | null {
   if (!measured(ratio)) return null;
   const rounded = Math.round(ratio * 100);
   const trend: Trend = rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
+  if (ratio >= NEW_AFTER && measured(before) && before >= NEAR_ZERO) return moved(trend, better, `${counted(ratio + 1)}× more`);
   if (ratio >= NEW_AFTER) return moved(trend, better, "new");
   return moved(trend, better, `${signed(rounded)}${Math.abs(rounded)}%`);
 }
@@ -164,4 +167,13 @@ export function remaining(seconds: number | null | undefined, warnWithin = HOUR)
   if (seconds < 0) return { state: "breached", tone: "bad", label: "Past due" };
   if (seconds < warnWithin) return { state: "soon", tone: "warn", label: "Due soon" };
   return { state: "on-track", tone: "good", label: "On track" };
+}
+
+export function tidyText(text: string): string {
+  return text.replace(LONG_DECIMAL, (_match, figure: string, unit?: string) => {
+    const value = Number(figure);
+    if (unit === "s") return format(value, "duration");
+    if (unit === "ms") return format(value, "latency");
+    return format(value, value >= 10 ? "count" : "decimal");
+  });
 }

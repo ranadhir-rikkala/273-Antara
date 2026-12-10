@@ -193,7 +193,7 @@ function OverviewTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Answers served" value={<Num value={t.answers} />} delta={relative(t.answers_change, "neither")} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
+            <StatTile label="Answers served" value={<Num value={t.answers} />} delta={relative(t.answers_change, "neither", t.answers_previous)} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
             <StatTile label="Grounded in documents" value={<Num value={t.grounded_rate} kind="percent" />} sub="answered from permitted sources" />
             <StatTile label="Served from the answer cache" value={<Num value={t.cache_hit_rate} kind="percent" />} sub="answers that needed no new search" />
             <StatTile label="Documents ready" value={<Num value={t.documents_ready} />} sub={`of ${t.documents_total} · ${percent(t.embedding_coverage)} of passages embedded`} />
