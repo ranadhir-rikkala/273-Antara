@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from common.models import GovernanceFinding, SodRule
-from common.names import GOVERNANCE_AGENT, Synthetic
+from common.names import GOVERNANCE_AGENT, Synthetic, TestAccounts
 
 GRANT_KEYS = (
     "grant_id",
@@ -257,6 +257,8 @@ class PostgresGovernance:
             "SELECT audit_id::text AS audit_id, actor_id, action, detail, created_at FROM audit_log "
             "WHERE created_at >= %(since)s AND action LIKE ANY(%(patterns)s) "
             "AND (%(actor)s::text IS NULL OR actor_id = %(actor)s) "
+            "AND actor_id !~ %(tests)s AND coalesce(detail->>'user', '') !~ %(tests)s "
+            "AND coalesce(detail->>'requester_id', '') !~ %(tests)s "
             "UNION ALL "
             "SELECT 'approval-' || e.event_id, coalesce(e.actor_id, 'system'), 'approval.' || e.kind, "
             "jsonb_strip_nulls(jsonb_build_object('request_id', e.request_id, 'step', e.position, "
@@ -265,9 +267,16 @@ class PostgresGovernance:
             "FROM approval_events e JOIN approval_chains c USING (request_id) "
             "WHERE e.created_at >= %(since)s AND e.kind IN ('approved', 'denied', 'delegated') "
             "AND 'approval.' || e.kind LIKE ANY(%(patterns)s) "
-            "AND (%(actor)s::text IS NULL OR e.actor_id = %(actor)s)"
+            "AND (%(actor)s::text IS NULL OR e.actor_id = %(actor)s) "
+            "AND c.requester_id !~ %(tests)s AND c.subject_id !~ %(tests)s AND coalesce(e.actor_id, '') !~ %(tests)s"
             ") AS trail ORDER BY created_at DESC, audit_id DESC LIMIT %(limit)s",
-            {"since": since, "patterns": [f"{prefix}%" for prefix in prefixes], "actor": actor, "limit": limit},
+            {
+                "since": since,
+                "patterns": [f"{prefix}%" for prefix in prefixes],
+                "actor": actor,
+                "limit": limit,
+                "tests": TestAccounts.PATTERN,
+            },
         )
         return _rows(("audit_id", "actor_id", "action", "detail", "created_at"), rows)
 

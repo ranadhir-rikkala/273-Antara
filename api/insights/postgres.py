@@ -182,7 +182,8 @@ class PostgresInsights:
             "WHERE c.version_id = d.active_version_id)::int "
             "FROM documents d LEFT JOIN LATERAL (SELECT status, updated_at FROM document_versions "
             "WHERE document_id = d.document_id ORDER BY version_number DESC LIMIT 1) v ON true "
-            "WHERE d.deleted_at IS NULL"
+            "WHERE d.deleted_at IS NULL AND d.owner_id !~ %s",
+            (PEOPLE,),
         )
         return _named(("document_id", "title", "status", "updated_at", "groups", "chunks", "embedded"), rows)
 
@@ -223,17 +224,21 @@ class PostgresInsights:
 
     async def audit_hourly(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
-            f"SELECT {BUCKET}, count(*) FROM audit_log WHERE created_at >= %s GROUP BY 1",
-            (timedelta(hours=1), since),
+            f"SELECT {BUCKET}, count(*) FROM audit_log WHERE created_at >= %s AND actor_id !~ %s GROUP BY 1",
+            (timedelta(hours=1), since, PEOPLE),
         )
         return _named(("at", "count"), rows)
 
     async def audit_actions(self, since: datetime) -> dict[str, int]:
-        return await self._counts("SELECT action, count(*) FROM audit_log WHERE created_at >= %s GROUP BY 1", (since,))
+        return await self._counts(
+            "SELECT action, count(*) FROM audit_log WHERE created_at >= %s AND actor_id !~ %s GROUP BY 1",
+            (since, PEOPLE),
+        )
 
     async def audit_actors(self, since: datetime) -> dict[str, int]:
         return await self._counts(
-            "SELECT actor_id, count(*) FROM audit_log WHERE created_at >= %s GROUP BY 1", (since,)
+            "SELECT actor_id, count(*) FROM audit_log WHERE created_at >= %s AND actor_id !~ %s GROUP BY 1",
+            (since, PEOPLE),
         )
 
     async def question_runs(self, since: datetime) -> list[dict[str, Any]]:
@@ -310,8 +315,8 @@ class PostgresInsights:
 
     async def ops_events(self, since: datetime, limit: int) -> list[dict[str, Any]]:
         rows = await self._rows(
-            "SELECT kind, actor_id, detail, created_at FROM ops_events WHERE created_at >= %s "
+            "SELECT kind, actor_id, detail, created_at FROM ops_events WHERE created_at >= %s AND actor_id !~ %s "
             "ORDER BY created_at DESC LIMIT %s",
-            (since, limit),
+            (since, PEOPLE, limit),
         )
         return _named(("kind", "actor", "detail", "at"), rows)

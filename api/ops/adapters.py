@@ -13,6 +13,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from temporalio.client import Client
 
+from common.names import TestAccounts
+
 EGRESS_WINDOW = "egress-open-window"
 OPEN_UNTIL = "antara.dev/open-until"
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -291,8 +293,9 @@ class PostgresOpsStore:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT kind, actor_id, detail, created_at FROM ops_events ORDER BY created_at DESC LIMIT %s",
-                    (limit,),
+                    "SELECT kind, actor_id, detail, created_at FROM ops_events WHERE actor_id !~ %s "
+                    "ORDER BY created_at DESC LIMIT %s",
+                    (TestAccounts.PATTERN, limit),
                 )
             ).fetchall()
         return [{"kind": r[0], "actor": r[1], "detail": r[2], "at": r[3].isoformat()} for r in rows]

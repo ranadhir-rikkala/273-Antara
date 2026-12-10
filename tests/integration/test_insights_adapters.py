@@ -435,6 +435,24 @@ async def test_insights_leave_out_everything_eval_and_warm_accounts_did(db) -> N
     assert [row["requester_id"] for row in await store.grants_since(since())] == ["alice"]
 
 
+async def test_the_audit_views_operator_log_and_documents_leave_out_test_accounts(db) -> None:
+    for user in ("alice", "eval-alice", "warm-bob"):
+        await audit(db, user, "agent.retrieve", {}, "5 minutes")
+        await run(db, "INSERT INTO ops_events (kind, actor_id, detail) VALUES ('ops.reconcile', %s, '{}')", user)
+    await run(
+        db,
+        "INSERT INTO documents (document_id, owner_id, title) VALUES "
+        "('00000000-0000-0000-0000-000000000031', 'eval-fixtures', 'poisoned.md'), "
+        "('00000000-0000-0000-0000-000000000032', 'alice', 'handbook.md')",
+    )
+    insights = PostgresInsights(db)
+    assert sum(row["count"] for row in await insights.audit_hourly(since())) == 1
+    assert await insights.audit_actions(since()) == {"agent.retrieve": 1}
+    assert await insights.audit_actors(since()) == {"alice": 1}
+    assert [row["actor"] for row in await insights.ops_events(since(), 10)] == ["alice"]
+    assert [row["title"] for row in await insights.documents()] == ["handbook.md"]
+
+
 async def test_incidents_only_eval_accounts_reported_are_left_out(db) -> None:
     store = PostgresInsights(db)
     for title, reporters in (("Eval VPN", ["eval-bob"]), ("Real VPN", ["eval-bob", "priya"]), ("Alert", [])):

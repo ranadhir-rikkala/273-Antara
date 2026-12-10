@@ -192,6 +192,34 @@ async def test_the_audit_trail_includes_human_approval_decisions_and_filters_by_
     assert await store.trail(("access.",), since, 50) == []
 
 
+async def test_the_audit_trail_leaves_out_what_test_accounts_did_and_asked_for(db) -> None:
+    store = PostgresGovernance(db)
+    async with db.connection() as conn:
+        for request_id, requester, approver in (("q-1", "alice", "carol"), ("q-2", "eval-alice", "eval-manager")):
+            await conn.execute(
+                "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+                "VALUES (%s, 'access', %s, %s, 'Read access to VPN')",
+                (request_id, requester, requester),
+            )
+            await conn.execute(
+                "INSERT INTO approval_events (request_id, position, kind, actor_id) VALUES (%s, 1, 'denied', %s)",
+                (request_id, approver),
+            )
+        await conn.execute(
+            "INSERT INTO audit_log (actor_id, action, detail) VALUES "
+            "('alice', 'approval.opened', '{}'), ('eval-alice', 'approval.opened', '{}'), "
+            "('warm-bob', 'access.granted', '{}'), "
+            "('system', 'approval.expired', '{\"requester_id\": \"eval-alice\"}'), "
+            "('agent', 'access.granted', '{\"user\": \"eval-alice\"}')"
+        )
+    since = datetime.now(UTC) - timedelta(days=1)
+    rows = await store.trail(("approval.", "access."), since, 50)
+    assert sorted((row["actor_id"], row["action"]) for row in rows) == [
+        ("alice", "approval.opened"),
+        ("carol", "approval.denied"),
+    ]
+
+
 async def test_a_review_holds_its_items_records_each_decision_once_and_closes_once(db) -> None:
     reviews = PostgresReviews(db)
     deadline = datetime.now(UTC) + timedelta(days=14)
