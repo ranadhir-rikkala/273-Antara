@@ -35,7 +35,7 @@ from common.models import (
     UserContext,
     VersionStatus,
 )
-from common.names import ticket_reference
+from common.names import is_test_account, ticket_reference
 
 APPROVER_GROUP = "managers"
 CLOSING_WORDS = frozenset({"resolved", "fixed", "done", "closed", "solved", "complete", "completed", "sorted"})
@@ -388,7 +388,12 @@ async def approvals_for(
 ) -> list[dict[str, object]]:
     if not can_view_inbox(user):
         raise ForbiddenError("Only approvers can see the approvals inbox")
-    items = [_with_step(item) for item in await inbox.pending() if may_decide(user, item, acting_for)]
+    testing = is_test_account(user.user_id)
+    items = [
+        _with_step(item)
+        for item in await inbox.pending()
+        if is_test_account(item.get("requester_id")) == testing and may_decide(user, item, acting_for)
+    ]
     if people is not None and holdings is not None:
         items = await _with_context(items, people, holdings)
     if not lease_seconds:

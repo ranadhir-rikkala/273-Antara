@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from agent import clarify, routing
+from agent import chain, clarify, routing
 from agent.guard import REDACTED, redact_secrets, sanitize_passage, unsafe_answer
 from agent.ports import (
     AccessConnector,
@@ -66,7 +66,7 @@ from common.models import (
     ToolResult,
     UserContext,
 )
-from common.names import POLICY_APPROVER
+from common.names import POLICY_APPROVER, TestAccounts, is_test_account
 
 SYSTEM_PROMPT = (
     "You are Antara, an internal IT and security helpdesk assistant. "
@@ -549,6 +549,10 @@ async def _route(
     if birthrights is not None and request.call.arguments.get("birthright"):
         entitlement = routing.birthright(requester, resource, role, await birthrights.all())
     route = routing.route_access(requester, manager, resource, role, entitlement)
+    if is_test_account(request.user.user_id) and not route.auto_approve:
+        route = replace(
+            route, approver_id=TestAccounts.APPROVER, approver_group=routing.MANAGERS, note=chain.TEST_REASON
+        )
     name = requester.display_name if requester else request.user.user_id
     return (route if route.target else replace(route, target=system or "a system")), name
 

@@ -33,6 +33,18 @@ async def test_the_first_approver_sees_the_request_with_its_step() -> None:
     assert await services.approvals_for(HELEN, two_step()) == []
 
 
+async def test_requests_from_test_accounts_never_reach_real_approvers() -> None:
+    inbox = FakeInbox(
+        {
+            "a1": ("run-1", "PENDING", True, "eval-alice", None, "security-leads"),
+            "a2": ("run-2", "PENDING", True, "alice", None, "security-leads"),
+        }
+    )
+    eval_manager = UserContext("eval-manager", ["managers", "security-leads"])
+    assert [item["approval_id"] for item in await services.approvals_for(PRIYA, inbox)] == ["a2"]
+    assert [item["approval_id"] for item in await services.approvals_for(eval_manager, inbox)] == ["a1"]
+
+
 async def test_a_request_between_steps_is_in_nobody_s_inbox() -> None:
     inbox = two_step("APPROVED", decided_by="carol")
     assert await services.approvals_for(CAROL, inbox) == []

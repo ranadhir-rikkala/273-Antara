@@ -235,3 +235,24 @@ def test_steps_are_read_back_from_their_json_view() -> None:
     view = {"steps": [{**step().__dict__, "approver_name": "Carol"}]}
     assert chain.steps_of(view) == [step()]
     assert chain.steps_of(None) == []
+
+
+def test_a_test_account_s_request_goes_only_to_the_eval_approver() -> None:
+    for resource in (PROD_DB, PAYROLL, None):
+        plans = chain.plan_access("eval-alice", None, [], resource, HELEN, "write")
+        assert [(plan.approver_id, plan.approver_group) for plan in plans] == [("eval-manager", chain.MANAGERS)]
+    assert chain.plan_access("eval-alice", None, [], JIRA, None, "read") == []
+
+
+def test_a_role_change_for_or_by_a_test_account_goes_only_to_the_eval_approver() -> None:
+    eval_alice = DirectoryEntry("eval-alice", "Eval Alice", "", "", None, ["employees"])
+    assert [plan.approver_id for plan in chain.plan_role_change(eval_alice, LINE, "carol")] == ["eval-manager"]
+    assert [plan.approver_id for plan in chain.plan_role_change(ALICE, LINE, "eval-manager")] == ["eval-manager"]
+
+
+def test_the_eval_approver_keeps_its_step_and_is_never_escalated_to_people() -> None:
+    held = step(approver_id="eval-manager")
+    assert chain.assign(held, None, None, {"eval-alice"}) == chain.Assignment(
+        "eval-manager", chain.MANAGERS, "why", None
+    )
+    assert chain.escalation(held, RAVI, set()) is None

@@ -256,6 +256,15 @@ async def test_a_request_outside_the_resources_audience_is_refused_before_any_ap
     assert await services.check_eligibility(other, people, resources) == ""
 
 
+async def test_a_test_account_s_approval_goes_only_to_the_eval_approver() -> None:
+    store, notifier = FakeApprovalStore(), FakeNotifier()
+    tester = replace(_access("payroll"), user=UserContext("eval-alice", ["employees", "evaluators"]))
+    approval_id = await services.open_approval(tester, store, FakeAudit(), FakeDirectory(), FakeResources(), notifier)
+    route = store.routes[approval_id]
+    assert (route.approver_id, route.approver_group) == ("eval-manager", "managers")
+    assert [sent[0] for sent in notifier.sent] == [("eval-manager",)]
+
+
 async def test_a_high_risk_request_tells_the_security_leads() -> None:
     store, notifier = FakeApprovalStore(), FakeNotifier()
     await services.open_approval(_access("payroll"), store, FakeAudit(), FakeDirectory(), FakeResources(), notifier)
