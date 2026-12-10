@@ -24,7 +24,6 @@ export function moment(iso: string) {
 }
 
 export function missing(ask: Ask): string | null {
-  if (ask.reason.trim().length < 10) return "Give a reason of at least a few words";
   if (ask.kind === "joiner") {
     if (!ask.display_name.trim() || !ask.user_id.trim()) return "Give a name and a user id";
     if (!ask.department) return "Choose a department";

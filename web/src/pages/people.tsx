@@ -1,6 +1,6 @@
 import { BadgeCheckIcon, Building2Icon, CheckIcon, ClockIcon, CrownIcon, KeyRoundIcon, NetworkIcon, SendIcon, ShieldCheckIcon, UserCogIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { Empty, ErrorText, Hint, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { canAskFor, canSeeAccess, isSelf, type ActionContext, type PeopleExtension, type PersonAction, type ProfileTab } from "@/components/org/actions";
 import { buildOrg, type DirectoryView, type Person, type RoleChange } from "@/components/org/model";
 import { LIFECYCLE } from "@/components/lifecycle/extension";
@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api, postJson } from "@/lib/api";
+import { lengthHint, MIN_REASON, roleChangeGap } from "@/lib/hints";
 import { ROLE_NAMES, roleOf, waitedFor } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -349,6 +350,8 @@ function ChangeRolesDialog({ person, directory, onClose }: { person: Person; dir
   const [problem, setProblem] = useState<string | null>(null);
   const add = roles.filter((role) => chosen.has(role) && !person.groups.includes(role));
   const remove = roles.filter((role) => !chosen.has(role) && person.groups.includes(role));
+  const changeGap = roleChangeGap(add, remove);
+  const reasonGap = lengthHint(reason, MIN_REASON);
   const toggle = (role: string, on: boolean) =>
     setChosen((current) => {
       const next = new Set(current);
@@ -391,13 +394,15 @@ function ChangeRolesDialog({ person, directory, onClose }: { person: Person; dir
         {reserved.length > 0 && (
           <p className="text-muted-foreground text-xs">Only a security lead can make someone {reserved.map((role) => ROLE_NAMES[role] ?? role).join(", ")}.</p>
         )}
-        <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} placeholder="Why? This goes in the audit log." aria-label="Reason" />
+        <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} placeholder="Why? This goes in the audit log." aria-label="Reason" aria-describedby="role-reason-hint" />
+        <Hint id="role-reason-hint" className="-mt-2">{reasonGap}</Hint>
         <ErrorText>{problem}</ErrorText>
+        <Hint>{changeGap}</Hint>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy || (!add.length && !remove.length) || reason.trim().length < 10} onClick={submit}>
+          <Button disabled={busy || !!changeGap || !!reasonGap} onClick={submit}>
             Ask for approval
           </Button>
         </DialogFooter>

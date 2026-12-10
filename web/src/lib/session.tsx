@@ -59,7 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (refused) setRefused(refused);
       } else {
         setIdentityState(identity);
-        if (!identity) setSignInMessage("Sign in with your demo account.");
+        if (!identity) setSignInMessage("Sign in with your account.");
       }
     });
   }, []);

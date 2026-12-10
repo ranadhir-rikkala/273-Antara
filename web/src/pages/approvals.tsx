@@ -2,6 +2,7 @@ import { BriefcaseIcon, HourglassIcon, KeyRoundIcon, PlaneIcon, TimerIcon, UserC
 import { useEffect, useState } from "react";
 import { ApprovalHistory, ApprovalStepper, currentStep, SlaCountdown, type ChainView } from "@/components/approval-timeline";
 import { Num, RiskMark, toneText } from "@/components/num";
+import { McpConnect } from "@/components/mcp-connect";
 import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -114,7 +115,9 @@ export function ApprovalsPage() {
   const roleChanges = useRoleChanges(approver);
   return (
     <Page>
-      <PageHeader eyebrow="Teams" title="Approvals" />
+      <PageHeader eyebrow="Teams" title="Approvals">
+        <McpConnect label="Approve from your AI assistant (MCP)" approvals />
+      </PageHeader>
       <ErrorText>{error}</ErrorText>
       {approver && <AwayPanel />}
       {items && !items.length && !roleChanges.length ? (

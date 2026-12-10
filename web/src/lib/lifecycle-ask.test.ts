@@ -32,10 +32,13 @@ describe("a lifecycle ask says what is still missing before it can be reviewed",
     assert.equal(missing({ ...JOINER, group: "contractors", end_date: "2027-03-31" }), null);
   });
 
-  test("an offboarding needs only a reason", () => {
-    const leaver: Ask = { ...JOINER, kind: "leaver", department: "", manager_id: "", reason: "Resigned" };
-    assert.equal(missing(leaver), "Give a reason of at least a few words");
-    assert.equal(missing({ ...leaver, reason: "Resigned to join a startup" }), null);
+  test("an offboarding needs no fields beyond the reason", () => {
+    const leaver: Ask = { ...JOINER, kind: "leaver", department: "", manager_id: "", reason: "" };
+    assert.equal(missing(leaver), null);
+  });
+
+  test("the reason is counted under its own box, not listed as a missing field", () => {
+    assert.equal(missing({ ...JOINER, reason: "New" }), null);
   });
 });
 

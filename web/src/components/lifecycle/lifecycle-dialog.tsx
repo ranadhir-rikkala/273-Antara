@@ -1,12 +1,13 @@
 import { CheckCircle2Icon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { DirectoryView, Person } from "@/components/org/model";
-import { ErrorText } from "@/components/page";
+import { ErrorText, Hint } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { postJson } from "@/lib/api";
+import { lengthHint, MIN_REASON } from "@/lib/hints";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { type Ask, type Kind, KIND_VERB, missing, moment, type Plan, todayUtc, userIdFor } from "./model";
@@ -128,7 +129,8 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
   };
 
   const gap = missing(ask) ?? (kind === "leaver" && scheduled && !ask.effective_date ? "Choose the last day" : null);
-  const ready = !gap;
+  const reasonGap = lengthHint(ask.reason, MIN_REASON);
+  const ready = !gap && !reasonGap;
   const title = kind === "joiner" ? "Onboard a new person" : `${KIND_VERB[kind]} ${person?.display_name}`;
   const description = started
     ? "Started. Each step is recorded in the lifecycle timeline as it finishes."
@@ -312,15 +314,18 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                 maxLength={1000}
                 rows={3}
                 onChange={(event) => set({ reason: event.target.value })}
+                aria-describedby="lifecycle-reason-hint"
                 placeholder={kind === "joiner" ? "Hired as a finance analyst" : kind === "mover" ? "Transferring to the analytics team" : "Resigned to join another company"}
               />
-              <span className="text-muted-foreground text-xs font-normal">Written to the audit log.</span>
+              <span id="lifecycle-reason-hint" className="text-muted-foreground text-xs font-normal">
+                Written to the audit log.{reasonGap && ` ${reasonGap}.`}
+              </span>
             </label>
           </div>
         )}
 
         <ErrorText>{problem}</ErrorText>
-        {!plan && !started && gap && ask.reason.trim().length > 0 && <p className="text-faint text-xs">{gap}</p>}
+        {!plan && !started && <Hint>{gap}</Hint>}
         <DialogFooter>
           {started ? (
             <Button className="rounded-full" onClick={onClose}>
