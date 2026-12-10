@@ -97,6 +97,18 @@ scripts/local-deploy.sh
 
 SigNoz (traces, metrics and alerts in one place) is at `/signoz`, with no login: it runs in impersonation mode, so every visitor is an administrator. The two OpenTelemetry collectors send it every span, and its own collector scrapes every pod annotated `prometheus.io/scrape`. A log collector on each node (DaemonSet `log-collector`) tails the pods' log files and sends every line to SigNoz Logs, with the container name as the service. `/ops` opens the **Antara operations** dashboard in SigNoz (traffic, latency and errors per service, Temporal workers and queue backlog, the model gateway, the ops event log and warnings), created by `python3 scripts/signoz_dashboards.py`. The actions SigNoz cannot run (incidents, egress checks, chaos, the reconciler, request lookup) are on the helpdesk's Operations page, for operators. The Temporal UI is at `/temporal`, read-only, also with no login. Anyone who can reach the app can read both, including every question and answer in the Temporal UI.
 
+Alerts: `python3 scripts/signoz_alerts.py` creates nine SigNoz alert rules (queue backlog, API and model-gateway 429s, pod restarts, containers not ready, gateway errors, slow model calls, stuck documents, failing approval activities) and a webhook channel that posts them to `http://api:8000/alerts/signoz`. The API accepts them only with the shared secret, kept in the optional `antara-alerts` Secret:
+
+```bash
+kubectl -n antara create secret generic antara-alerts --from-literal=ALERT_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+kubectl -n antara rollout restart deployment/api
+kubectl -n antara port-forward pod/signoz-0 28080:8080 &
+ALERT_WEBHOOK_SECRET="$(kubectl -n antara get secret antara-alerts -o jsonpath='{.data.ALERT_WEBHOOK_SECRET}' | base64 -d)" \
+  python3 scripts/signoz_alerts.py --signoz http://127.0.0.1:28080/signoz
+```
+
+The GKE deploy runs the last step itself once the Secret exists. Alerts appear on the helpdesk's **Alerts** page (operators and security leads), deduplicated by fingerprint, with acknowledge, assign, silence and open incident. Its On-call tab sets which email addresses and phone numbers are paged at which severity. Pages go out through the notifier: email over SMTP and SMS over a Twilio-compatible API (`SMS_ACCOUNT_SID`, `SMS_AUTH_TOKEN`, `SMS_FROM_NUMBER`, optional `SMS_API_URL` in the `antara-channels` Secret); without them they land in the Integrations preview.
+
 SigNoz is rendered from its Helm chart into plain manifests by `scripts/render-signoz.sh` (rerun it after changing `deploy/signoz/values.yaml`). ClickHouse needs a small helper binary at start; it is baked into a local image (`deploy/signoz/udf`, checksum-pinned) instead of being downloaded, because pods cannot reach the internet.
 
 Pods cannot reach the internet: a default-deny NetworkPolicy allows traffic only between pods in the namespace, to cluster DNS, and to the Kubernetes API on private addresses. Downloading the models is the one step that needs the internet, so it lifts the policy for the download and `scripts/local-deploy.sh` puts it back. Models stay on the Ollama volume afterwards.
