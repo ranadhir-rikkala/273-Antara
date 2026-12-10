@@ -47,11 +47,11 @@ type Recommendation = {
   outcome: Record<string, unknown> | null;
   can_act: boolean;
 };
+type Tally = { open: number; actionable: number; by_severity: Record<Severity, number> };
 type Overview = {
   open: number;
-  by_severity: Record<Severity, number>;
-  by_category: { access: number; drift: number };
-  actionable: number;
+  access: Tally;
+  drift: Tally;
   last_scan: { scan_id: string; trigger: string; started_at: string; finished_at: string | null; stats: Record<string, number> } | null;
   permissions: { act: boolean; scan: boolean; start_review: boolean; export: boolean };
 };
@@ -169,6 +169,8 @@ export function GovernancePage() {
     );
   }
   const permissions = overview?.permissions;
+  const access = overview?.access;
+  const drift = overview?.drift;
   const openReviews = (reviews || []).filter((review) => review.status === "OPEN");
   const waiting = openReviews.reduce((sum, review) => sum + (review.waiting_on_me || 0), 0);
   const scan = async () => {
@@ -202,17 +204,17 @@ export function GovernancePage() {
       {notice && <p role="status" className="text-primary -mt-3 mb-5 text-sm">{notice}</p>}
       <ErrorText>{error}</ErrorText>
       <MetricStrip>
-        <Metric icon={ShieldAlertIcon} label="Open recommendations" value={overview?.by_category.access ?? "–"} hint={overview ? `${overview.actionable} you can act on` : undefined} tone={overview?.by_severity.high ? "bad" : overview?.open ? "warn" : ""} />
-        <Metric icon={SparklesIcon} label="High severity" value={overview?.by_severity.high ?? "–"} hint={overview ? `${overview.by_severity.medium} medium · ${overview.by_severity.low} low` : undefined} tone={overview?.by_severity.high ? "bad" : ""} />
-        <Metric icon={GitCompareArrowsIcon} label="Drift findings" value={overview?.by_category.drift ?? "–"} hint="bindings Antara never granted" tone={overview?.by_category.drift ? "warn" : ""} />
+        <Metric icon={ShieldAlertIcon} label="Open recommendations" value={access?.open ?? "–"} hint={access ? `${access.actionable} you can act on` : undefined} tone={access?.by_severity.high ? "bad" : access?.open ? "warn" : ""} />
+        <Metric icon={SparklesIcon} label="High severity recommendations" value={access?.by_severity.high ?? "–"} hint={access ? `${access.by_severity.medium} medium · ${access.by_severity.low} low` : undefined} tone={access?.by_severity.high ? "bad" : ""} />
+        <Metric icon={GitCompareArrowsIcon} label="Drift findings" value={drift?.open ?? "–"} hint={drift?.open ? `${drift.actionable} you can act on · ${drift.by_severity.high} high` : "every binding matches a grant"} tone={drift?.by_severity.high ? "bad" : drift?.open ? "warn" : ""} />
         <Metric icon={ClipboardCheckIcon} label="Reviews open" value={reviews ? openReviews.length : "–"} hint={waiting ? `${waiting} grants wait on you` : "nothing waits on you"} tone={waiting ? "warn" : ""} />
       </MetricStrip>
       <Tabs value={tab} onValueChange={setTab}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <TabsList className="h-10 rounded-full p-1">
-            <TabsTrigger className="rounded-full px-3.5" value="recommendations"><BotIcon /> Recommendations</TabsTrigger>
-            <TabsTrigger className="rounded-full px-3.5" value="reviews"><ClipboardCheckIcon /> Access reviews</TabsTrigger>
-            <TabsTrigger className="rounded-full px-3.5" value="drift"><GitCompareArrowsIcon /> Drift</TabsTrigger>
+            <TabsTrigger className="rounded-full px-3.5" value="recommendations"><BotIcon /> Recommendations<TabCount count={access?.open} /></TabsTrigger>
+            <TabsTrigger className="rounded-full px-3.5" value="reviews"><ClipboardCheckIcon /> Access reviews<TabCount count={reviews ? openReviews.length : undefined} /></TabsTrigger>
+            <TabsTrigger className="rounded-full px-3.5" value="drift"><GitCompareArrowsIcon /> Drift<TabCount count={drift?.open} /></TabsTrigger>
             {permissions?.export && <TabsTrigger className="rounded-full px-3.5" value="audit"><ScrollTextIcon /> Audit trail</TabsTrigger>}
           </TabsList>
           {last && (
@@ -230,6 +232,11 @@ export function GovernancePage() {
       </Tabs>
     </Page>
   );
+}
+
+function TabCount({ count }: { count: number | undefined }) {
+  if (!count) return null;
+  return <span className="bg-primary/10 text-primary ms-0.5 rounded-full px-1.5 text-[11px] font-medium tabular-nums">{count}</span>;
 }
 
 function Findings({ category }: { category: "access" | "drift" }) {
