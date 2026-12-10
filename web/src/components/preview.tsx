@@ -33,6 +33,10 @@ export type RequestItem = {
   due_at?: string | null;
   chain?: ChainView | null;
   requested_seconds?: number | null;
+  system?: string;
+  role?: string;
+  resource_id?: string | null;
+  pending?: boolean;
 };
 
 type Target = { kind: "document"; id: string } | { kind: "request"; item: RequestItem } | null;

@@ -5,13 +5,14 @@ import { Num, TimeLeft } from "@/components/num";
 import { List, StatusBadge } from "@/components/page";
 import { requestTone } from "@/components/preview";
 import { api } from "@/lib/api";
+import type { HeldGrant } from "@/lib/catalog";
 import { remaining } from "@/lib/numerals";
 import { openSplit, requestCounts } from "@/lib/requests";
 import { usePolled } from "@/lib/session";
 import { useRequests } from "@/pages/requests";
 import { Band, Clear, Kpi, listTone, Loading, Pane, secondsUntil, Strip, WEEK } from "./frame";
 
-export type MyGrant = { grant_id: string; system: string; role: string; connector: string | null; granted_at: string; expires_at: string | null };
+export type MyGrant = HeldGrant;
 
 export function useMyGrants() {
   return usePolled(() => api<MyGrant[]>("/catalog/grants"));
