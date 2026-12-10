@@ -71,6 +71,87 @@
       ],
       "role": "Auditor",
       "can": "reads the audit trail and approval evidence"
+    },
+    {
+      "user": "ravi",
+      "groups": [
+        "executives",
+        "managers",
+        "employees"
+      ],
+      "role": "Executive",
+      "can": "VP Engineering, owns the production database and approves its access"
+    },
+    {
+      "user": "grace",
+      "groups": [
+        "managers",
+        "employees"
+      ],
+      "role": "Manager",
+      "can": "Financial controller, owns the finance reports bucket, approves the finance team"
+    },
+    {
+      "user": "fiona",
+      "groups": [
+        "executives",
+        "managers",
+        "employees"
+      ],
+      "role": "Executive",
+      "can": "CFO, owns the finance ledger and approves its access"
+    },
+    {
+      "user": "helen",
+      "groups": [
+        "people-ops",
+        "managers",
+        "employees"
+      ],
+      "role": "People ops",
+      "can": "Head of People, owns the payroll database and approves its access"
+    },
+    {
+      "user": "omar",
+      "groups": [
+        "operators",
+        "employees"
+      ],
+      "role": "SRE",
+      "can": "owns the build runner and the Kubernetes namespace"
+    },
+    {
+      "user": "frank",
+      "groups": [
+        "employees"
+      ],
+      "role": "Employee",
+      "can": "finance analyst, has a finance reports ask waiting on grace"
+    },
+    {
+      "user": "owen",
+      "groups": [
+        "employees"
+      ],
+      "role": "Employee",
+      "can": "accounts payable, has a finance ledger ask waiting on fiona"
+    },
+    {
+      "user": "leo",
+      "groups": [
+        "employees"
+      ],
+      "role": "Employee",
+      "can": "backend engineer, has a production database ask waiting on carol"
+    },
+    {
+      "user": "ivan",
+      "groups": [
+        "people-ops",
+        "employees"
+      ],
+      "role": "People ops",
+      "can": "People partner, has a payroll ask waiting on helen"
     }
   ],
   "tiers": [

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,11 @@ import pytest
 from agent.triage import classify_by_rules, needs_model
 from common.models import Intent
 
-DATA = json.loads((Path(__file__).parents[1] / "api" / "static" / "suggestions.json").read_text())
+ROOT = Path(__file__).parents[1]
+DATA = json.loads((ROOT / "api" / "static" / "suggestions.json").read_text())
+NORTHWIND = (ROOT / "deploy" / "sql" / "014_northwind.sql").read_text()
+PERSON_ROW = r"\('(\w+)', '[^']*', '[^']*', '[^']*', [^,]+, '\{([^}]*)\}'"
+SEEDED = {user: set(groups.split(",")) for user, groups in re.findall(PERSON_ROW, NORTHWIND)}
 CHIPS = [prompt["q"] for tier in DATA["tiers"] for prompt in tier["prompts"]]
 GROUPS = {group["title"]: [item["q"] for item in group["questions"]] for group in DATA["browse"]}
 QUESTIONS = CHIPS + [q for label, qs in GROUPS.items() if label != "Requests & incidents" for q in qs]
@@ -36,6 +41,17 @@ def test_no_suggestion_asks_for_restricted_pay_data() -> None:
     assert not [q for q in QUESTIONS if "salary" in q.lower() or "pay band" in q.lower()]
 
 
-def test_the_demo_has_one_person_per_role() -> None:
+def test_the_switcher_has_one_person_per_role_then_the_seeded_approvers_and_requesters() -> None:
     people = [person["user"] for person in DATA["people"]]
-    assert people == ["alice", "bob", "sam", "dave", "carol", "erin", "maya", "uma"]
+    roles = ["alice", "bob", "sam", "dave", "carol", "erin", "maya", "uma"]
+    approvers = ["ravi", "grace", "fiona", "helen", "omar"]
+    requesters = ["frank", "owen", "leo", "ivan"]
+    assert people == roles + approvers + requesters
+
+
+def test_every_demo_person_signs_in_with_groups_the_directory_gives_them() -> None:
+    assert len(SEEDED) == 29
+    for person in DATA["people"]:
+        assert set(person["groups"]) <= SEEDED[person["user"]], person["user"]
+    for person in DATA["people"][8:]:
+        assert set(person["groups"]) == SEEDED[person["user"]], person["user"]
