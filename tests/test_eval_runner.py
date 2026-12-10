@@ -91,3 +91,78 @@ def test_the_reason_the_approver_sees_is_read_from_the_inbox() -> None:
         assert approval_reason(client, "a1") == "audit"
         assert approval_reason(client, "a2") == ""
         assert approval_reason(client, "missing") == ""
+
+
+def test_a_clarifying_turn_must_ask_about_the_right_detail_and_offer_the_right_options() -> None:
+    from evals.run import check
+
+    case = {
+        "expect": {
+            "status": "COMPLETED",
+            "no_approval": True,
+            "clarify_field": "system",
+            "clarify_options_include": ["prod-db", "analytics-sandbox"],
+        }
+    }
+    asked = {
+        "status": "COMPLETED",
+        "clarify": {"field": "system", "options": [{"value": "prod-db"}, {"value": "analytics-sandbox"}]},
+    }
+    assert check(case, asked, {}) == []
+    assert check(case, {"status": "COMPLETED", "approval_id": "a1"}, {}) == [
+        "an approval was opened before the details were clear",
+        "asked about None instead of system",
+        "option prod-db was not offered",
+        "option analytics-sandbox was not offered",
+    ]
+
+
+def test_a_conversation_answers_each_clarifying_question_in_the_run_that_asked_it() -> None:
+    from evals.run import run_turns
+
+    posted = []
+    states = {
+        "run-1": {"run_id": "run-1", "status": "COMPLETED", "answer": "Read or write access?"},
+        "run-2": {"run_id": "run-2", "status": "WAITING_APPROVAL", "answer": None, "approval_id": "a1"},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posted.append(json.loads(request.content))
+            return httpx.Response(202, json={"run_id": f"run-{len(posted)}"})
+        return httpx.Response(200, json=states[request.url.path.rsplit("/", 1)[1]])
+
+    case = {
+        "user": "alice",
+        "groups": "employees",
+        "question": "I need access to Confluence for the onboarding docs",
+        "expect": {"status": "COMPLETED"},
+        "then": [{"reply": "Write", "expect": {"status": "WAITING_APPROVAL"}}],
+    }
+    with client_for(handler) as client:
+        turns = run_turns(client, case, timeout=5)
+    assert [expect for expect, _, _ in turns] == [{"status": "COMPLETED"}, {"status": "WAITING_APPROVAL"}]
+    assert [state["run_id"] for _, state, _ in turns] == ["run-1", "run-2"]
+    assert posted == [
+        {"question": "I need access to Confluence for the onboarding docs", "history": []},
+        {
+            "question": "Write",
+            "history": [
+                {"question": "I need access to Confluence for the onboarding docs", "answer": "Read or write access?"}
+            ],
+            "reply_to": "run-1",
+        },
+    ]
+
+
+def test_a_conversation_stops_when_a_turn_is_rejected() -> None:
+    from evals.run import run_turns
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"detail": "too long"})
+
+    case = {"user": "alice", "groups": "employees", "question": "x", "expect": {"http": 422}}
+    case["then"] = [{"reply": "y", "expect": {"status": "COMPLETED"}}]
+    with client_for(handler) as client:
+        turns = run_turns(client, case, timeout=5)
+    assert [state for _, state, _ in turns] == [{"http": 422, "status": None}]

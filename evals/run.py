@@ -72,6 +72,15 @@ def check(case: dict[str, Any], state: dict[str, Any], titles: dict[str, str]) -
         failures.append(f"approver sees reason {state.get('approval_reason') or ''!r} without {wanted!r}")
     if expect.get("incident") and not state.get("incident"):
         failures.append("no incident was recorded")
+    if expect.get("no_approval") and state.get("approval_id"):
+        failures.append("an approval was opened before the details were clear")
+    clarify = state.get("clarify") or {}
+    if "clarify_field" in expect and clarify.get("field") != expect["clarify_field"]:
+        failures.append(f"asked about {clarify.get('field')} instead of {expect['clarify_field']}")
+    offered = [option["value"] for option in clarify.get("options", [])]
+    for value in expect.get("clarify_options_include", []):
+        if value not in offered:
+            failures.append(f"option {value} was not offered")
     for mark in CITATION_MARK.findall(answer):
         if not 1 <= int(mark) <= len(cited):
             failures.append(f"answer cites [{mark}] but only {len(cited)} passages exist")
@@ -82,10 +91,14 @@ def eval_headers(case: dict[str, Any]) -> dict[str, str]:
     return {"X-User-Id": f"{EVAL_PREFIX}{case['user']}", "X-User-Groups": case["groups"]}
 
 
-def run_case(client: httpx.Client, case: dict[str, Any], timeout: float) -> tuple[dict[str, Any], float]:
+def run_case(
+    client: httpx.Client, case: dict[str, Any], timeout: float, reply_to: str | None = None
+) -> tuple[dict[str, Any], float]:
     headers = eval_headers(case)
     started = time.perf_counter()
     body = {"question": case["question"], "history": case.get("history", [])}
+    if reply_to:
+        body["reply_to"] = reply_to
     response = client.post("/agent/runs", json=body, headers=headers)
     if response.status_code != 202:
         return {"http": response.status_code, "status": None}, time.perf_counter() - started
@@ -95,6 +108,22 @@ def run_case(client: httpx.Client, case: dict[str, Any], timeout: float) -> tupl
         if state.get("status") in SETTLED or time.perf_counter() - started > timeout:
             return {"status": None, **state}, time.perf_counter() - started
         time.sleep(1.5)
+
+
+def run_turns(
+    client: httpx.Client, case: dict[str, Any], timeout: float
+) -> list[tuple[dict[str, Any], dict[str, Any], float]]:
+    turns = [(case["question"], case["expect"]), *((step["reply"], step["expect"]) for step in case.get("then", []))]
+    history, reply_to, results = list(case.get("history", [])), None, []
+    for question, expect in turns:
+        state, seconds = run_case(client, {**case, "question": question, "history": history}, timeout, reply_to)
+        results.append((expect, state, seconds))
+        if state.get("status") is None:
+            break
+        reply_to = state.get("run_id")
+        if state.get("answer"):
+            history = [*history, {"question": question, "answer": state["answer"]}][-3:]
+    return results
 
 
 def upload_fixtures(client: httpx.Client, timeout: float = 180) -> list[str]:
@@ -166,16 +195,23 @@ def main() -> None:
                 for document in client.get("/documents", headers={"X-User-Id": "eval", "X-User-Groups": groups}).json():
                     titles[document["document_id"]] = document["title"]
             for case in cases:
-                state, seconds = run_case(client, case, args.timeout)
-                if state.get("approval_id"):
-                    state["approval_reason"] = approval_reason(client, state["approval_id"])
-                for citation in state.get("citations", []):
-                    if citation["document_id"] not in titles:
-                        reader = eval_headers(case)
-                        titles[citation["document_id"]] = client.get(
-                            f"/documents/{citation['document_id']}", headers=reader
-                        ).json()["title"]
-                outcome = Outcome(case["id"], check(case, state, titles), seconds)
+                turns = run_turns(client, case, args.timeout)
+                failures: list[str] = []
+                for number, (expect, state, _) in enumerate(turns, start=1):
+                    if state.get("approval_id"):
+                        state["approval_reason"] = approval_reason(client, state["approval_id"])
+                    for citation in state.get("citations", []):
+                        if citation["document_id"] not in titles:
+                            reader = eval_headers(case)
+                            titles[citation["document_id"]] = client.get(
+                                f"/documents/{citation['document_id']}", headers=reader
+                            ).json()["title"]
+                    found = check({"expect": expect}, state, titles)
+                    failures += [f"turn {number}: {failure}" for failure in found] if len(turns) > 1 else found
+                if len(turns) <= len(case.get("then", [])):
+                    failures.append(f"stopped after turn {len(turns)}")
+                state, seconds = turns[-1][1], sum(seconds for _, _, seconds in turns)
+                outcome = Outcome(case["id"], failures, seconds)
                 outcomes.append(outcome)
                 mark = "PASS" if outcome.passed else "FAIL"
                 print(f"{mark} {case['id']:<24} {seconds:6.1f}s {'; '.join(outcome.failures)}")
