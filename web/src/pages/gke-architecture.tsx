@@ -17,8 +17,6 @@ type Queue = { name: string; backlog?: number };
 type OpsLive = { pods?: Pod[]; nodes?: { name: string; ready: boolean }[]; queues?: Queue[] };
 type Deployment = { deployment: string; cloud_project: string };
 
-const GOOGLE = ["#4285F4", "#EA4335", "#FBBC05", "#34A853"];
-
 function Mark({ name, size = 18 }: { name: LogoName; size?: number }) {
   const logo = LOGOS[name];
   const ink = logo.hex === "#000000";
@@ -81,7 +79,7 @@ function ServiceChip({ service, live }: { service: Service; live?: OpsLive }) {
       </span>
     </>
   );
-  const className = "group bg-background/80 hover:border-foreground/20 flex items-center gap-2.5 rounded-xl border p-2 transition-colors";
+  const className = "group bg-background/80 hover:border-foreground/20 flex min-w-0 items-center gap-2.5 rounded-xl border p-2 transition-colors";
   return service.href ? (
     <a href={service.href} target={service.href.startsWith("#") ? undefined : "_blank"} rel="noopener" className={className} title="Open its dashboard">{body}</a>
   ) : (
@@ -91,12 +89,12 @@ function ServiceChip({ service, live }: { service: Service; live?: OpsLive }) {
 
 function Group({ title, note, children, className }: { title: string; note: string; children: ReactNode; className?: string }) {
   return (
-    <div className={cn("bg-card/60 rounded-2xl border p-3", className)}>
-      <div className="mb-2 flex items-baseline justify-between gap-2 px-1">
-        <span className="text-xs font-semibold tracking-wide uppercase">{title}</span>
-        <span className="text-faint truncate text-[11px]">{note}</span>
+    <div className={cn("bg-card/60 min-w-0 rounded-2xl border p-3", className)}>
+      <div className="mb-2 flex min-w-0 items-baseline justify-between gap-2 px-1">
+        <span className="shrink-0 text-xs font-semibold tracking-wide uppercase">{title}</span>
+        <span className="text-faint min-w-0 truncate text-[11px]">{note}</span>
       </div>
-      <div className="grid gap-1.5">{children}</div>
+      <div className="grid min-w-0 grid-cols-1 gap-1.5">{children}</div>
     </div>
   );
 }
@@ -174,8 +172,8 @@ export function GkeArchitecturePage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 pt-8 pb-20 md:px-10">
-      <header className="relative overflow-hidden rounded-3xl border p-6 md:p-8" style={{ background: "radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, #4285F4 14%, transparent), transparent 55%), radial-gradient(90% 120% at 0% 100%, color-mix(in oklab, #34A853 10%, transparent), transparent 60%), var(--card)" }}>
-        <div className="absolute inset-x-0 top-0 flex h-1">{GOOGLE.map((color) => <span key={color} className="flex-1" style={{ background: color }} />)}</div>
+      <header className="relative overflow-hidden rounded-3xl border p-6 md:p-8" style={{ background: "radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--primary) 12%, transparent), transparent 55%), radial-gradient(90% 120% at 0% 100%, color-mix(in oklab, var(--primary) 6%, transparent), transparent 60%), var(--card)" }}>
+        <div className="bg-primary absolute inset-x-0 top-0 h-1" aria-hidden />
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex items-start gap-4">
             <GkeMark size={56} />
@@ -220,7 +218,7 @@ export function GkeArchitecturePage() {
         </div>
         <FlowDown label="HTTPS → api:8000" />
 
-        <div className="relative rounded-3xl border-2 border-dashed p-3 md:p-5" style={{ borderColor: "color-mix(in oklab, #4285F4 40%, var(--border))" }}>
+        <div className="relative rounded-3xl border-2 border-dashed p-3 md:p-5" style={{ borderColor: "color-mix(in oklab, var(--primary) 40%, var(--border))" }}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <GkeMark size={34} />
@@ -238,9 +236,9 @@ export function GkeArchitecturePage() {
             </div>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
-            <div className="rounded-2xl border p-3" style={{ background: "color-mix(in oklab, #4285F4 4%, var(--background))" }}>
-              <PoolHeader icon={ServerIcon} title="Node pool · apps" detail="t2a-standard-4 · Ampere Arm · zones a + b · autoscale 2→4 nodes" tint="#4285F4" href={gke("kubernetes/clusters/details/us-central1/antara-gke/nodes")} />
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="min-w-0 rounded-2xl border p-3" style={{ background: "color-mix(in oklab, var(--primary) 4%, var(--background))" }}>
+              <PoolHeader icon={ServerIcon} title="Node pool · apps" detail="t2a-standard-4 · Ampere Arm · zones a + b · autoscale 2→4 nodes" tint="var(--primary)" href={gke("kubernetes/clusters/details/us-central1/antara-gke/nodes")} />
               <div className="grid gap-3 md:grid-cols-2">
                 <Group title="Stateless edge" note="active / active">{edge.map((item) => <ServiceChip key={item.name} service={item} live={live} />)}</Group>
                 <Group title="Orchestration" note="queues + durable state">{orchestration.map((item) => <ServiceChip key={item.name} service={item} live={live} />)}</Group>
