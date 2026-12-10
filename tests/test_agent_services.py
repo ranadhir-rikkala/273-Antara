@@ -263,6 +263,8 @@ async def test_a_test_account_s_approval_goes_only_to_the_eval_approver() -> Non
     route = store.routes[approval_id]
     assert (route.approver_id, route.approver_group) == ("eval-manager", "managers")
     assert [sent[0] for sent in notifier.sent] == [("eval-manager",)]
+    await services.escalate_approval(approval_id, store, FakeAudit(), notifier)
+    assert [sent[0] for sent in notifier.sent] == [("eval-manager",), ("eval-alice",)]
 
 
 async def test_a_high_risk_request_tells_the_security_leads() -> None:

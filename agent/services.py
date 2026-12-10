@@ -708,13 +708,14 @@ async def escalate_approval(approval_id: str, store: ApprovalStore, audit: Audit
         return
     await audit.record("system", "approval.escalated", {"approval_id": approval_id})
     request = f"{summary.requester_id}'s {summary.role} access to {summary.target}"
-    await notifier.notify_group(
-        routing.SECURITY_LEADS,
-        APPROVAL_NOTICE,
-        f"Escalated: {request}",
-        "Nobody decided in time, so any security lead may now approve or deny it.",
-        APPROVALS_LINK,
-    )
+    if not is_test_account(summary.requester_id):
+        await notifier.notify_group(
+            routing.SECURITY_LEADS,
+            APPROVAL_NOTICE,
+            f"Escalated: {request}",
+            "Nobody decided in time, so any security lead may now approve or deny it.",
+            APPROVALS_LINK,
+        )
     await notifier.notify(
         (summary.requester_id,),
         APPROVAL_NOTICE,
