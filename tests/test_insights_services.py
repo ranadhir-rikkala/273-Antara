@@ -711,3 +711,17 @@ def imported(path: Path) -> list[str]:
 def test_insights_logic_imports_only_the_standard_library_contracts_and_ports(path: str) -> None:
     outside = [m for m in imported(ROOT / path) if m.split(".")[0] not in sys.stdlib_module_names and m not in ALLOWED]
     assert outside == []
+
+
+async def test_load_by_person_shows_unassigned_as_only_the_open_queue() -> None:
+    waiting = {"ticket_id": "t1", "title": "Dock", "priority": "medium", "status": "OPEN", "assignee_id": None}
+    store = Store(
+        open_tickets=[{**waiting, "created_at": at(-H)}],
+        resolved_tickets=[
+            {"priority": "medium", "assignee_id": None, "created_at": at(-3 * H), "resolved_at": at(-H)},
+            {"priority": "medium", "assignee_id": "sam", "created_at": at(-3 * H), "resolved_at": at(-H)},
+        ],
+    )
+    view = await services.desk(store, DAY, NOW)
+    assert view["tiles"]["unassigned"] == 1 and view["tiles"]["resolved"] == 2
+    assert view["load"] == [{"key": "Unassigned", "open": 1, "resolved": 0}, {"key": "sam", "open": 0, "resolved": 1}]

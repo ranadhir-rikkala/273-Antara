@@ -244,7 +244,8 @@ async def desk(store: DeskStats, win: Window, now: datetime) -> dict[str, Any]:
     for row in open_rows:
         load.setdefault(row["assignee_id"] or "Unassigned", {"open": 0, "resolved": 0})["open"] += 1
     for row in resolved:
-        load.setdefault(row["assignee_id"] or "Unassigned", {"open": 0, "resolved": 0})["resolved"] += 1
+        if row["assignee_id"]:
+            load.setdefault(row["assignee_id"], {"open": 0, "resolved": 0})["resolved"] += 1
     attention = sorted(open_rows, key=_due)
     return {
         "tiles": {

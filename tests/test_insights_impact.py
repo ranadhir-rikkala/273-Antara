@@ -217,7 +217,7 @@ async def test_deflection_is_the_share_of_questions_answered_without_a_ticket() 
         "ai_resolved": 3,
         "handoffs": 2,
     }
-    assert resolution["deflection_rate"] == 0.4286 == view["hero"]["deflection_rate"]
+    assert resolution["deflection_rate"] == 0.4286 and view["hero"]["deflection_rate"] == 0.4
     assert [(step["key"], step["count"]) for step in view["funnels"]["resolution"]] == [
         ("questions", 7),
         ("answered", 4),
@@ -378,22 +378,22 @@ async def test_topics_past_the_top_eight_fold_into_other() -> None:
     assert topics[-1] == {"key": "Other", "count": 3, "tickets": 0}
 
 
-async def test_before_and_after_compare_the_first_and_last_two_weeks() -> None:
+async def test_before_and_after_compare_the_first_and_last_week() -> None:
     compared = (await month())["before_after"]
-    assert compared["before"] == {"start": "2026-11-08T00:00:00+00:00", "end": "2026-11-22T00:00:00+00:00"}
-    assert compared["after"] == {"start": "2026-11-23T18:30:00+00:00", "end": "2026-12-07T18:30:00+00:00"}
+    assert compared["before"] == {"start": "2026-11-08T00:00:00+00:00", "end": "2026-11-15T00:00:00+00:00"}
+    assert compared["after"] == {"start": "2026-11-30T18:30:00+00:00", "end": "2026-12-07T18:30:00+00:00"}
     rows = {row["key"]: (row["before"], row["after"], row["unit"], row["better"]) for row in compared["metrics"]}
     assert rows == {
         "deflection_rate": (0.5, 0.4, "percent", "up"),
         "time_to_access_seconds": (54011.5, 607.5, "seconds", "down"),
         "auto_approval_rate": (0.5, 0.2, "percent", "up"),
         "within_sla_rate": (0.5, 0.5, "percent", "up"),
-        "resolve_seconds": (1036800.0, 50400.0, "seconds", "down"),
+        "resolve_seconds": (1036800.0, 14400.0, "seconds", "down"),
         "time_boxed_share": (0.5, 1.0, "percent", "up"),
-        "standing_privileged": (2, 2, "count", "down"),
-        "weekly_active": (0, 4, "count", "up"),
+        "standing_privileged": (3, 2, "count", "down"),
+        "weekly_active": (2, 4, "count", "up"),
         "questions_per_active_user": (1.0, 1.2, "number", "up"),
-        "hours_saved_per_week": (0.7, 0.8, "hours", "up"),
+        "hours_saved_per_week": (1.3, 1.6, "hours", "up"),
     }
 
 
@@ -434,6 +434,7 @@ async def test_an_empty_database_has_no_rates_and_nothing_saved() -> None:
         "money_saved": 0,
         "deflection_rate": None,
         "time_to_access_seconds": None,
+        "period": {"start": "2026-11-30T18:30:00+00:00", "end": "2026-12-07T18:30:00+00:00"},
     }
     assert view["adoption"]["questions_per_active_user"] is None and view["adoption"]["adoption_rate"] is None
     assert view["hygiene"]["mean_lifetime_seconds"] is None and view["hygiene"]["time_boxed_share"] is None
@@ -451,3 +452,29 @@ def everything() -> Store:
         headcount=10,
         synthetic_rows={"synthetic": 1, "total": 4},
     )
+
+
+def test_solved_without_a_ticket_counts_answers_nobody_handed_to_the_desk() -> None:
+    week = impact.Period(NOW - 7 * D, NOW)
+    assert impact.solved_without_ticket(RUNS, week) == {"rate": 0.4, "solved": 2, "questions": 5, "handoffs": 2}
+    assert impact.solved_without_ticket([], week) == {"rate": None, "solved": 0, "questions": 0, "handoffs": 0}
+
+
+def test_time_to_access_is_the_spread_from_request_to_grant() -> None:
+    week = impact.Period(NOW - 7 * D, NOW)
+    assert impact.time_to_access(REQUESTS, week) == {"median": 607.5, "p90": 1089.5, "count": 2}
+
+
+async def test_the_headline_numbers_cover_the_last_seven_days_on_every_page() -> None:
+    store = northwind()
+    now = await impact.current(store, NOW)
+    view = await month(northwind())
+    week = {"start": "2026-11-30T18:30:00+00:00", "end": "2026-12-07T18:30:00+00:00"}
+    assert now["period"] == week == view["hero"]["period"]
+    assert now["solved_without_ticket"]["rate"] == view["hero"]["deflection_rate"] == 0.4
+    assert now["time_to_access_seconds"]["median"] == view["hero"]["time_to_access_seconds"] == 607.5
+    assert (now["weekly_active"], now["people"]) == (view["adoption"]["weekly_active"], view["adoption"]["people"])
+    after = {row["key"]: row["after"] for row in view["before_after"]["metrics"]}
+    assert after["deflection_rate"] == 0.4 and after["time_to_access_seconds"] == 607.5
+    assert view["before_after"]["after"] == week
+    assert ("question_runs", (NOW - 7 * D,)) in store.calls
