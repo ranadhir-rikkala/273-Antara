@@ -232,6 +232,55 @@ async def test_the_audit_trail_leaves_out_what_test_accounts_did_and_asked_for(d
     ]
 
 
+async def test_the_audit_trail_leaves_out_events_about_test_accounts_grants_and_requests(db) -> None:
+    store = PostgresGovernance(db)
+    real_grant, test_grant = await insert_grant(db, "frank", 3600), await insert_grant(db, "eval-mcp-3", 3600)
+    async with db.connection() as conn:
+        approvals = {}
+        for requester in ("alice", "eval-alice"):
+            approvals[requester] = (
+                await (
+                    await conn.execute(
+                        "INSERT INTO approvals (requester_id, system, role, status) "
+                        "VALUES (%s, 'VPN', 'read', 'APPROVED') RETURNING approval_id::text",
+                        (requester,),
+                    )
+                ).fetchone()
+            )[0]
+        await conn.execute(
+            "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) VALUES "
+            "('q-1', 'access', 'alice', 'alice', 'Read access to VPN'), "
+            "('q-2', 'access', 'eval-alice', 'eval-alice', 'Read access to VPN'), "
+            "('q-3', 'role', 'carol', 'warm-bob', 'Move Bob')"
+        )
+        await conn.execute(
+            "INSERT INTO audit_log (actor_id, action, detail) VALUES "
+            "('system', 'access.revoked', jsonb_build_object('grant_id', %(real_grant)s::text)), "
+            "('system', 'access.revoked', jsonb_build_object('grant_id', %(test_grant)s::text)), "
+            "('policy', 'approval.auto-approved', jsonb_build_object('approval_id', %(real)s::text)), "
+            "('policy', 'approval.auto-approved', jsonb_build_object('approval_id', %(test)s::text)), "
+            '(\'system\', \'approval.step-routed\', \'{"request_id": "q-1", "step": 1, "approver": "carol"}\'), '
+            '(\'system\', \'approval.step-routed\', \'{"request_id": "q-2", "step": 1, "approver": "carol"}\'), '
+            '(\'system\', \'approval.step-routed\', \'{"request_id": "q-3", "step": 1, "approver": "dave"}\'), '
+            "('system', 'approval.step-routed', "
+            '\'{"request_id": "q-1", "step": 2, "approver": "eval-manager"}\')',
+            {
+                "real_grant": real_grant,
+                "test_grant": test_grant,
+                "real": approvals["alice"],
+                "test": approvals["eval-alice"],
+            },
+        )
+    since = datetime.now(UTC) - timedelta(days=1)
+    rows = await store.trail(("approval.", "access."), since, 50)
+    assert sorted((row["action"], row["context"].get("requester_id")) for row in rows) == [
+        ("access.revoked", "frank"),
+        ("approval.auto-approved", "alice"),
+        ("approval.step-routed", None),
+    ]
+    assert [row["detail"]["request_id"] for row in rows if row["action"] == "approval.step-routed"] == ["q-1"]
+
+
 async def test_the_audit_trail_brings_the_requester_resource_role_and_duration_of_each_request(db) -> None:
     store = PostgresGovernance(db)
     grant_id = await insert_grant(db, "frank", 7200)
