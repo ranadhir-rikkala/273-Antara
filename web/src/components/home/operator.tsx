@@ -3,11 +3,13 @@ import { relative } from "@/components/insights/format";
 import { useInsight, values, type Overview } from "@/components/insights/data";
 import { Num, StatusIcon } from "@/components/num";
 import { api } from "@/lib/api";
+import { groupAlerts, nodeLabels, podAlerts } from "@/lib/ops";
 import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import type { AlertRow } from "@/pages/alerts";
 import { Band, busy, Clear, Kpi, Loading, Pane, Strip } from "./frame";
 
-const WHEN: Record<string, string> = { ticket: "due", grant: "lease ends", approval: "asked", incident: "opened", document: "since" };
+const ALERT_TONE: Record<string, "bad" | "warn" | ""> = { critical: "bad", error: "bad", warning: "warn", info: "" };
 
 type Pod = { name: string; app: string; ready: boolean; terminating: boolean; restarts: number; node: string | null };
 type NodeRow = { name: string; ready: boolean; schedulable: boolean; control_plane: boolean };
@@ -20,26 +22,26 @@ type OpsState = {
   metrics?: { rejected_429: number | null; model_busy_429: number | null };
 };
 
-function NodeCard({ node, pods }: { node: NodeRow; pods: Pod[] }) {
+function NodeCard({ node, label, pods }: { node: NodeRow; label: string; pods: Pod[] }) {
   const ready = pods.filter((pod) => pod.ready && !pod.terminating).length;
   const healthy = node.ready && node.schedulable && ready === pods.length;
   const apps = [...new Set(pods.map((pod) => pod.app))].sort();
   return (
-    <div className="bg-background/60 grid gap-2.5 rounded-xl border px-3.5 py-3">
-      <div className="flex items-center justify-between gap-3">
+    <div className="bg-background/60 grid min-w-0 gap-2.5 rounded-xl border px-3.5 py-3">
+      <div className="flex min-w-0 items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2">
           <StatusIcon tone={!node.ready ? "bad" : healthy ? "good" : "warn"} label={!node.ready ? "Node not ready" : !node.schedulable ? "Cordoned" : healthy ? "Healthy" : "Some pods not ready"} />
-          <span className="truncate font-mono text-xs">{node.name}</span>
-          <span className="text-faint text-[11px]">{node.control_plane ? "control plane" : "worker"}{node.schedulable ? "" : " · cordoned"}</span>
+          <span className="min-w-0 truncate font-mono text-xs" title={node.name}>{label}</span>
+          <span className="text-faint shrink-0 text-[11px] whitespace-nowrap">{node.control_plane ? "control plane" : "worker"}{node.schedulable ? "" : " · cordoned"}</span>
         </span>
-        <span className="text-sm font-medium">
+        <span className="shrink-0 text-sm font-medium whitespace-nowrap">
           <Num value={ready} tone={ready < pods.length ? "warn" : undefined} />
           <span className="text-faint"> / </span>
           <Num value={pods.length} plain />
           <span className="num-unit" data-at="end">pods</span>
         </span>
       </div>
-      <div className="flex flex-wrap gap-1" aria-label={`${ready} of ${pods.length} pods ready on ${node.name}`}>
+      <div className="flex min-w-0 flex-wrap gap-1" aria-label={`${ready} of ${pods.length} pods ready on ${node.name}`}>
         {apps.map((app) => {
           const mine = pods.filter((pod) => pod.app === app);
           const down = mine.some((pod) => !pod.ready || pod.terminating);
@@ -63,6 +65,7 @@ function NodeCard({ node, pods }: { node: NodeRow; pods: Pod[] }) {
 export function OperatorHome() {
   const { data: state, error } = usePolled(() => api<OpsState>("/ops/state"));
   const { data: overview } = useInsight<Overview>("overview", "24h");
+  const { data: firing } = usePolled(() => api<{ alerts: AlertRow[] }>("/alerts?show=firing"));
   if (!state && !error && !overview) return <Loading />;
   const summary = state?.summary;
   const rejected = state?.metrics ? (state.metrics.rejected_429 ?? 0) + (state.metrics.model_busy_429 ?? 0) : null;
@@ -70,15 +73,18 @@ export function OperatorHome() {
   const nodes = state?.nodes || [];
   const queues = (state?.queues || []).filter((queue) => !queue.error);
   const answers = overview ? [{ key: "answers", label: "answers", color: COLORS[0], values: values(overview.trend, "answers") }] : [];
-  const alerts = overview?.attention || [];
+  const alerts = firing?.alerts || [];
+  const groups = groupAlerts(alerts);
+  const podAlerting = podAlerts(alerts);
+  const labels = nodeLabels(nodes.map((node) => node.name));
   return (
     <div className="grid gap-7">
       <Strip>
         <Kpi
           label="Pods ready"
           value={summary ? <><Num value={summary.pods_ready} /><span className="text-faint text-lg font-normal"> / </span><Num value={summary.pods_total} plain /></> : <Num value={null} />}
-          tone={summary ? (summary.pods_ready < summary.pods_total ? "warn" : "good") : "neutral"}
-          foot={`${nodes.length || "–"} nodes · ${summary?.workflows_running ?? "–"} workflows running`}
+          tone={summary ? (summary.pods_ready < summary.pods_total || podAlerting ? "warn" : "good") : "neutral"}
+          foot={firing && podAlerting ? <a href="#alerts" className="text-num-warn hover:underline">{podAlerting} pod {podAlerting === 1 ? "alert" : "alerts"} firing</a> : `${nodes.length || "–"} nodes · ${summary?.workflows_running ?? "–"} workflows running`}
         />
         <Kpi label="Queue backlog" value={<Num value={summary?.backlog} />} tone={summary ? (summary.backlog > 50 ? "bad" : summary.backlog > 0 ? "warn" : "good") : "neutral"} foot="tasks waiting for a worker" />
         <Kpi
@@ -96,25 +102,41 @@ export function OperatorHome() {
         />
       </Strip>
       <Band label="Needs your action" className="lg:grid-cols-12">
-        <Pane className="lg:col-span-7" title="Alerts" count={alerts.length} tone={alerts.some((item) => item.tone === "bad") ? "bad" : alerts.length ? "warn" : "good"} link={{ label: "Operations", href: "#operations" }} about="Late revocations, tickets past SLA, escalations, open incidents and documents the reconciler should repair.">
-          {overview ? (
-            alerts.length ? (
-              <ActionList items={alerts.slice(0, 8).map((item, index) => ({ key: `${item.kind}-${index}`, tone: item.tone, title: item.title, detail: item.detail, when: `${WHEN[item.kind] || ""} ${relative(item.at)}`.trim(), href: item.href }))} empty="" />
+        <Pane title="Alerts" count={alerts.length} tone={groups.some((group) => ALERT_TONE[group.severity] === "bad") ? "bad" : alerts.length ? "warn" : "good"} link={{ label: "All alerts", href: "#alerts" }} about="SigNoz alerts firing now. Repeats of one rule are folded into one row.">
+          {firing ? (
+            groups.length ? (
+              <ActionList
+                items={groups.slice(0, 8).map((group) => {
+                  const [first] = group.alerts;
+                  const many = group.alerts.length > 1;
+                  return {
+                    key: group.name,
+                    tone: ALERT_TONE[group.severity] ?? "",
+                    title: many ? `${group.name} · ${group.alerts.length} firing` : group.name,
+                    detail: many ? group.subjects.join(", ") || first.summary : first.summary,
+                    when: `firing ${relative(first.fired_at)}`,
+                    href: "#alerts",
+                  };
+                })}
+                empty=""
+              />
             ) : (
-              <Clear>Nothing needs attention right now.</Clear>
+              <Clear>No SigNoz alert is firing.</Clear>
             )
           ) : (
             <Loading />
           )}
         </Pane>
-        {nodes.length > 0 && (
-          <Pane className="lg:col-span-5" title="Pods per node" about="Every service runs one pod per node; a chip turns amber when a pod is not ready." link={{ label: "Controls", href: "#operations" }}>
-            <div className="grid gap-2.5">
-              {nodes.map((node) => <NodeCard key={node.name} node={node} pods={pods.filter((pod) => pod.node === node.name)} />)}
+      </Band>
+      {nodes.length > 0 && (
+        <Band label="Cluster">
+          <Pane title="Pods per node" about="Where each pod runs right now. ×2 means two copies on that node; a chip turns amber when a pod is not ready." link={{ label: "Controls", href: "#operations" }}>
+            <div className="grid min-w-0 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]">
+              {nodes.map((node) => <NodeCard key={node.name} node={node} label={labels[node.name]} pods={pods.filter((pod) => pod.node === node.name)} />)}
             </div>
           </Pane>
-        )}
-      </Band>
+        </Band>
+      )}
       {overview && busy(answers) && (
         <Band label="Trends">
           <ChartCard title="Answers per hour" about="Questions the assistant finished in the last 24 hours, whatever the outcome." table={timeTable(overview.trend.buckets, answers, "24h")}>
