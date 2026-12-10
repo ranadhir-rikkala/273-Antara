@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 function CopyBlock({ text, label, wrap = false }: { text: string; label: string; wrap?: boolean }) {
   const { isCopied, copyToClipboard } = useCopyToClipboard();
   return (
-    <div className="bg-muted flex items-start gap-2 rounded-xl border py-2 ps-3 pe-1.5">
+    <div className="bg-muted flex min-w-0 items-start gap-2 rounded-xl border py-2 ps-3 pe-1.5">
       <pre className={cn("text-foreground/85 min-w-0 flex-1 overflow-x-auto py-1 font-mono text-xs leading-relaxed", wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre")}>{text}</pre>
       <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 rounded-full px-2.5 text-xs" aria-label={`Copy ${label}`} onClick={() => copyToClipboard(text)}>
         {isCopied ? <CheckIcon className="text-signal" /> : <CopyIcon />}
@@ -22,7 +22,7 @@ function CopyBlock({ text, label, wrap = false }: { text: string; label: string;
 
 function Step({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-1.5">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
       <h3 className="text-sm font-medium">{title}</h3>
       {children}
     </section>
@@ -47,14 +47,14 @@ export function McpConnect({ label, approvals = false, compact = false }: { labe
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[calc(100svh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Connect an AI assistant</DialogTitle>
           <DialogDescription>
             Antara speaks the Model Context Protocol (MCP). Point Claude or any MCP client at this endpoint to look people up, request access and {approvals ? "approve or reject requests" : "decide approvals"} from there.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
           <Step title="Endpoint">
             <CopyBlock text={setup.url} label="endpoint URL" />
           </Step>
