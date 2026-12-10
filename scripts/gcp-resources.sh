@@ -15,6 +15,7 @@ ROLE_PERMISSIONS="storage.buckets.get,storage.buckets.getIamPolicy,storage.bucke
 FINANCE_BUCKET="gs://$PROJECT-finance-reports"
 ENG_BUCKET="gs://$PROJECT-eng-artifacts"
 VM="build-runner-01"
+BASTION="bastion-01"
 TOPIC="payments-events"
 LABELS="app=antara-demo"
 
@@ -69,6 +70,19 @@ a=[x for x in d.setdefault('access',[]) if x.get('userByEmail')!='$GRANTOR']+[e]
   rm -f "$spec"
 }
 
+instance() {
+  local name="$1"
+  exists gcloud compute instances describe "$name" --zone "$ZONE" --project "$PROJECT" ||
+    gcloud compute instances create "$name" --project "$PROJECT" --zone "$ZONE" --machine-type e2-micro --no-address \
+      --image-family debian-12 --image-project debian-cloud --boot-disk-size 10GB --boot-disk-type pd-standard \
+      --no-service-account --no-scopes --shielded-secure-boot --metadata enable-oslogin=TRUE --labels "$LABELS" \
+      --quiet >/dev/null
+  gcloud compute instances add-iam-policy-binding "$name" --zone "$ZONE" --project "$PROJECT" \
+    --member "serviceAccount:$GRANTOR" --role "$ROLE" --quiet >/dev/null
+  gcloud compute instances remove-iam-policy-binding "$name" --zone "$ZONE" --project "$PROJECT" \
+    --member "serviceAccount:$GRANTOR" --role roles/compute.instanceAdmin.v1 --quiet >/dev/null 2>&1 || true
+}
+
 up() {
   gcloud services enable pubsub.googleapis.com bigquery.googleapis.com storage.googleapis.com compute.googleapis.com \
     iam.googleapis.com iamcredentials.googleapis.com oslogin.googleapis.com --project "$PROJECT" --quiet
@@ -92,7 +106,13 @@ up() {
   dataset analytics_sandbox daily_signups \
     "SELECT day, 40 + MOD(EXTRACT(DAYOFYEAR FROM day) * 7, 23) AS signups
       FROM UNNEST(GENERATE_DATE_ARRAY(DATE '2026-11-01', DATE '2026-11-30')) AS day"
-  say "datasets: finance_ledger analytics_sandbox"
+  dataset prod_db customers \
+    "SELECT * FROM UNNEST([STRUCT('C-1001' AS customer_id, 'enterprise' AS plan, 'us-west' AS region, 48000.0 AS arr_usd),
+      STRUCT('C-1002', 'team', 'eu-central', 9600.0), STRUCT('C-1003', 'starter', 'us-east', 1200.0)])"
+  dataset payroll_db salaries \
+    "SELECT * FROM UNNEST([STRUCT('frank' AS employee, 'Finance' AS department, 98000.0 AS annual_usd),
+      STRUCT('alice', 'Engineering', 142000.0), STRUCT('mike', 'Sales', 87000.0)])"
+  say "datasets: finance_ledger analytics_sandbox prod_db payroll_db"
 
   exists gcloud pubsub topics describe "$TOPIC" --project "$PROJECT" ||
     gcloud pubsub topics create "$TOPIC" --project "$PROJECT" --labels "$LABELS" --quiet >/dev/null
@@ -102,16 +122,13 @@ up() {
     --role roles/pubsub.admin --quiet >/dev/null 2>&1 || true
   say "topic: $TOPIC"
 
-  exists gcloud compute instances describe "$VM" --zone "$ZONE" --project "$PROJECT" ||
-    gcloud compute instances create "$VM" --project "$PROJECT" --zone "$ZONE" --machine-type e2-micro --no-address \
-      --image-family debian-12 --image-project debian-cloud --boot-disk-size 10GB --boot-disk-type pd-standard \
-      --no-service-account --no-scopes --shielded-secure-boot --metadata enable-oslogin=TRUE --labels "$LABELS" \
-      --quiet >/dev/null
-  gcloud compute instances add-iam-policy-binding "$VM" --zone "$ZONE" --project "$PROJECT" \
-    --member "serviceAccount:$GRANTOR" --role "$ROLE" --quiet >/dev/null
-  gcloud compute instances remove-iam-policy-binding "$VM" --zone "$ZONE" --project "$PROJECT" \
-    --member "serviceAccount:$GRANTOR" --role roles/compute.instanceAdmin.v1 --quiet >/dev/null 2>&1 || true
+  instance "$VM"
   say "vm: $VM (e2-micro, no public IP, OS Login)"
+  instance "$BASTION"
+  local state
+  state="$(gcloud compute instances describe "$BASTION" --zone "$ZONE" --project "$PROJECT" --format 'value(status)')"
+  [ "$state" = TERMINATED ] || gcloud compute instances stop "$BASTION" --zone "$ZONE" --project "$PROJECT" --quiet >/dev/null
+  say "vm: $BASTION (e2-micro, stopped: only its 10 GB disk is billed)"
 
   if ! exists kubectl -n antara get secret antara-grantor; then
     local key
@@ -133,9 +150,11 @@ status() {
 
 down() {
   kubectl -n antara delete secret antara-grantor --ignore-not-found >/dev/null
-  gcloud compute instances delete "$VM" --zone "$ZONE" --project "$PROJECT" --quiet 2>/dev/null || true
+  for name in "$VM" "$BASTION"; do
+    gcloud compute instances delete "$name" --zone "$ZONE" --project "$PROJECT" --quiet 2>/dev/null || true
+  done
   gcloud pubsub topics delete "$TOPIC" --project "$PROJECT" --quiet 2>/dev/null || true
-  for name in finance_ledger analytics_sandbox; do bq --project_id "$PROJECT" rm -r -f -d "$PROJECT:$name" 2>/dev/null || true; done
+  for name in finance_ledger analytics_sandbox prod_db payroll_db; do bq --project_id "$PROJECT" rm -r -f -d "$PROJECT:$name" 2>/dev/null || true; done
   for url in "$FINANCE_BUCKET" "$ENG_BUCKET"; do gcloud storage rm -r "$url" --quiet 2>/dev/null || true; done
   for persona in $PERSONAS; do
     gcloud iam service-accounts delete "persona-$persona@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT" \
