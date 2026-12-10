@@ -19,6 +19,7 @@ with workflow.unsafe.imports_passed_through():
         CacheLookupRequest,
         CacheStoreRequest,
         ChunkResult,
+        ClarificationReply,
         GenerateRequest,
         IncidentReport,
         IncidentResult,
@@ -87,6 +88,21 @@ class AgentRunWorkflow:
         if request.preset is not None:
             self._state.intent = Intent.ACTION
             return await self._run_tool(request, request.preset, 0)
+        if request.pending is not None:
+            turn = await workflow.execute_activity(
+                Activities.ANSWER_CLARIFICATION,
+                ClarificationReply(request.pending, request.question, request.user),
+                result_type=ModelTurn,
+                task_queue=AGENT,
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=DEFAULT_RETRY,
+            )
+            if turn.tool_call is not None:
+                self._state.intent = Intent.ACTION
+                return await self._run_tool(request, turn.tool_call, 0)
+            if turn.answer:
+                self._state.intent = Intent.ACTION
+                return self._reply(turn)
         history = recent(request.history)
         query = contextual_query(request.question, history)
         contextual = query != request.question
@@ -135,6 +151,7 @@ class AgentRunWorkflow:
                     allow_tools=self._state.intent == Intent.ACTION,
                     tool_names=tools_for(request.question),
                     history=history,
+                    user=request.user,
                 ),
                 result_type=ModelTurn,
                 task_queue=AGENT,
@@ -142,10 +159,7 @@ class AgentRunWorkflow:
                 retry_policy=DEFAULT_RETRY,
             )
             if turn.tool_call is None:
-                self._state.answer = turn.answer
-                self._state.needs_input = turn.needs_input
-                self._state.flags = turn.flags
-                self._state.status = RunStatus.COMPLETED
+                self._reply(turn)
                 if not contextual and self._should_cache(chunks, tool_results, turn.answer):
                     await workflow.execute_activity(
                         Activities.CACHE_STORE,
@@ -159,6 +173,14 @@ class AgentRunWorkflow:
                 return self._state
             return await self._run_tool(request, turn.tool_call, step)
         self._state.status = RunStatus.FAILED
+        return self._state
+
+    def _reply(self, turn: ModelTurn) -> AgentRunState:
+        self._state.answer = turn.answer
+        self._state.needs_input = turn.needs_input
+        self._state.flags = turn.flags
+        self._state.clarify = turn.clarify
+        self._state.status = RunStatus.COMPLETED
         return self._state
 
     def _should_cache(self, chunks: list[ChunkResult], tool_results: list[dict[str, Any]], answer: str | None) -> bool:

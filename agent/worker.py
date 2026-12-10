@@ -4,6 +4,7 @@ from datetime import timedelta
 from temporalio.worker import Worker
 
 from agent.activities import (
+    answer_clarification,
     apply_policy,
     check_eligibility,
     classify_request,
@@ -64,6 +65,7 @@ async def main() -> None:
                 retrieve_documents,
                 generate_answer,
                 store_cached_answer,
+                answer_clarification,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),
