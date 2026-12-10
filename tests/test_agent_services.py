@@ -66,6 +66,12 @@ async def test_retrieve_returns_chunks_and_audits_what_was_read() -> None:
     assert audit.entries == [("alice", "agent.retrieve", {"query": "vpn?", "chunk_ids": ["chunk-1"]})]
 
 
+async def test_retrieve_records_which_run_searched_so_insights_can_match_the_answer_to_it() -> None:
+    audit = FakeAudit()
+    await services.retrieve(RetrieveRequest("vpn?", ALICE), FakeRetriever([VPN_CHUNK]), audit, "agent-1")
+    assert audit.entries[0][2] == {"query": "vpn?", "chunk_ids": ["chunk-1"], "run_id": "agent-1"}
+
+
 async def test_classify_uses_rules_without_calling_the_model_for_clear_messages() -> None:
     model = FakeModel(reply="action")
     assert await services.classify("How do contractors get VPN access?", model) == Intent.QUESTION

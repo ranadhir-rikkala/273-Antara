@@ -138,11 +138,12 @@ class PermissionDeniedError(Exception):
     pass
 
 
-async def retrieve(request: RetrieveRequest, retriever: Retriever, audit: AuditLog) -> list[ChunkResult]:
+async def retrieve(
+    request: RetrieveRequest, retriever: Retriever, audit: AuditLog, run_id: str | None = None
+) -> list[ChunkResult]:
     chunks = await retriever.search(request.query, request.user, request.top_k)
-    await audit.record(
-        request.user.user_id, "agent.retrieve", {"query": request.query, "chunk_ids": [c.chunk_id for c in chunks]}
-    )
+    detail = {"query": request.query, "chunk_ids": [c.chunk_id for c in chunks]}
+    await audit.record(request.user.user_id, "agent.retrieve", {**detail, **({"run_id": run_id} if run_id else {})})
     return chunks
 
 

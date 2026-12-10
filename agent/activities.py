@@ -61,7 +61,9 @@ async def classify_request(question: str) -> str:
 async def retrieve_documents(request: RetrieveRequest) -> list[ChunkResult]:
     db = await pool()
     async with model_session() as model:
-        return await services.retrieve(request, search_index(db, model), PostgresAuditLog(db))
+        return await services.retrieve(
+            request, search_index(db, model), PostgresAuditLog(db), activity.info().workflow_id
+        )
 
 
 def lease_caps() -> dict[str, int]:
