@@ -1,10 +1,11 @@
 from dataclasses import asdict
 from typing import Any
 
-from agent import routing
+from agent import chain, routing
+from agent.approvals import reporting_line
 from agent.tools import may_use
 from api.catalog.ports import Grants, People, Resources
-from common.models import AgentRunRequest, ApprovalRoute, DirectoryEntry, Resource, ToolCall, UserContext
+from common.models import AgentRunRequest, DirectoryEntry, Resource, StepPlan, ToolCall, UserContext
 
 ROLES = ("read", "write")
 MIN_REASON = 10
@@ -24,12 +25,32 @@ class CatalogNotFoundError(CatalogError):
     pass
 
 
-def approval_path(route: ApprovalRoute, manager: DirectoryEntry | None) -> str:
-    if route.auto_approve:
+def _who(plan: StepPlan, index: int, line: list[DirectoryEntry], names: dict[str, str]) -> str:
+    if plan.approver_id is None:
+        return "a security lead"
+    name = names.get(plan.approver_id, plan.approver_id)
+    if plan.kind == chain.OWNER:
+        return f"{name}, the owner"
+    if index == 0 and line and line[0].user_id == plan.approver_id:
+        return f"{name}, your manager"
+    return name
+
+
+def chain_path(plans: list[StepPlan], line: list[DirectoryEntry], names: dict[str, str]) -> str:
+    if not plans:
         return "Approved at once by policy"
-    if route.approver_id and manager:
-        return f"{manager.display_name}, your manager, approves"
-    return "A security lead approves"
+    steps = [_who(plan, index, line, names) for index, plan in enumerate(plans)]
+    text = ", then ".join(steps) + ("," if ", " in steps[-1] else "")
+    return f"{text[0].upper()}{text[1:]} {'approves' if len(steps) == 1 else 'approve in that order'}"
+
+
+async def _path(
+    user_id: str, me: DirectoryEntry | None, line: list[DirectoryEntry], resource: Resource, role: str, people: People
+) -> str:
+    owner = await people.get(resource.owner_id) if resource.owner_id else None
+    plans = chain.plan_access(user_id, me, line, resource, owner, role)
+    names = {person.user_id: person.display_name for person in [*line, *([owner] if owner else [])]}
+    return chain_path(plans, line, names)
 
 
 async def _owner_name(people: People, resource: Resource) -> str | None:
@@ -39,7 +60,7 @@ async def _owner_name(people: People, resource: Resource) -> str | None:
 
 async def catalog_view(user: UserContext, people: People, resources: Resources) -> dict[str, Any]:
     me = await people.get(user.user_id)
-    manager = await people.get(me.manager_id) if me and me.manager_id else None
+    line = await reporting_line(people, me)
     items = [
         {
             **asdict(resource),
@@ -47,9 +68,7 @@ async def catalog_view(user: UserContext, people: People, resources: Resources) 
             "eligible_roles": routing.eligible_roles(me, resource),
             "audience": {role: routing.audience(resource, role) for role in ROLES},
             "owner": await _owner_name(people, resource),
-            "paths": {
-                role: approval_path(routing.route_access(me, manager, resource, role), manager) for role in ROLES
-            },
+            "paths": {role: await _path(user.user_id, me, line, resource, role, people) for role in ROLES},
         }
         for resource in await resources.all()
         if routing.eligible_roles(me, resource)

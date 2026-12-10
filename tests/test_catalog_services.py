@@ -17,9 +17,24 @@ async def test_each_resource_says_who_would_approve_each_kind_of_access() -> Non
     view = await services.catalog_view(ALICE, FakeDirectory(), FakeResources())
     items = by_id(view)
     assert items["jira"]["paths"] == {"read": "Approved at once by policy", "write": "Carol, your manager, approves"}
-    assert items["payroll-db"]["paths"]["read"] == "A security lead approves"
+    assert items["payroll-db"]["paths"]["read"] == "Carol, your manager, then a security lead approve in that order"
     assert items["prod-db"]["aliases"] == ["production database", "prod-db", "prod db"]
     assert view["can_request"] is True
+
+
+async def test_a_high_risk_resource_with_an_owner_names_the_manager_then_the_owner() -> None:
+    owned = Resource("payroll-db", "Payroll database", "database", "high", ("payroll",), owner_id="dave")
+    view = await services.catalog_view(ALICE, FakeDirectory(), FakeResources([owned]))
+    assert (
+        by_id(view)["payroll-db"]["paths"]["read"] == "Carol, your manager, then Dave, the owner, approve in that order"
+    )
+
+
+async def test_an_unavailable_manager_passes_the_path_up_the_line() -> None:
+    directory = FakeDirectory()
+    directory.entries["carol"].active = False
+    view = await services.catalog_view(ALICE, directory, FakeResources())
+    assert by_id(view)["prod-db"]["paths"]["write"] == "Dave approves"
 
 
 async def test_someone_without_a_manager_goes_to_a_security_lead_and_contractors_cannot_ask() -> None:
