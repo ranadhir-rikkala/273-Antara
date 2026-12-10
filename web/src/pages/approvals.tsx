@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, leaseText } from "@/lib/antara";
-import { holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, peerLine, slaHours, type Peers } from "@/lib/approvals";
+import { askLine, holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, peerLine, slaHours, type Peers } from "@/lib/approvals";
 import { remaining } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -173,7 +173,7 @@ function ApprovalCard({ item }: { item: Approval }) {
         </span>
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="font-semibold">{item.requester?.name || item.requester_id} wants {item.role} access to {item.target || item.system}</h3>
+            <h3 className="font-semibold">{askLine(item.requester?.name || item.requester_id, item.role, item.target || item.system)}</h3>
             {item.risk && <RiskMark level={item.risk} />}
             <StepBadge step={item.step} total={item.total} />
             {item.escalated && <StatusBadge tone="warn">escalated</StatusBadge>}

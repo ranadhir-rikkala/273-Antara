@@ -72,6 +72,10 @@ export function slaHours(seconds: number): string {
   return `${Math.round((seconds / HOUR) * 10) / 10} h`;
 }
 
+export function askLine(name: string, role: string, target: string): string {
+  return `${name} wants ${role} access to ${target}`;
+}
+
 export function approvalCounts(items: { risk?: string | null; escalated?: boolean }[]): { high: number; escalated: number; routine: number } {
   const high = items.filter((item) => (item.risk || "").toLowerCase() === "high").length;
   return { high, escalated: items.filter((item) => item.escalated).length, routine: items.length - high };

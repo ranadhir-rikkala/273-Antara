@@ -10,6 +10,9 @@ export type AuditRow = {
   subject: string;
   detail: Record<string, unknown>;
   created_at: string;
+  actor_name?: string;
+  about?: string;
+  facts?: { label: string; value: string }[];
 };
 
 export const AUDIT_KINDS: [AuditKind, string][] = [
@@ -67,6 +70,22 @@ function shown(value: unknown): string {
 
 export function detailEntries(detail: Record<string, unknown> | null | undefined): [string, string][] {
   return Object.entries(detail || {}).map(([key, value]) => [factName(key), shown(value)]);
+}
+
+export function rowWho(row: AuditRow): string {
+  return row.actor_name || row.actor_id;
+}
+
+export function rowAbout(row: AuditRow): string {
+  if (row.about) return row.about;
+  const summary = row.detail?.summary;
+  if (typeof summary === "string" && summary) return summary;
+  const [key, value] = row.subject.split("=");
+  return value ? `${factName(key)} ${value}` : "";
+}
+
+export function rowFacts(row: AuditRow): [string, string][] {
+  return row.facts ? row.facts.map(({ label, value }) => [label, value]) : detailEntries(row.detail);
 }
 
 export function trailQuery({ days, kind, actor }: AuditFilters): string {

@@ -4,7 +4,7 @@ import { Num, RiskMark, TimeLeft } from "@/components/num";
 import { api } from "@/lib/api";
 import { remaining, risk } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
-import { slaHours } from "@/lib/approvals";
+import { askLine, slaHours } from "@/lib/approvals";
 import { APPROVAL_SLA_SECONDS, useApprovals, useApprovalSla, Waited, waitedSeconds, type Approval } from "@/pages/approvals";
 import { Band, busy, Clear, Kpi, listTone, Loading, Pane, Rows, secondsUntil, Strip, WEEK } from "./frame";
 
@@ -37,7 +37,7 @@ export function approvalItems(items: Approval[], sla = APPROVAL_SLA_SECONDS) {
       return {
         key: item.approval_id,
         tone: listTone(item.escalated || risk(item.risk).rank === 3 ? (deadline.tone === "good" ? "warn" : deadline.tone) : deadline.tone),
-        title: `${item.requester?.name || item.requester_id} wants ${item.role} on ${item.target || item.system}`,
+        title: askLine(item.requester?.name || item.requester_id, item.role, item.target || item.system),
         detail: [risk(item.risk).rank ? risk(item.risk).label : null, item.escalated ? "escalated" : null, item.reason || "no reason given"].filter(Boolean).join(" · "),
         when: <Waited created={item.created_at} />,
         href: "#approvals",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { approvalCounts, holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, noticeFoot, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
+import { approvalCounts, askLine, holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, noticeFoot, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
 
 const HOUR = 3600;
 const DAY = 86400;
@@ -75,6 +75,12 @@ describe("the bell", () => {
     assert.equal(noticeFoot({ outcome: "approved", outcome_detail: "Dave Okafor" }), "approved by Dave Okafor");
     assert.equal(noticeFoot({ outcome: "expired" }), "expired, nothing left to do");
     assert.equal(noticeFoot({ outcome: null }), "");
+  });
+});
+
+describe("one phrasing for an ask everywhere", () => {
+  test("names the person, the role and the resource", () => {
+    assert.equal(askLine("Alice Wong", "read", "Corporate VPN"), "Alice Wong wants read access to Corporate VPN");
   });
 });
 

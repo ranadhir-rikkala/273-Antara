@@ -116,7 +116,8 @@ class PostgresInsights:
 
     async def approvals_since(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
-            "SELECT approval_id::text, requester_id, system, role, status, escalated, decided_by, created_at, "
+            "SELECT approval_id::text, requester_id, coalesce(target, system), role, status, escalated, decided_by, "
+            "created_at, "
             "decided_at FROM approvals WHERE (status = 'PENDING' OR created_at >= %s OR decided_at >= %s) "
             "AND requester_id !~ %s",
             (since, since, PEOPLE),

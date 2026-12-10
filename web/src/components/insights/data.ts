@@ -4,7 +4,7 @@ import { useSession } from "@/lib/session";
 
 export type Range = "24h" | "7d" | "30d";
 export type SeriesData = { buckets: string[]; series: { key: string; values: number[] }[] };
-export type Count = { key: string; count: number };
+export type Count = { key: string; count: number; label?: string };
 export type Spread = { median: number | null; p90: number | null; count: number };
 type Dated = { window: Range; generated_at: string };
 
