@@ -58,7 +58,7 @@ export function CatalogPage() {
       </PageHeader>
       <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
         Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each request is routed by risk: low-risk reads are
-        approved by policy at once, high-risk systems go to a security lead, and everything else goes to your manager. Every grant is on a lease and
+        approved by policy at once, everything else goes to your manager, and high-risk systems then also need the owner or a security lead. A step left too long escalates. Every grant is on a lease and
         is removed automatically when it ends.
       </p>
       <ErrorText>{error}</ErrorText>
@@ -66,7 +66,7 @@ export function CatalogPage() {
       <MetricStrip>
         <Metric icon={KeyRoundIcon} label="Resources" value={resources.length} hint="you can ask for" />
         <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.auto_approve_read).length} hint="granted at once by policy" tone="good" />
-        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="a security lead approves" />
+        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="manager, then owner or security lead" />
         <Metric icon={PlugZapIcon} label="Live connectors" value={resources.filter((resource) => resource.connector !== "simulated").length} hint="grant for real, then revoke" />
       </MetricStrip>
 

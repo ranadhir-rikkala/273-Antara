@@ -2,6 +2,7 @@ import { ArrowUpIcon, DownloadIcon, FileTextIcon, RotateCcwIcon, UploadIcon } fr
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ApprovalTimeline, currentStep, SlaCountdown, type ChainView } from "@/components/approval-timeline";
 import { StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -27,6 +28,8 @@ export type RequestItem = {
   note?: string | null;
   updated_at?: string | null;
   expires_at?: string | null;
+  due_at?: string | null;
+  chain?: ChainView | null;
 };
 
 type Target = { kind: "document"; id: string } | { kind: "request"; item: RequestItem } | null;
@@ -411,12 +414,16 @@ export function requestTone(status: string): Tone {
 }
 
 function RequestPanel({ item }: { item: RequestItem }) {
+  const step = item.open ? currentStep(item.chain) : undefined;
   return (
     <>
       <SheetHeader className="border-b px-6 py-5">
         <SheetDescription>{KIND_NAMES[item.kind]}{item.kind === "ticket" ? ` ${item.id}` : ""}</SheetDescription>
         <SheetTitle className="text-lg leading-snug">{item.title}</SheetTitle>
-        <div><StatusBadge tone={requestTone(item.status)}>{item.status}</StatusBadge></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge tone={requestTone(item.status)}>{item.status}</StatusBadge>
+          {step && <SlaCountdown step={step} />}
+        </div>
       </SheetHeader>
       {item.kind === "ticket" && item.ticket_id ? (
         <TicketConversation ticketId={item.ticket_id} />
@@ -424,6 +431,12 @@ function RequestPanel({ item }: { item: RequestItem }) {
         <div className="grid gap-5 p-6 text-sm">
           {item.detail && <Fact label={item.kind === "access" ? "Your reason" : "Latest update"}>{item.detail}</Fact>}
           {item.note && <Fact label="Approver's note">{item.note}</Fact>}
+          {item.chain && (
+            <div className="approval-history grid gap-2">
+              <span className="text-muted-foreground text-xs">Approval history</span>
+              <ApprovalTimeline chain={item.chain} requester="You" />
+            </div>
+          )}
           {item.expires_at && <Fact label="Access ends">{DATE_TIME.format(new Date(item.expires_at))}</Fact>}
           {item.updated_at && <Fact label="Last change">{minutesAgo(item.updated_at)}</Fact>}
         </div>

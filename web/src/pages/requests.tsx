@@ -1,5 +1,6 @@
 import { ChevronRightIcon, KeyRoundIcon, SirenIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
+import { ApprovalStepper, currentStep, SlaCountdown } from "@/components/approval-timeline";
 import { TimeLeft } from "@/components/num";
 import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
 import { requestTone, usePreview, type RequestItem } from "@/components/preview";
@@ -44,6 +45,7 @@ export function RequestsPage() {
             const kind = KINDS[item.kind] ?? KINDS.ticket;
             const when = item.updated_at ? `Updated ${minutesAgo(item.updated_at)}` : null;
             const until = item.expires_at ? `Until ${DATE_TIME.format(new Date(item.expires_at))}` : null;
+            const step = currentStep(item.chain);
             return (
               <li key={`${item.kind}-${item.id}`} className={cn("request", !item.open && "closed")}>
                 <button type="button" onClick={() => openRequest(item)} className="hover:bg-accent/60 group flex w-full items-start gap-4 px-5 py-4 text-start transition-colors">
@@ -58,16 +60,18 @@ export function RequestsPage() {
                         {item.detail}
                       </p>
                     )}
+                    {item.chain && item.chain.steps.length > 0 && <ApprovalStepper chain={item.chain} className="py-0.5" />}
                     {item.note && (
                       <p className="text-muted-foreground text-sm">
                         <span className="text-faint">Approver's note: </span>
                         {item.note}
                       </p>
                     )}
-                    <p className="text-faint flex flex-wrap gap-x-3 text-xs">
+                    <p className="text-faint flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                       <span>{kind.name}{item.kind === "ticket" ? ` ${item.id}` : ""}</span>
                       {when && <span>{when}</span>}
                       {until && <span>{until}</span>}
+                      {item.open && step && <SlaCountdown step={step} />}
                       {item.open && item.expires_at && <TimeLeft seconds={(new Date(item.expires_at).getTime() - Date.now()) / 1000} warnWithin={DAY} late="over" />}
                     </p>
                   </div>
