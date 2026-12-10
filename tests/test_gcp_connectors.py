@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from common import gcp
-from common.models import Provisioning
+from common.models import LiveBinding, Provisioning
 
 PRINCIPAL = "persona-alice@demo.iam.gserviceaccount.com"
 BUCKET_IAM = "https://storage.googleapis.com/storage/v1/b/fin/iam"
@@ -206,3 +206,40 @@ def test_connectors_are_built_only_when_the_grantor_key_is_mounted(tmp_path) -> 
     assert gcp.from_key_file(tmp_path / "key.json") == {}
     (tmp_path / "key.json").write_text(json.dumps(key()))
     assert sorted(gcp.from_key_file(tmp_path / "key.json")) == ["bigquery", "compute", "gcs", "pubsub"]
+
+
+async def test_the_live_holders_of_a_policy_are_read_back_as_access_levels() -> None:
+    google = FakeGoogle(
+        {
+            "version": 3,
+            "etag": "e1",
+            "bindings": [
+                {"role": "roles/storage.objectViewer", "members": [f"serviceAccount:{PRINCIPAL}", "user:kim@corp.com"]},
+                {"role": "roles/storage.objectAdmin", "members": ["projectEditor:demo", "group:eng@corp.com"]},
+                {"role": "roles/storage.admin", "members": ["serviceAccount:grantor@demo"]},
+                {"role": "roles/storage.objectViewer", "members": ["user:x@corp.com"], "condition": {"title": "t"}},
+            ],
+        }
+    )
+    assert await connector("gcs", google).bindings("fin") == [
+        LiveBinding(PRINCIPAL, "read", "roles/storage.objectViewer"),
+        LiveBinding("kim@corp.com", "read", "roles/storage.objectViewer"),
+    ]
+    google.dataset["access"] += [
+        {"role": "roles/bigquery.dataEditor", "userByEmail": PRINCIPAL},
+        {"role": "READER", "specialGroup": "projectReaders"},
+    ]
+    assert await connector("bigquery", google).bindings("demo/ledger/transactions") == [
+        LiveBinding(PRINCIPAL, "write", "WRITER")
+    ]
+
+
+async def test_a_binding_found_live_can_be_removed_without_a_grant_record() -> None:
+    google = FakeGoogle({"version": 3, "etag": "e1", "bindings": []})
+    topic = connector("pubsub", google)
+    await topic.grant(grant("pubsub", "projects/demo/topics/payments", "write"))
+    [found] = await topic.bindings("projects/demo/topics/payments")
+    assert found == LiveBinding(PRINCIPAL, "write", "roles/pubsub.publisher")
+    assert await topic.unbind("projects/demo/topics/payments", found) is True
+    assert google.policy["bindings"] == []
+    assert await topic.unbind("projects/demo/topics/payments", found) is False

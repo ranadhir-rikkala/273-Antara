@@ -3,7 +3,7 @@ import math
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,13 +18,16 @@ from common.models import (
     ChunkResult,
     DirectoryAccount,
     DirectoryEntry,
+    GovernanceFinding,
     IncidentResult,
     IngestRequest,
+    LiveBinding,
     Provisioning,
     QueueStats,
     Resource,
     RoleChange,
     ScimGroup,
+    SodRule,
     StepPlan,
     ToolCall,
 )
@@ -1397,3 +1400,216 @@ class FakeRoleChains:
     async def activate(self, request_id: str, position: int) -> None:
         step = self.chains.step_rows[request_id][position - 1]
         step.status = "PENDING"
+
+
+FIXED_TIME = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+class FakeGovernance:
+    def __init__(
+        self,
+        grants: Sequence[dict[str, Any]] = (),
+        ended: Sequence[dict[str, Any]] = (),
+        used: dict[str, datetime] | None = None,
+        rules: Sequence[SodRule] = (),
+    ) -> None:
+        self.grants = [dict(row) for row in grants]
+        self.ended = [dict(row) for row in ended]
+        self.used = dict(used or {})
+        self.rules = list(rules)
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.scans: dict[str, dict[str, Any]] = {}
+        self.audit: list[dict[str, Any]] = []
+
+    async def open_grants(self) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.grants]
+
+    async def ended_bindings(self) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.ended]
+
+    async def last_used(self) -> dict[str, datetime]:
+        return dict(self.used)
+
+    async def sod_rules(self) -> list[SodRule]:
+        return list(self.rules)
+
+    async def open_fingerprints(self, category: str) -> dict[str, str]:
+        return {
+            row["fingerprint"]: key
+            for key, row in self.rows.items()
+            if row["status"] == "OPEN" and row["category"] == category
+        }
+
+    async def history(self, category: str) -> dict[str, tuple[str, datetime | None]]:
+        decided = [row for row in self.rows.values() if row["category"] == category and row["status"] != "OPEN"]
+        return {row["fingerprint"]: (row["status"], row["decided_at"]) for row in decided}
+
+    async def add(self, finding: GovernanceFinding, status: str, scan_id: str | None) -> str | None:
+        if status == "OPEN" and finding.fingerprint in await self.open_fingerprints(finding.category):
+            return None
+        key = f"rec-{len(self.rows) + 1}"
+        self.rows[key] = {
+            **asdict(finding),
+            "recommendation_id": key,
+            "status": status,
+            "scan_id": scan_id,
+            "explanation": None,
+            "explained_by": None,
+            "decided_by": None if status == "OPEN" else "governance-agent",
+            "decided_at": None if status == "OPEN" else FIXED_TIME,
+            "decision_note": None,
+            "outcome": None,
+            "created_at": FIXED_TIME,
+        }
+        return key
+
+    async def resolve(self, recommendation_ids: Sequence[str]) -> int:
+        for key in recommendation_ids:
+            self.rows[key]["status"] = "RESOLVED"
+        return len(recommendation_ids)
+
+    async def start_scan(self, trigger: str) -> str:
+        scan_id = f"scan-{len(self.scans) + 1}"
+        self.scans[scan_id] = {"scan_id": scan_id, "trigger": trigger, "stats": None, "finished_at": None}
+        return scan_id
+
+    async def finish_scan(self, scan_id: str, stats: dict[str, Any]) -> None:
+        self.scans[scan_id].update(stats=stats, finished_at=FIXED_TIME)
+
+    async def unexplained(self, limit: int) -> list[dict[str, Any]]:
+        rows = [row for row in self.rows.values() if row["status"] == "OPEN" and row["explanation"] is None]
+        return [dict(row) for row in rows[:limit]]
+
+    async def explain(self, recommendation_id: str, text: str, by: str) -> None:
+        self.rows[recommendation_id].update(explanation=text, explained_by=by)
+
+    async def recommendations(self, statuses: Sequence[str], category: str | None, limit: int) -> list[dict]:
+        rows = [
+            dict(row)
+            for row in self.rows.values()
+            if row["status"] in statuses and (category is None or row["category"] == category)
+        ]
+        return rows[:limit]
+
+    async def find(self, recommendation_id: str) -> dict[str, Any] | None:
+        row = self.rows.get(recommendation_id)
+        return dict(row) if row else None
+
+    async def decide(
+        self, recommendation_id: str, status: str, actor_id: str, note: str, outcome: dict[str, Any] | None
+    ) -> bool:
+        row = self.rows.get(recommendation_id)
+        if row is None or row["status"] != "OPEN":
+            return False
+        row.update(status=status, decided_by=actor_id, decision_note=note, outcome=outcome, decided_at=FIXED_TIME)
+        return True
+
+    async def settle(self, recommendation_id: str, status: str, outcome: dict[str, Any]) -> None:
+        self.rows[recommendation_id].update(status=status, outcome=outcome)
+
+    async def last_scan(self) -> dict[str, Any] | None:
+        return dict(list(self.scans.values())[-1]) if self.scans else None
+
+    async def trail(self, prefixes: Sequence[str], since: datetime, limit: int) -> list[dict[str, Any]]:
+        rows = [row for row in self.audit if row["action"].startswith(tuple(prefixes)) and row["created_at"] >= since]
+        return rows[:limit]
+
+    async def record_use(self, grant_id: str, source: str, used_at: datetime) -> bool:
+        if not any(row["grant_id"] == grant_id for row in self.grants):
+            return False
+        self.used[grant_id] = max(used_at, self.used.get(grant_id, used_at))
+        return True
+
+
+class FakeBindingConnector:
+    def __init__(self, bindings: dict[str, list[LiveBinding]], live: Sequence[str] = (), broken: bool = False) -> None:
+        self.held = {locator: list(found) for locator, found in bindings.items()}
+        self.live = set(live)
+        self.broken = broken
+        self.granted: list[Provisioning] = []
+        self.removed: list[tuple[str, LiveBinding]] = []
+
+    async def bindings(self, locator: str) -> list[LiveBinding]:
+        if self.broken:
+            raise RuntimeError("policy read failed")
+        return list(self.held.get(locator, []))
+
+    async def check(self, provisioning: Provisioning) -> bool:
+        return provisioning.grant_id in self.live
+
+    async def grant(self, provisioning: Provisioning) -> str:
+        self.granted.append(provisioning)
+        return "binding"
+
+    async def unbind(self, locator: str, binding: LiveBinding) -> bool:
+        self.removed.append((locator, binding))
+        return True
+
+
+class FakeReviews:
+    def __init__(self) -> None:
+        self.campaigns: dict[str, dict[str, Any]] = {}
+        self.entries: dict[str, dict[str, Any]] = {}
+
+    async def create_review(
+        self,
+        name: str,
+        department: str | None,
+        created_by: str,
+        deadline: datetime,
+        auto_revoke: bool,
+        items: Sequence[dict[str, Any]],
+    ) -> str:
+        review_id = f"rev-{len(self.campaigns) + 1}"
+        self.campaigns[review_id] = {
+            "review_id": review_id,
+            "name": name,
+            "department": department,
+            "created_by": created_by,
+            "created_at": FIXED_TIME,
+            "deadline": deadline,
+            "auto_revoke": auto_revoke,
+            "status": "OPEN",
+            "closed_at": None,
+            "closed_by": None,
+        }
+        for item in items:
+            item_id = f"item-{len(self.entries) + 1}"
+            self.entries[item_id] = {
+                **item,
+                "item_id": item_id,
+                "review_id": review_id,
+                "decision": None,
+                "decided_by": None,
+                "decided_at": None,
+                "note": None,
+                "outcome": None,
+            }
+        return review_id
+
+    async def reviews(self, limit: int) -> list[dict[str, Any]]:
+        return [dict(row) for row in reversed(self.campaigns.values())][:limit]
+
+    async def review(self, review_id: str) -> dict[str, Any] | None:
+        row = self.campaigns.get(review_id)
+        return dict(row) if row else None
+
+    async def items(self, review_id: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.entries.values() if row["review_id"] == review_id]
+
+    async def record_decision(self, item_id: str, decision: str, actor_id: str, note: str) -> bool:
+        row = self.entries[item_id]
+        if row["decision"] is not None:
+            return False
+        row.update(decision=decision, decided_by=actor_id, note=note, decided_at=FIXED_TIME)
+        return True
+
+    async def set_outcome(self, item_id: str, outcome: str) -> None:
+        self.entries[item_id]["outcome"] = outcome
+
+    async def close_review(self, review_id: str, closed_by: str) -> bool:
+        row = self.campaigns[review_id]
+        if row["status"] != "OPEN":
+            return False
+        row.update(status="CLOSED", closed_by=closed_by, closed_at=FIXED_TIME)
+        return True

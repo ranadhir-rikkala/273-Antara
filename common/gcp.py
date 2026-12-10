@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import jwt
 
-from common.models import Provisioning
+from common.models import LiveBinding, Provisioning
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
@@ -42,6 +42,11 @@ def member(principal: str) -> str:
     if "@" in principal:
         return f"user:{principal}"
     raise ValueError(f"{principal} has no cloud identity in the directory")
+
+
+def principal_of(member_name: str) -> str | None:
+    kind, _, who = member_name.partition(":")
+    return who if kind in ("serviceAccount", "user") and who else None
 
 
 def _short(locator: str) -> str:
@@ -110,6 +115,18 @@ class GoogleConnector:
             response = await client.request(method, url, json=body, headers={"Authorization": f"Bearer {token}"})
         return permission in response.raise_for_status().json().get("permissions", [])
 
+    async def bindings(self, locator: str) -> list[LiveBinding]:
+        headers = {"Authorization": f"Bearer {await self._credentials.token()}"}
+        async with self._client() as client:
+            document = await self._read(client, locator, headers)
+        return self.holders(document)
+
+    async def unbind(self, locator: str, binding: LiveBinding) -> bool:
+        return await self._change(Provisioning("", "", locator, binding.principal, binding.role), add=False)
+
+    def holders(self, document: dict[str, Any]) -> list[LiveBinding]:
+        raise NotImplementedError
+
     async def _read(self, client: httpx.AsyncClient, locator: str, headers: dict[str, str]) -> dict[str, Any]:
         method, url, _ = self.read_request(locator)
         return (await client.request(method, url, headers=headers)).raise_for_status().json()
@@ -147,6 +164,16 @@ class GoogleConnector:
 
 
 class IamPolicyConnector(GoogleConnector):
+    def holders(self, document: dict[str, Any]) -> list[LiveBinding]:
+        levels = {role: level for level, role in self.roles.items()}
+        return [
+            LiveBinding(who, levels[binding["role"]], binding["role"])
+            for binding in document.get("bindings", [])
+            if binding["role"] in levels and "condition" not in binding
+            for name in binding.get("members", [])
+            if (who := principal_of(name))
+        ]
+
     def edit(self, document: dict[str, Any], provisioning: Provisioning, add: bool) -> bool:
         who, role = member(provisioning.principal), self.roles[provisioning.role]
         bindings = document.setdefault("bindings", [])
@@ -228,6 +255,15 @@ class DatasetConnector(GoogleConnector):
 
     def handle(self, provisioning: Provisioning) -> str:
         return f"{self.roles[provisioning.role]} on {provisioning.locator.split('/')[1]}"
+
+    def holders(self, document: dict[str, Any]) -> list[LiveBinding]:
+        levels = {role: level for level, role in self.roles.items()}
+        found = []
+        for entry in document.get("access", []):
+            role = LEGACY_DATASET_ROLES.get(entry.get("role", ""), entry.get("role"))
+            if entry.get("userByEmail") and role in levels:
+                found.append(LiveBinding(entry["userByEmail"], levels[role], role))
+        return found
 
     def read_request(self, locator: str) -> Request:
         return "GET", self._dataset(locator), None

@@ -38,11 +38,22 @@ from common.config import settings
 from common.queues import AGENT, TOOLS
 from common.temporal_client import connect
 from common.worker_runtime import run_until_stopped
+from governance.activities import (
+    close_review,
+    explain_findings,
+    finish_scan,
+    remove_binding,
+    scan_access,
+    scan_drift,
+)
+from governance.schedule import ensure_schedule
+from governance.workflows import AccessReviewWorkflow, GovernanceScanWorkflow, RemoveBindingWorkflow
 
 
 async def main() -> None:
     client = await connect()
     if settings.worker_queue == TOOLS:
+        await ensure_schedule(client)
         worker = Worker(
             client,
             task_queue=TOOLS,
@@ -55,6 +66,9 @@ async def main() -> None:
                 MoverWorkflow,
                 LeaverWorkflow,
                 ApprovalChainWorkflow,
+                GovernanceScanWorkflow,
+                AccessReviewWorkflow,
+                RemoveBindingWorkflow,
             ],
             activities=[
                 revoke_access,
@@ -71,6 +85,12 @@ async def main() -> None:
                 activate_approval_step,
                 escalate_approval_step,
                 expire_approval_chain,
+                scan_drift,
+                scan_access,
+                explain_findings,
+                finish_scan,
+                close_review,
+                remove_binding,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),

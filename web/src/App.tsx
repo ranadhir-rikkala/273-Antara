@@ -30,6 +30,7 @@ import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
 import { CatalogPage } from "@/pages/catalog";
 import { GkeArchitecturePage } from "@/pages/gke-architecture";
+import { GovernanceIcon, GovernancePage } from "@/pages/governance";
 import { HomeIcon, HomePage } from "@/pages/home";
 import { InsightsIcon, InsightsPage } from "@/pages/insights";
 import { IntegrationsPage } from "@/pages/integrations";
@@ -41,10 +42,10 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts";
+type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts" | "governance";
 const PAGES: Record<PageKey, ComponentType> = {
   home: HomePage, assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
-  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage, alerts: AlertsPage,
+  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage, alerts: AlertsPage, governance: GovernancePage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -108,7 +109,7 @@ function ChatShell() {
 function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; chatError: string | null; clearChatError: () => void }) {
   const { identity, has } = useSession();
   const allowed = (page: PageKey) =>
-    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : true;
+    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : page === "governance" ? has("managers", "security-leads", "auditors") : true;
   const page = useHashPage(allowed);
   const Current = PAGES[page];
   const startChat = useCallback(() => {
@@ -187,6 +188,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
         { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
         { key: "alerts", label: "Alerts", icon: SirenIcon, show: has("operators", "security-leads") },
+        { key: "governance", label: "Governance", icon: GovernanceIcon, show: has("managers", "security-leads", "auditors") },
         { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") },
         { key: "integrations", label: "Integrations", icon: PlugZapIcon, show: has("operators", "security-leads") },
       ],

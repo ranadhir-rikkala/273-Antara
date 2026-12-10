@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from common.connectors import KubernetesRbacConnector
-from common.models import Provisioning
+from common.models import LiveBinding, Provisioning
 
 BINDINGS = "/apis/rbac.authorization.k8s.io/v1/namespaces/antara/rolebindings"
 PRINCIPAL = "persona-alice@demo.iam.gserviceaccount.com"
@@ -72,3 +72,34 @@ def test_outside_kubernetes_there_is_no_connector(tmp_path) -> None:
     (tmp_path / "token").write_text("token")
     (tmp_path / "namespace").write_text("antara\n")
     assert KubernetesRbacConnector.in_cluster(tmp_path).namespace == "antara"
+
+
+def binding(name: str, role: str, *subjects: dict, kind: str = "ClusterRole") -> dict:
+    return {"metadata": {"name": name}, "roleRef": {"kind": kind, "name": role}, "subjects": list(subjects)}
+
+
+async def test_live_bindings_are_listed_for_people_on_the_view_and_edit_roles() -> None:
+    user = {"kind": "User", "name": PRINCIPAL}
+    answer = {
+        "items": [
+            binding("antara-grant-g-1", "edit", user),
+            binding("hand-made", "view", {"kind": "User", "name": "kim@corp.com"}, {"kind": "ServiceAccount"}),
+            binding("grantor", "antara-access-grantor", {"kind": "ServiceAccount", "name": "antara-tools"}),
+            binding("local", "view", user, kind="Role"),
+            {"metadata": {"name": "empty"}, "roleRef": {"kind": "ClusterRole", "name": "view"}, "subjects": None},
+        ]
+    }
+    seen: list = []
+    assert await connector(200, seen, answer).bindings("payments") == [
+        LiveBinding(PRINCIPAL, "write", "antara-grant-g-1"),
+        LiveBinding("kim@corp.com", "read", "hand-made"),
+    ]
+    assert seen == [("GET", "/apis/rbac.authorization.k8s.io/v1/namespaces/payments/rolebindings", None)]
+    assert await connector(200, [], {}).bindings("") == []
+
+
+async def test_a_live_binding_is_removed_by_its_name() -> None:
+    seen: list = []
+    assert await connector(200, seen).unbind("", LiveBinding("kim@corp.com", "read", "hand-made")) is True
+    assert seen == [("DELETE", f"{BINDINGS}/hand-made", None)]
+    assert await connector(404, []).unbind("payments", LiveBinding("kim@corp.com", "read", "hand-made")) is False

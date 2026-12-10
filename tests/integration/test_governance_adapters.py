@@ -1,0 +1,174 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from common.models import GovernanceFinding
+from governance.postgres import PostgresGovernance, PostgresReviews
+
+pytestmark = pytest.mark.integration
+
+PRINCIPAL = "persona-alice@demo.iam.gserviceaccount.com"
+
+
+async def insert_grant(db, who: str, seconds: int, revoked: bool = False, grant_id: str | None = None) -> str:
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                "INSERT INTO access_grants (grant_id, run_id, requester_id, system, role, expires_at, revoked_at, "
+                "connector, locator, principal) VALUES (coalesce(%s::uuid, gen_random_uuid()), 'run', %s, "
+                "'Finance ledger (BigQuery)', 'read', now() + make_interval(secs => %s), CASE WHEN %s THEN now() END, "
+                "'bigquery', 'demo/ledger/t', %s) RETURNING grant_id::text",
+                (grant_id, who, seconds, revoked, PRINCIPAL),
+            )
+        ).fetchone()
+    return row[0]
+
+
+def finding(fingerprint: str, category: str = "access", grant_id: str | None = "g-1") -> GovernanceFinding:
+    return GovernanceFinding(
+        fingerprint,
+        "unused",
+        "medium",
+        "revoke",
+        "Alice has not used it",
+        "Never used.",
+        category=category,
+        grant_id=grant_id,
+        holder_id="alice",
+        evidence={"days": 30},
+    )
+
+
+async def test_open_grants_skip_revoked_and_synthetic_rows_and_ended_bindings_are_listed(db) -> None:
+    live = await insert_grant(db, "alice", 3600)
+    expired = await insert_grant(db, "alice", -60)
+    await insert_grant(db, "leo", 3600, revoked=True)
+    await insert_grant(db, "zed", 3600, grant_id="5eed5eed-0000-0000-0000-000000000001")
+    store = PostgresGovernance(db)
+    grants = await store.open_grants()
+    assert {grant["grant_id"] for grant in grants} == {live, expired}
+    assert grants[0]["principal"] == PRINCIPAL and isinstance(grants[0]["granted_at"], datetime)
+    assert await store.ended_bindings() == [
+        {"connector": "bigquery", "locator": "demo/ledger/t", "principal": PRINCIPAL, "role": "read"}
+    ]
+    rules = await store.sod_rules()
+    assert "ledger-write-payroll" in [rule.rule_id for rule in rules]
+    assert next(rule for rule in rules if rule.rule_id == "prod-db-write-approver").right == "approver:prod-db"
+
+
+async def test_use_is_recorded_only_for_live_grants_and_keeps_the_latest_time(db) -> None:
+    live = await insert_grant(db, "alice", 3600)
+    gone = await insert_grant(db, "leo", 3600, revoked=True)
+    store = PostgresGovernance(db)
+    now = datetime.now(UTC)
+    assert await store.record_use(live, "audit-log", now - timedelta(days=2)) is True
+    assert await store.record_use(live, "audit-log", now - timedelta(days=9)) is True
+    assert await store.record_use(live, "manual", now - timedelta(days=1)) is True
+    assert await store.record_use(gone, "manual", now) is False
+    used = await store.last_used()
+    assert list(used) == [live] and abs(used[live] - (now - timedelta(days=1))) < timedelta(seconds=1)
+
+
+async def test_a_finding_is_open_once_and_decided_findings_form_its_history(db) -> None:
+    store = PostgresGovernance(db)
+    scan_id = await store.start_scan("manual")
+    first = await store.add(finding("unused:g-1"), "OPEN", scan_id)
+    assert await store.add(finding("unused:g-1"), "OPEN", scan_id) is None
+    auto = await store.add(finding("expired-lease:g-2"), "AUTO_APPLIED", scan_id)
+    drift = await store.add(finding("drift-unknown:x", "drift", None), "OPEN", None)
+    assert await store.open_fingerprints("access") == {"unused:g-1": first}
+    assert await store.open_fingerprints("drift") == {"drift-unknown:x": drift}
+    history = await store.history("access")
+    assert history["expired-lease:g-2"][0] == "AUTO_APPLIED" and history["expired-lease:g-2"][1] is not None
+    assert await store.decide(first, "DISMISSED", "dave", "Known exception", None) is True
+    assert await store.decide(first, "ACCEPTED", "carol", "", None) is False
+    again = await store.add(finding("unused:g-1"), "OPEN", scan_id)
+    await store.decide(again, "ACCEPTED", "dave", "", {"status": "revoked"})
+    assert (await store.history("access"))["unused:g-1"][0] == "DISMISSED"
+    row = await store.find(again)
+    assert (row["status"], row["decided_by"], row["outcome"], row["evidence"]) == (
+        "ACCEPTED",
+        "dave",
+        {"status": "revoked"},
+        {"days": 30},
+    )
+    assert row["scan_id"] == scan_id and auto
+    await store.settle(again, "FAILED", {"error": "boom"})
+    assert (await store.find(again))["status"] == "FAILED"
+    assert await store.find("00000000-0000-0000-0000-000000000000") is None
+
+
+async def test_findings_are_listed_by_severity_explained_and_resolved(db) -> None:
+    store = PostgresGovernance(db)
+    low = await store.add(finding("a"), "OPEN", None)
+    high_finding = finding("b")
+    high_finding.severity = "high"
+    high = await store.add(high_finding, "OPEN", None)
+    drift = await store.add(finding("c", "drift", None), "OPEN", None)
+    listed = await store.recommendations(["OPEN"], None, 10)
+    assert [row["recommendation_id"] for row in listed] == [high, drift, low]
+    assert [row["recommendation_id"] for row in await store.recommendations(["OPEN"], "drift", 10)] == [drift]
+    assert len(await store.unexplained(2)) == 2
+    await store.explain(low, "Alice never used it.", "model")
+    assert low not in [row["recommendation_id"] for row in await store.unexplained(10)]
+    assert (await store.find(low))["explained_by"] == "model"
+    assert await store.resolve([]) == 0
+    assert await store.resolve([low, drift]) == 2
+    assert (await store.find(low))["status"] == "RESOLVED"
+    assert await store.resolve([low]) == 0
+
+
+async def test_scans_record_their_numbers_and_the_audit_trail_filters_by_prefix_and_time(db) -> None:
+    store = PostgresGovernance(db)
+    assert await store.last_scan() is None
+    scan_id = await store.start_scan("schedule")
+    await store.finish_scan(scan_id, {"opened": 2})
+    last = await store.last_scan()
+    assert (last["scan_id"], last["trigger"], last["stats"]) == (scan_id, "schedule", {"opened": 2})
+    async with db.connection() as conn:
+        for action, age in (
+            ("governance.accepted", 0),
+            ("review.closed", 0),
+            ("chat.asked", 0),
+            ("access.revoked", 40),
+        ):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_id, action, detail, created_at) "
+                "VALUES ('dave', %s, '{\"grant_id\": \"g\"}', now() - make_interval(days => %s))",
+                (action, age),
+            )
+    since = datetime.now(UTC) - timedelta(days=30)
+    rows = await store.trail(("governance.", "review.", "access."), since, 10)
+    assert sorted(row["action"] for row in rows) == ["governance.accepted", "review.closed"]
+    assert rows[0]["detail"] == {"grant_id": "g"}
+
+
+async def test_a_review_holds_its_items_records_each_decision_once_and_closes_once(db) -> None:
+    reviews = PostgresReviews(db)
+    deadline = datetime.now(UTC) + timedelta(days=14)
+    item = {
+        "holder_id": "alice",
+        "reviewer_id": "carol",
+        "system": "Finance ledger (BigQuery)",
+        "role": "write",
+        "resource_id": "finance-ledger",
+        "granted_at": datetime.now(UTC),
+        "expires_at": None,
+    }
+    review_id = await reviews.create_review(
+        "Q4", "Engineering", "dave", deadline, True, [{**item, "grant_id": "g-1"}, {**item, "grant_id": "g-2"}]
+    )
+    [listed] = await reviews.reviews(10)
+    assert (listed["review_id"], listed["status"], listed["auto_revoke"]) == (review_id, "OPEN", True)
+    assert (await reviews.review(review_id))["department"] == "Engineering"
+    assert await reviews.review("00000000-0000-0000-0000-000000000000") is None
+    first, second = await reviews.items(review_id)
+    assert (first["grant_id"], first["reviewer_id"], first["decision"]) == ("g-1", "carol", None)
+    assert await reviews.record_decision(first["item_id"], "keep", "carol", "") is True
+    assert await reviews.record_decision(first["item_id"], "revoke", "dave", "x") is False
+    await reviews.set_outcome(second["item_id"], "revoked")
+    after = {row["grant_id"]: row for row in await reviews.items(review_id)}
+    assert (after["g-1"]["decision"], after["g-2"]["outcome"]) == ("keep", "revoked")
+    assert await reviews.close_review(review_id, "dave") is True
+    assert await reviews.close_review(review_id, "dave") is False
+    assert (await reviews.review(review_id))["closed_by"] == "dave"

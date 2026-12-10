@@ -29,6 +29,7 @@ from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_sessi
 from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
 from api.directory.router import router as directory_router
+from api.governance.router import router as governance_router
 from api.insights.router import router as insights_router
 from api.integrations.router import router as integrations_router
 from api.lifecycle.router import router as lifecycle_router
@@ -126,6 +127,7 @@ app.include_router(alerts_router)
 app.include_router(lifecycle_router)
 app.include_router(scim_router)
 app.include_router(approvals_router)
+app.include_router(governance_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 
