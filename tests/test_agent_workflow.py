@@ -384,7 +384,7 @@ async def test_an_incident_that_asks_what_to_do_also_gets_an_answer_from_the_doc
     assert plain.citations == [] and retrievals == ["What should I do if the VPN is down?"]
     assert asking.intent == "incident" and asking.incident is not None
     assert asking.answer.startswith("Done [1]")
-    assert asking.answer.endswith("Updates will follow there.") and "INC-incident" in asking.answer
+    assert asking.answer.endswith("Updates will follow there.") and "INC-cident-1" in asking.answer
     assert asking.citations[0].document_id == "doc-1"
 
 

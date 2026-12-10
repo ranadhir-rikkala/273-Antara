@@ -39,7 +39,13 @@ class Alerting:
         self.desk = FakeAlertDesk(
             [
                 alert(12, "Queue backlog high"),
-                alert(13, "Disk filling", severity="warning", acked_by="dave", incident_id="7f3e2a10-0000"),
+                alert(
+                    13,
+                    "Disk filling",
+                    severity="warning",
+                    acked_by="dave",
+                    incident_id="7f3e2a10-0000-4000-8000-000000000001",
+                ),
                 alert(9, "Model slow", status="resolved", ends_at=NOW - timedelta(hours=1), labels={}),
             ]
         )
@@ -89,7 +95,7 @@ async def test_responders_list_firing_alerts_by_default() -> None:
     assert text(await call("list_alerts", {})) == (
         "2 firing, 1 not acknowledged.\n"
         "- #12 [critical] Queue backlog high on agent (firing): Queue backlog high for 30 minutes\n"
-        "- #13 [warning] Disk filling on agent (firing, acknowledged by dave, incident INC-7f3e2a10): "
+        "- #13 [warning] Disk filling on agent (firing, acknowledged by dave, incident INC-00000001): "
         "Disk filling for 30 minutes"
     )
     resolved = await call("list_alerts", {"show": "resolved"}, DAVE)
@@ -170,3 +176,14 @@ async def test_everyone_reads_their_own_notifications() -> None:
     ops = Alerting()
     ops.feed = FakeNotificationFeed()
     assert text(await call("list_notifications", {}, ALICE, ops)) == "You have no notifications."
+
+
+async def test_an_incident_opened_from_an_alert_uses_the_same_reference_as_everywhere_else() -> None:
+    ops = Alerting()
+    ops.alert_incident = _seeded_incident
+    opened = await call("alert_to_incident", {"alert": 12}, ops=ops)
+    assert text(opened) == "Opened incident INC-000000a1 for alert #12."
+
+
+async def _seeded_incident(actor: UserContext, alert_id: int) -> dict:
+    return {"incident_id": "5eed5eed-0000-4000-8000-0000000000a1", "created": True}

@@ -27,6 +27,10 @@ def ticket_reference(ticket_id: str) -> str:
     return f"TKT-{key[-8:] if key.startswith(Synthetic.UUID_PREFIX + '-') else key[:8]}"
 
 
+def incident_reference(incident_id: str) -> str:
+    return f"INC-{str(incident_id)[-8:]}"
+
+
 class Workflows:
     INGEST = "IngestWorkflow"
     AGENT_RUN = "AgentRunWorkflow"

@@ -2,8 +2,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from api.mcp.ports import Alerting, Row
-from api.mcp.tooling import Clarify, McpTool, described, plural, short, text_of
+from api.mcp.tooling import Clarify, McpTool, described, plural, text_of
 from common.models import UserContext
+from common.names import incident_reference
 from notify.models import FAILED, SENT
 
 SHOWN = ("firing", "resolved", "all")
@@ -85,7 +86,7 @@ def _alert_line(alert: Row) -> str:
     if alert.get("silenced"):
         notes.append("silenced")
     if alert.get("incident_id"):
-        notes.append(f"incident INC-{short(alert['incident_id'])}")
+        notes.append(f"incident {incident_reference(alert['incident_id'])}")
     return line + f" ({', '.join(notes)})" + (f": {alert['summary']}" if alert.get("summary") else "")
 
 
@@ -118,7 +119,7 @@ async def silence_alert(arguments: Mapping[str, Any], actor: UserContext, ops: A
 async def alert_to_incident(arguments: Mapping[str, Any], actor: UserContext, ops: Alerting) -> tuple[str, Row]:
     alert_id = _alert_id(arguments)
     opened = await ops.alert_incident(actor, alert_id)
-    reference = f"INC-{short(opened['incident_id'])}"
+    reference = incident_reference(opened["incident_id"])
     if opened["created"]:
         return f"Opened incident {reference} for alert #{alert_id}.", opened
     return f"Alert #{alert_id} is linked to the open incident {reference}.", opened

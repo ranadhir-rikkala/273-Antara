@@ -82,8 +82,8 @@ def text(result: dict) -> str:
 async def test_reporters_see_their_incidents_with_the_latest_update() -> None:
     assert text(await call("list_incidents", {}, ALICE)) == (
         "Incidents you reported:\n"
-        "- INC-7f3e2a10: VPN is down (open). Latest: Failover in progress\n"
-        "- INC-7f3e9999: Wi-Fi drops (open)"
+        "- INC-00000001: VPN is down (open). Latest: Failover in progress\n"
+        "- INC-00000002: Wi-Fi drops (open)"
     )
     assert text(await call("list_incidents", {"scope": "mine"}, ERIN)) == "You have not reported any incidents."
     assert text(await call("list_incidents", {"scope": "later"}, ERIN)) == "Which incidents: mine or open?"
@@ -95,8 +95,8 @@ async def test_only_operators_see_every_open_incident() -> None:
     ops = Incidents()
     assert text(await call("list_incidents", {"scope": "OPEN"}, ERIN, ops)) == (
         "2 incidents are open:\n"
-        "- INC-7f3e2a10: VPN is down (vpn), 2 reporters\n"
-        "- INC-7f3e9999: Wi-Fi drops (wifi), 2 reporters"
+        "- INC-00000001: VPN is down (vpn), 2 reporters\n"
+        "- INC-00000002: Wi-Fi drops (wifi), 2 reporters"
     )
     ops.board.rows.clear()
     assert text(await call("list_incidents", {"scope": "open"}, ERIN, ops)) == "0 incidents are open."
@@ -107,7 +107,7 @@ async def test_a_report_joins_the_matching_incident_and_says_so() -> None:
     joined = await call("report_incident", {"text": "  VPN will not connect  "}, ALICE, ops)
     assert ops.reported == [("alice", "VPN will not connect")]
     assert text(joined) == (
-        "This matches incident INC-7f3e2a10 (VPN is down), which 2 other people have reported. "
+        "This matches incident INC-00000001 (VPN is down), which 2 other people have reported. "
         "Latest from the service desk: Failover underway"
     )
     assert joined["structuredContent"]["incident_id"] == VPN
@@ -120,27 +120,42 @@ async def test_a_report_joins_the_matching_incident_and_says_so() -> None:
 
 async def test_operators_read_and_update_incidents_by_reference() -> None:
     ops = Incidents()
-    shown = await call("get_incident", {"incident": "INC-7f3e2a10"}, ERIN, ops)
+    shown = await call("get_incident", {"incident": "INC-00000001"}, ERIN, ops)
     assert text(shown) == (
-        "INC-7f3e2a10: VPN is down\nStatus: open. System: vpn. 2 people reported it.\nReports:\n- alice: VPN is down"
+        "INC-00000001: VPN is down\nStatus: open. System: vpn. 2 people reported it.\nReports:\n- alice: VPN is down"
     )
     posted = await call("update_incident", {"incident": "7f3e2a10", "text": "Failover started"}, ERIN, ops)
-    assert text(posted) == "Posted an update on INC-7f3e2a10. Its reporters see it in their requests."
+    assert text(posted) == "Posted an update on INC-00000001. Its reporters see it in their requests."
     assert ops.board.recorded[-1][:2] == ("incident.updated", "erin")
     assert "Updates:\n- erin: Failover started" in text(await call("get_incident", {"incident": VPN}, ERIN, ops))
     closed = await call("update_incident", {"incident": VPN, "text": "Back up", "resolve": True}, ERIN, ops)
-    assert text(closed) == "Resolved INC-7f3e2a10. Its reporters see it in their requests."
+    assert text(closed) == "Resolved INC-00000001. Its reporters see it in their requests."
     again = await call("update_incident", {"incident": VPN, "text": "Still fine", "resolve": True}, ERIN, ops)
     assert (again["isError"], text(again)) == (True, "This incident is already resolved")
 
 
 async def test_unclear_or_unknown_incidents_get_a_question() -> None:
     vague = await call("get_incident", {"incident": "INC-7f3e"}, ERIN)
-    assert text(vague) == "Which incident? INC-7f3e2a10, INC-7f3e9999"
+    assert text(vague) == "Which incident? INC-00000001, INC-00000002"
     unknown = await call("get_incident", {"incident": "INC-00000000"}, ERIN)
     assert text(unknown) == "I could not find an open incident INC-00000000. list_incidents with scope open shows them."
     gone = await call("get_incident", {"incident": "00000000-0000-4000-8000-000000000000"}, ERIN)
     assert (gone["isError"], text(gone)) == (True, "No such incident")
+
+
+async def test_seeded_incidents_sharing_a_prefix_each_get_their_own_reference() -> None:
+    ops = Incidents()
+    first, second = "5eed5eed-0000-4000-8000-0000000000a1", "5eed5eed-0000-4000-8000-0000000000b2"
+    ops.board.rows = {first: incident(first, "Mail is slow", "mail"), second: incident(second, "SSO fails", "sso")}
+    assert text(await call("list_incidents", {"scope": "open"}, ERIN, ops)) == (
+        "2 incidents are open:\n"
+        "- INC-000000a1: Mail is slow (mail), 2 reporters\n"
+        "- INC-000000b2: SSO fails (sso), 2 reporters"
+    )
+    shown = await call("get_incident", {"incident": "INC-000000B2"}, ERIN, ops)
+    assert text(shown).startswith("INC-000000b2: SSO fails")
+    posted = await call("update_incident", {"incident": "000000a1", "text": "Looking"}, ERIN, ops)
+    assert text(posted) == "Posted an update on INC-000000a1. Its reporters see it in their requests."
 
 
 async def test_only_operators_read_or_update_any_incident() -> None:

@@ -10,7 +10,7 @@ from api.mcp.ports import Incidents, Row, Tickets
 from api.mcp.tooling import Clarify, McpTool, described, flag, plural, text_of
 from api.ops import services as operations
 from common.models import RunStatus, UserContext
-from common.names import ticket_reference
+from common.names import incident_reference, ticket_reference
 
 PRIORITIES = ("low", "medium", "high")
 QUEUE_VIEWS = ("open", "mine", "all")
@@ -224,10 +224,6 @@ async def update_ticket_status(arguments: Mapping[str, Any], actor: UserContext,
     return f"{row['reference']} is now {_status(row)}.", row
 
 
-def incident_reference(incident_id: str) -> str:
-    return f"INC-{incident_id[:8]}"
-
-
 def _operator(actor: UserContext) -> None:
     if not operations.can_operate(actor):
         raise desk.ForbiddenError("Only operators see every incident and post updates")
@@ -238,7 +234,13 @@ async def incident_id(arguments: Mapping[str, Any], ops: Incidents) -> str:
     key = given.lower().removeprefix("inc-")
     if FULL_ID.match(key):
         return key
-    found = sorted({row["incident_id"] for row in await ops.open_incidents() if row["incident_id"].startswith(key)})
+    found = sorted(
+        {
+            row["incident_id"]
+            for row in await ops.open_incidents()
+            if row["incident_id"].startswith(key) or incident_reference(row["incident_id"]).lower() == f"inc-{key}"
+        }
+    )
     if not found:
         raise Clarify(f"I could not find an open incident {given}. list_incidents with scope open shows them.")
     if len(found) > 1:

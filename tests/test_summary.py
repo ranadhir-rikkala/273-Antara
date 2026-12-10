@@ -39,17 +39,17 @@ def test_incident_messages_use_a_short_reference_and_count_reporters_correctly()
 
     incident_id = "8dd1c866-210d-493a-a86d-ffe6afed6686"
     assert incident_message(IncidentResult(incident_id, "VPN is down", created=True, reporter_count=1)) == (
-        "I opened incident INC-8dd1c866 for this. The on-call team will follow up."
+        "I opened incident INC-afed6686 for this. The on-call team will follow up."
     )
     assert incident_message(IncidentResult(incident_id, "VPN is down", created=False, reporter_count=1)) == (
-        "You already reported this in incident INC-8dd1c866 (VPN is down). Updates will follow there."
+        "You already reported this in incident INC-afed6686 (VPN is down). Updates will follow there."
     )
     assert incident_message(IncidentResult(incident_id, "VPN is down", created=False, reporter_count=2)) == (
-        "This matches incident INC-8dd1c866 (VPN is down), which 1 other person has reported. "
+        "This matches incident INC-afed6686 (VPN is down), which 1 other person has reported. "
         "Updates will follow there."
     )
     assert incident_message(IncidentResult(incident_id, "VPN is down", created=False, reporter_count=7)).startswith(
-        "This matches incident INC-8dd1c866 (VPN is down), which 6 other people have reported."
+        "This matches incident INC-afed6686 (VPN is down), which 6 other people have reported."
     )
 
 
@@ -65,7 +65,7 @@ def test_a_reporter_joining_an_incident_sees_the_latest_service_desk_update() ->
         latest_update="Moving users to the west gateway.",
     )
     assert incident_message(incident) == (
-        "This matches incident INC-8dd1c866 (VPN is down), which 2 other people have reported. "
+        "This matches incident INC-afed6686 (VPN is down), which 2 other people have reported. "
         "Latest from the service desk: Moving users to the west gateway."
     )
 

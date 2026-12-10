@@ -1,7 +1,7 @@
 from typing import Any
 
 from common.models import IncidentResult
-from common.names import POLICY_APPROVER, ticket_reference
+from common.names import POLICY_APPROVER, incident_reference, ticket_reference
 
 
 def summarize_tool_result(tool: str, output: dict[str, Any], approved_by: str | None = None) -> str:
@@ -37,7 +37,7 @@ def describe_duration(seconds: int) -> str:
 
 
 def incident_message(incident: IncidentResult) -> str:
-    reference = f"INC-{incident.incident_id[:8]}"
+    reference = incident_reference(incident.incident_id)
     if incident.created:
         return f"I opened incident {reference} for this. The on-call team will follow up."
     others = incident.reporter_count - 1
