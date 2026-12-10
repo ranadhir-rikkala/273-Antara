@@ -55,6 +55,7 @@ class Category:
     room: str | None = None
     mandatory: bool = False
     shareable: bool = False
+    audience: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

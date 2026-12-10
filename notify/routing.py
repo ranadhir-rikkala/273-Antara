@@ -1,5 +1,5 @@
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from notify.models import (
@@ -29,6 +29,7 @@ APPROVAL_WAITING = Category(
     "Someone asked for access and you are the one who decides",
     True,
     True,
+    audience=("managers", "security-leads", "executives", "operators", "people-ops"),
 )
 SECURITY_ESCALATION = Category(
     "security_escalation",
@@ -38,6 +39,7 @@ SECURITY_ESCALATION = Category(
     True,
     room="security",
     mandatory=True,
+    audience=("security-leads",),
 )
 INCIDENT = Category(
     "incident",
@@ -72,6 +74,10 @@ def classify(notice: Notice) -> Category | None:
 
 def default_for(category: Category, channel: str) -> bool:
     return category.chat if channel == CHAT else category.email
+
+
+def relevant(category: Category, groups: Sequence[str]) -> bool:
+    return not category.audience or any(group in category.audience for group in groups)
 
 
 def locked(category: Category, channel: str) -> bool:

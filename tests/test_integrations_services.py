@@ -187,20 +187,38 @@ async def test_everyone_sees_their_preferences_with_the_mandatory_ones_locked() 
     assert [channel["key"] for channel in view["channels"]] == ["chat", "email"]
     rows = {row["key"]: row for row in view["categories"]}
     assert rows["incident"]["channels"]["chat"] == {"enabled": False, "default": True, "locked": False}
-    assert rows["security_escalation"]["channels"]["email"] == {"enabled": True, "default": True, "locked": True}
+    assert rows["approval_waiting"]["channels"]["chat"]["enabled"] is True
     assert rows["access_update"]["channels"]["email"]["enabled"] is False
     assert (await services.preferences_view(ALICE, store, PEOPLE))["email"] == ""
+    lead = {row["key"]: row for row in (await services.preferences_view(DAVE, store, PEOPLE))["categories"]}
+    assert lead["security_escalation"]["channels"]["email"] == {"enabled": True, "default": True, "locked": True}
+
+
+async def test_people_only_see_the_notices_that_can_reach_them() -> None:
+    store = FakePreferenceStore()
+
+    async def keys(user: UserContext) -> list[str]:
+        return [row["key"] for row in (await services.preferences_view(user, store, PEOPLE))["categories"]]
+
+    everyone = ["incident", "access_update", "role_change"]
+    assert await keys(ALICE) == everyone
+    assert await keys(UserContext("bob", ["contractors"])) == everyone
+    assert await keys(UserContext("carol", ["employees", "managers"])) == ["approval_waiting", *everyone]
+    assert await keys(ERIN) == ["approval_waiting", *everyone]
+    assert await keys(DAVE) == ["approval_waiting", "security_escalation", *everyone]
 
 
 async def test_preferences_can_change_but_mandatory_ones_cannot_be_switched_off() -> None:
     store = FakePreferenceStore()
     view = await services.update_preferences(ALICE, store, PEOPLE, [("access_update", "email", True)])
     assert {row["key"]: row for row in view["categories"]}["access_update"]["channels"]["email"]["enabled"] is True
-    await services.update_preferences(ALICE, store, PEOPLE, [("security_escalation", "chat", True)])
+    await services.update_preferences(DAVE, store, PEOPLE, [("security_escalation", "chat", True)])
     with pytest.raises(services.IntegrationsError, match="always reaches you by Slack or Teams"):
-        await services.update_preferences(ALICE, store, PEOPLE, [("security_escalation", "chat", False)])
+        await services.update_preferences(DAVE, store, PEOPLE, [("security_escalation", "chat", False)])
+    with pytest.raises(services.IntegrationsError, match="no setting for security_escalation by chat"):
+        await services.update_preferences(ALICE, store, PEOPLE, [("security_escalation", "chat", True)])
     with pytest.raises(services.IntegrationsError, match="no setting for weather by chat"):
         await services.update_preferences(ALICE, store, PEOPLE, [("weather", "chat", True)])
     with pytest.raises(services.IntegrationsError, match="no setting for incident by sms"):
         await services.update_preferences(ALICE, store, PEOPLE, [("incident", "sms", True)])
-    assert store.saved == {"alice": {("access_update", "email"): True, ("security_escalation", "chat"): True}}
+    assert store.saved == {"alice": {("access_update", "email"): True}, "dave": {("security_escalation", "chat"): True}}
