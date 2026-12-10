@@ -492,6 +492,32 @@ def _approval_row(approval_id: str, row: tuple) -> dict[str, Any]:
     }
 
 
+STEP_FIELDS = tuple(ApprovalStep.__dataclass_fields__)
+
+
+def _step_fields(step: dict[str, Any]) -> dict[str, Any]:
+    return {name: step[name] for name in STEP_FIELDS if name in step}
+
+
+def chain_step(position: int, total: int, approver_id: str | None, **extra: Any) -> dict[str, Any]:
+    group = "managers" if approver_id else "security-leads"
+    return {
+        "request_id": "req",
+        "position": position,
+        "total": total,
+        "kind": "manager" if approver_id else "security-lead",
+        "approver_id": approver_id,
+        "approver_group": group,
+        "reason": "why",
+        "status": "WAITING",
+        "escalation_level": 0,
+        "escalated_to": None,
+        "delegated_from": None,
+        "decided_by": None,
+        **extra,
+    }
+
+
 class _DecisionWorkspace:
     def __init__(self, inbox: "FakeInbox") -> None:
         self._inbox = inbox
@@ -506,15 +532,43 @@ class _DecisionWorkspace:
         self._inbox.rows[approval_id] = (run_id, "APPROVED" if approved else "DENIED", escalated, requester, *route)
         self._inbox.decided_by[approval_id] = approver_id
 
+    async def steps(self, approval_id: str) -> list[ApprovalStep]:
+        return [ApprovalStep(**_step_fields(step)) for step in self._inbox.chains.get(approval_id, [])]
+
+    async def record_step(
+        self,
+        approval_id: str,
+        position: int,
+        approver_id: str,
+        approved: bool,
+        note: str,
+        final: bool,
+        on_behalf_of: str | None,
+    ) -> None:
+        step = self._inbox.chains[approval_id][position - 1]
+        step["status"], step["decided_by"] = ("APPROVED" if approved else "DENIED"), approver_id
+        self._inbox.step_decisions.append((approval_id, position, approver_id, approved, note, final, on_behalf_of))
+        if final:
+            await self.record(approval_id, approver_id, approved, note)
+
 
 class FakeInbox:
-    def __init__(self, rows: dict[str, tuple] | None = None) -> None:
+    def __init__(self, rows: dict[str, tuple] | None = None, chains: dict[str, list[dict]] | None = None) -> None:
         self.rows = rows or {}
+        self.chains = chains or {}
         self.decided_by: dict[str, str] = {}
         self.notes: dict[str, str] = {}
+        self.step_decisions: list[tuple] = []
 
     async def pending(self) -> list[dict[str, Any]]:
-        return [_approval_row(key, row) for key, row in self.rows.items() if row[1] == "PENDING"]
+        return [
+            {
+                **_approval_row(key, row),
+                **({"chain": {"steps": self.chains[key], "events": []}} if key in self.chains else {}),
+            }
+            for key, row in self.rows.items()
+            if row[1] == "PENDING"
+        ]
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[_DecisionWorkspace]:
@@ -1289,3 +1343,27 @@ NORTHWIND = (
     DirectoryEntry("erin", "Erin Walsh", "SRE", "Engineering", "carol", ["employees", "operators"]),
     DirectoryEntry("helen", "Helen Brooks", "Head of People", "People", "maya", ["employees", "managers"]),
 )
+
+
+class FakeDelegationBook:
+    def __init__(self) -> None:
+        self.handed: dict[str, dict[str, Any]] = {}
+
+    async def current(self, delegator_id: str) -> dict[str, Any] | None:
+        return copy.deepcopy(self.handed.get(delegator_id))
+
+    async def acting_for(self, delegate_id: str) -> list[dict[str, Any]]:
+        return [dict(entry) for entry in self.handed.values() if entry["delegate_id"] == delegate_id]
+
+    async def hand_over(self, delegator_id: str, delegate_id: str, reason: str, days: int) -> dict[str, Any]:
+        entry = {
+            "delegator_id": delegator_id,
+            "delegate_id": delegate_id,
+            "reason": reason,
+            "ends_at": f"2026-12-{9 + days:02d}T12:00:00+00:00",
+        }
+        self.handed[delegator_id] = entry
+        return dict(entry)
+
+    async def end(self, delegator_id: str) -> bool:
+        return self.handed.pop(delegator_id, None) is not None

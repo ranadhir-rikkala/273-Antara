@@ -1,6 +1,8 @@
 import pytest
 
 from agent.postgres import PostgresApprovalChains, PostgresApprovalStore, PostgresDelegations
+from api.approvals.postgres import PostgresDelegationBook
+from api.postgres import PostgresApprovalInbox, PostgresRequestLog
 from common.models import ApprovalChain, ApprovalRoute, StepPlan, ToolCall
 
 pytestmark = pytest.mark.integration
@@ -154,3 +156,73 @@ async def test_only_a_current_delegation_counts(db) -> None:
     assert await delegations.active_for("ravi") is None
     assert await delegations.active_for("helen") is None
     assert await delegations.active_for("nobody") is None
+
+
+async def test_the_inbox_shows_each_pending_approval_with_its_named_steps_and_events(db) -> None:
+    chains = PostgresApprovalChains(db)
+    approval_id = await _approval(db)
+    await chains.create(ApprovalChain(approval_id, "access", "alice", "alice", "x"), PLANS)
+    await chains.activate(approval_id, 1, "carol", "managers", "why", None, 120)
+    [item] = await PostgresApprovalInbox(db).pending()
+    steps, events = item["chain"]["steps"], item["chain"]["events"]
+    assert [(s["position"], s["approver_id"], s["approver_name"], s["status"]) for s in steps] == [
+        (1, "carol", "Carol Smith", "PENDING"),
+        (2, "helen", "Helen Brooks", "WAITING"),
+    ]
+    assert steps[0]["due_at"] > steps[0]["activated_at"]
+    assert [(e["kind"], e["actor_name"]) for e in events] == [("requested", "Alice Wong")]
+    [mine] = await PostgresRequestLog(db).access_of("alice", 5)
+    assert mine["chain"]["steps"][0]["approver_name"] == "Carol Smith"
+
+
+async def test_deciding_steps_moves_the_chain_and_only_the_last_one_settles_the_approval(db) -> None:
+    chains = PostgresApprovalChains(db)
+    inbox = PostgresApprovalInbox(db)
+    approval_id = await _approval(db)
+    await chains.create(ApprovalChain(approval_id, "access", "alice", "alice", "x"), PLANS)
+    await chains.activate(approval_id, 1, "jun", "managers", "why", "carol", 120)
+    async with inbox.begin() as workspace:
+        assert [step.status for step in await workspace.steps(approval_id)] == ["PENDING", "WAITING"]
+        await workspace.record_step(approval_id, 1, "jun", True, "ok", False, "carol")
+    assert (await _approval_row(db, approval_id))[0] == "PENDING"
+    await chains.activate(approval_id, 2, "helen", "owners", "owner", None, 120)
+    async with inbox.begin() as workspace:
+        await workspace.record_step(approval_id, 2, "helen", True, "", True, None)
+        await workspace.record_step(approval_id, 2, "helen", True, "", True, None)
+    assert (await _approval_row(db, approval_id))[0] == "APPROVED"
+    views = (await PostgresRequestLog(db).access_of("alice", 5))[0]["chain"]
+    assert [(s["status"], s["decided_by_name"], s["delegated_from_name"]) for s in views["steps"]] == [
+        ("APPROVED", "Jun Park", "Carol Smith"),
+        ("APPROVED", "Helen Brooks", None),
+    ]
+    assert [(e["kind"], e["actor_id"], e["target"]) for e in views["events"]] == [
+        ("requested", "alice", None),
+        ("approved", "jun", "carol"),
+        ("approved", "helen", None),
+    ]
+
+
+async def test_a_denied_step_cancels_the_steps_after_it(db) -> None:
+    chains = PostgresApprovalChains(db)
+    approval_id = await _approval(db)
+    await chains.create(ApprovalChain(approval_id, "access", "alice", "alice", "x"), PLANS)
+    await chains.activate(approval_id, 1, "carol", "managers", "why", None, 120)
+    async with PostgresApprovalInbox(db).begin() as workspace:
+        await workspace.record_step(approval_id, 1, "carol", False, "no", True, None)
+    assert [step.status for step in await chains.steps(approval_id)] == ["DENIED", "CANCELLED"]
+    assert (await _approval_row(db, approval_id))[0] == "DENIED"
+
+
+async def test_a_hand_over_can_be_replaced_read_from_both_sides_and_ended(db) -> None:
+    book = PostgresDelegationBook(db)
+    first = await book.hand_over("carol", "ravi", "Conference", 2)
+    second = await book.hand_over("carol", "jun", "Leave", 3)
+    assert (first["delegate_id"], second["delegate_id"], second["reason"]) == ("ravi", "jun", "Leave")
+    assert second["ends_at"] > second["starts_at"]
+    assert (await book.current("carol"))["delegate_id"] == "jun"
+    assert [entry["delegator_id"] for entry in await book.acting_for("jun")] == ["carol"]
+    assert await book.acting_for("ravi") == []
+    assert await PostgresDelegations(db).active_for("carol") == "jun"
+    assert await book.end("carol") is True
+    assert await book.end("carol") is False
+    assert await book.current("carol") is None

@@ -149,12 +149,13 @@ def refusal(
     steps: Sequence[ApprovalStep],
     requester_id: str,
     subject_id: str,
+    acting_for: Collection[str] = (),
 ) -> str | None:
     if user_id in (requester_id, subject_id):
         return OWN_REQUEST
     if any(user_id in (other.decided_by, other.approver_id) for other in steps if other.position != step.position):
         return OTHER_STEP
-    if user_id in (step.approver_id, step.delegated_from):
+    if user_id in (step.approver_id, step.delegated_from) or step.approver_id in acting_for:
         return None
     if step.escalation_level >= TO_PERSON and user_id == step.escalated_to:
         return None

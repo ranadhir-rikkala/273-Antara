@@ -7,6 +7,7 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from common.approval_chains import STEP_COLUMNS
 from common.db import vector_literal
 from common.models import (
     ApprovalChain,
@@ -266,10 +267,6 @@ class PostgresApprovalStore:
         )
 
 
-STEP_COLUMNS = (
-    "request_id, position, total, kind, approver_id, approver_group, reason, status, escalation_level, "
-    "escalated_to, delegated_from, decided_by"
-)
 CLOSE_REQUEST = {
     "access": "UPDATE approvals SET status = 'EXPIRED', decided_at = now() "
     "WHERE approval_id::text = %s AND status = 'PENDING'",

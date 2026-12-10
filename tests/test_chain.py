@@ -191,6 +191,12 @@ def test_who_may_decide_a_step(user_id: str, groups: list[str], changes: dict, a
     assert (chain.refusal(user_id, groups, current, [current], "alice", "alice") is None) is allowed
 
 
+def test_a_delegate_decides_the_steps_of_whoever_handed_them_over() -> None:
+    current = step()
+    assert chain.refusal("jun", ["managers"], current, [current], "alice", "alice", {"carol"}) is None
+    assert chain.refusal("jun", ["managers"], current, [current], "alice", "alice", {"ravi"}) is not None
+
+
 def test_nobody_decides_their_own_request_at_any_step() -> None:
     current = step(approver_id=None, approver_group=chain.SECURITY_LEADS)
     assert chain.refusal("priya", ["security-leads"], current, [current], "priya", "alice") == (

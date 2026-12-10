@@ -26,6 +26,8 @@ LOGIC = [
     "api/alerts/services.py",
     "api/surfaces.py",
     "api/access/ports.py",
+    "api/approvals/ports.py",
+    "api/approvals/services.py",
     "api/access/services.py",
     "api/catalog/ports.py",
     "api/catalog/services.py",

@@ -99,7 +99,8 @@ class AccessOperations:
         with translated():
             outcome = await desk.decide(approval_id, actor, approve, self._inbox, note)
         await self._signal(outcome, actor, note)
-        return {"approval_id": approval_id, "status": "approved" if approve else "denied"}
+        status = ("approved" if outcome.final else "step approved") if approve else "denied"
+        return {"approval_id": approval_id, "status": status}
 
     async def _signal(self, outcome: desk.DecisionOutcome, actor: UserContext, note: str) -> None:
         decision = ApprovalDecision(approved=outcome.approved, approver_id=actor.user_id, comment=note)
@@ -136,7 +137,7 @@ class AccessOperations:
         except desk.ConflictError:
             return services.settlement(actor, await self._inbox.for_run(approval["run_id"]))
         await self._signal(outcome, actor, APPROVED_NOTE)
-        return "approved"
+        return "approved" if outcome.final else "pending"
 
     async def _finished(self, run_id: str) -> bool:
         try:
