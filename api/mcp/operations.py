@@ -89,6 +89,9 @@ class McpOperations:
     async def ticket(self, actor: UserContext, ticket_id: str) -> Row:
         return await desk.my_ticket(actor, self._desk, ticket_id, _now())
 
+    async def find_tickets(self, actor: UserContext, key: str) -> list[str]:
+        return await desk.tickets_matching(actor, self._desk, key)
+
     async def create_ticket(self, actor: UserContext, title: str, description: str, priority: str) -> Row:
         run_id = f"agent-{uuid.uuid4()}"
         call = ToolCall("create_ticket", {"title": title, "description": description, "priority": priority})

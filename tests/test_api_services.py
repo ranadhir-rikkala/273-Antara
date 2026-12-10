@@ -669,6 +669,14 @@ class Desk:
     async def ticket(self, ticket_id: str) -> dict[str, object] | None:
         return self.rows.get(ticket_id)
 
+    async def matching(self, key: str, requester_id: str | None, limit: int) -> list[str]:
+        self.listed.append((key, requester_id, limit))
+        return [
+            ticket_id
+            for ticket_id, row in self.rows.items()
+            if (ticket_id.startswith(key) or ticket_id.endswith(key)) and requester_id in (None, row["requester_id"])
+        ]
+
     async def assign(self, ticket_id: str, assignee_id: str | None) -> None:
         self.assigned.append((ticket_id, assignee_id))
 
@@ -815,6 +823,17 @@ async def test_nobody_else_can_read_or_answer_someone_elses_ticket() -> None:
             await call
     with pytest.raises(services.NotFoundError):
         await services.my_ticket(ALICE, desk, "t9", NOW)
+
+
+async def test_a_short_reference_matches_only_tickets_the_caller_may_open() -> None:
+    desk = Desk([desk_row("ab12-mine", "medium", timedelta(hours=1)), {**desk_row("ab12-bob", "low", timedelta(0))}])
+    desk.rows["ab12-bob"]["requester_id"] = "bob"
+    assert await services.tickets_matching(ALICE, desk, " AB12 ") == ["ab12-mine"]
+    assert await services.tickets_matching(SAM, desk, "ab12") == ["ab12-mine", "ab12-bob"]
+    assert desk.listed == [
+        ("ab12", "alice", services.TICKET_MATCHES),
+        ("ab12", None, services.TICKET_MATCHES),
+    ]
 
 
 async def test_a_requester_answers_in_the_ticket_without_changing_its_status() -> None:

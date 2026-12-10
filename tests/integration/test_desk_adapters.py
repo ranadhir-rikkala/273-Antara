@@ -77,3 +77,20 @@ async def test_the_queue_leaves_out_tickets_from_eval_and_warm_accounts(db) -> N
     await ticket(db, "Printer", requester="warm-bob")
     rows = await PostgresTicketDesk(db).tickets(open_only=False, assignee_id=None, limit=10)
     assert [row["title"] for row in rows] == ["Dock"]
+
+
+async def test_a_short_reference_finds_tickets_by_the_start_or_end_of_their_id(db) -> None:
+    desk = PostgresTicketDesk(db)
+    mine = await ticket(db, "Dock")
+    theirs = await ticket(db, "Mouse", requester="bob")
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO tickets (ticket_id, title, description, priority, requester_id) "
+            "VALUES ('5eed5eed-0000-4000-8000-00000000beef', 'Printer', 'details', 'low', 'alice')"
+        )
+    assert await desk.matching(mine[:8], None, 10) == [mine]
+    assert await desk.matching(mine[:8].upper(), "alice", 10) == [mine]
+    assert await desk.matching(theirs[:8], "alice", 10) == []
+    assert await desk.matching(theirs[:8], "bob", 10) == [theirs]
+    assert await desk.matching("0000beef", "alice", 10) == ["5eed5eed-0000-4000-8000-00000000beef"]
+    assert await desk.matching("%", None, 10) == []

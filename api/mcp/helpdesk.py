@@ -125,13 +125,6 @@ def _status(row: Row) -> str:
     return STATUS_NAMES.get(row["status"], str(row["status"]).lower())
 
 
-async def _known_tickets(actor: UserContext, ops: Tickets) -> list[str]:
-    known = [item["ticket_id"] for item in await ops.my_requests(actor) if item["kind"] == "ticket"]
-    if desk.DESK_GROUP in actor.groups:
-        known += [row["ticket_id"] for row in await ops.desk_queue(actor, "all")]
-    return known
-
-
 async def ticket_id(arguments: Mapping[str, Any], actor: UserContext, ops: Tickets) -> str:
     given = text_of(arguments, "ticket")
     key = given.lower().removeprefix("tkt-")
@@ -140,7 +133,7 @@ async def ticket_id(arguments: Mapping[str, Any], actor: UserContext, ops: Ticke
     found = sorted(
         {
             known
-            for known in await _known_tickets(actor, ops)
+            for known in await ops.find_tickets(actor, key)
             if known.startswith(key) or ticket_reference(known).lower() == f"tkt-{key}"
         }
     )

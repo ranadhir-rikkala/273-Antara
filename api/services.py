@@ -49,6 +49,7 @@ MY_REQUESTS = 20
 DESK_GROUP = "service-desk"
 CONTRACTOR_GROUP = "contractors"
 DESK_QUEUE = 100
+TICKET_MATCHES = 20
 DESK_VIEWS = {"open": (True, False), "mine": (True, True), "all": (False, False)}
 SLA = {"high": timedelta(hours=4), "medium": timedelta(hours=24), "low": timedelta(hours=72)}
 HANDOFF_PRIORITY = "medium"
@@ -727,6 +728,11 @@ async def desk_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, now: 
     ticket = await _open_ticket(desk, ticket_id)
     comments = [{**comment, "created_at": comment["created_at"].isoformat()} for comment in ticket["comments"]]
     return {**_desk_item(ticket, now), "comments": comments}
+
+
+async def tickets_matching(user: UserContext, desk: TicketDesk, key: str) -> list[str]:
+    requester = None if DESK_GROUP in user.groups else user.user_id
+    return await desk.matching(key.strip().lower(), requester, TICKET_MATCHES)
 
 
 async def _requesters_ticket(user: UserContext, desk: TicketDesk, ticket_id: str) -> dict[str, Any]:

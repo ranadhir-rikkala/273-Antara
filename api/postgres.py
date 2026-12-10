@@ -471,6 +471,18 @@ class PostgresTicketDesk:
             "comments": [{"author_id": c[0], "text": c[1], "created_at": c[2]} for c in comments],
         }
 
+    async def matching(self, key: str, requester_id: str | None, limit: int) -> list[str]:
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT ticket_id::text FROM tickets WHERE (left(ticket_id::text, length(%s)) = lower(%s) "
+                    "OR right(ticket_id::text, length(%s)) = lower(%s)) "
+                    "AND (%s::text IS NULL OR requester_id = %s) ORDER BY created_at DESC LIMIT %s",
+                    (key, key, key, key, requester_id, requester_id, limit),
+                )
+            ).fetchall()
+        return [row[0] for row in rows]
+
     async def assign(self, ticket_id: str, assignee_id: str | None) -> None:
         # Someone holding it means In progress; back in the queue means Open again.
         async with self._pool.connection() as conn:

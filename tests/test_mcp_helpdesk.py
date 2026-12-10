@@ -49,6 +49,13 @@ class Board:
     async def ticket(self, ticket_id: str) -> dict[str, Any] | None:
         return copy.deepcopy(self.rows.get(ticket_id))
 
+    async def matching(self, key: str, requester_id: str | None, limit: int) -> list[str]:
+        return [
+            ticket_id
+            for ticket_id, row in self.rows.items()
+            if (ticket_id.startswith(key) or ticket_id.endswith(key)) and requester_id in (None, row["requester_id"])
+        ]
+
     async def assign(self, ticket_id: str, assignee_id: str | None) -> None:
         row = self.rows[ticket_id]
         row["assignee_id"] = assignee_id
@@ -80,6 +87,9 @@ class Helpdesk:
 
     async def ticket(self, actor: UserContext, ticket_id: str) -> dict[str, Any]:
         return await desk.my_ticket(actor, self.board, ticket_id, NOW)
+
+    async def find_tickets(self, actor: UserContext, key: str) -> list[str]:
+        return await desk.tickets_matching(actor, self.board, key)
 
     async def create_ticket(self, actor: UserContext, title: str, description: str, priority: str) -> dict[str, Any]:
         self.created.append((actor.user_id, title, description, priority))
@@ -191,6 +201,26 @@ async def test_other_peoples_tickets_stay_hidden_unless_you_work_the_desk() -> N
     assert text(await call("get_ticket", {"ticket": "TKT-1a2b9999"}, SAM)).startswith("TKT-1a2b9999: Dock is dead")
     vague = await call("get_ticket", {"ticket": "1a2b"}, SAM)
     assert text(vague) == "Which ticket? TKT-1a2b3c4d, TKT-1a2b9999"
+
+
+async def test_older_tickets_beyond_the_listed_ones_are_still_found_by_reference() -> None:
+    ops = Helpdesk()
+    ops.board.tickets = _nothing_listed
+    ops.board.tickets_of = _nothing_of
+    assert text(await call("get_ticket", {"ticket": "TKT-1a2b3c4d"}, ALICE, ops)).startswith("TKT-1a2b3c4d: VPN")
+    assert text(await call("get_ticket", {"ticket": "TKT-0000beef"}, ALICE, ops)).startswith("TKT-0000beef: Printer")
+    assert text(await call("get_ticket", {"ticket": "TKT-1a2b9999"}, SAM, ops)).startswith("TKT-1a2b9999: Dock")
+    assert text(await call("get_ticket", {"ticket": "TKT-0000beef"}, SAM, ops)).startswith("TKT-0000beef: Printer")
+    missing = await call("get_ticket", {"ticket": "TKT-00001234"}, SAM, ops)
+    assert text(missing) == "I could not find ticket TKT-00001234. list_my_tickets shows yours."
+
+
+async def _nothing_listed(open_only: bool, assignee_id: str | None, limit: int) -> list[dict[str, Any]]:
+    return []
+
+
+async def _nothing_of(requester_id: str, limit: int) -> list[dict[str, Any]]:
+    return []
 
 
 async def test_requesters_reply_and_the_desk_replies_or_resolves() -> None:
