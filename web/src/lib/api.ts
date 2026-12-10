@@ -214,7 +214,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   }
   if (!response.ok) {
     const retry = response.headers.get("Retry-After");
-    let detail: unknown = response.statusText;
+    let detail: unknown = null;
     try {
       detail = (await response.json()).detail || detail;
     } catch {
@@ -236,7 +236,7 @@ export async function apiBlob(path: string): Promise<Blob> {
     throw new ApiError(OFFLINE, 0);
   }
   if (!response.ok) {
-    let detail: unknown = response.statusText;
+    let detail: unknown = null;
     try {
       detail = (await response.json()).detail || detail;
     } catch {
