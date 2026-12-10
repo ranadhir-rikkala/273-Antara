@@ -1,6 +1,7 @@
 import pytest
 
 from api.ops.adapters import PostgresOpsStore
+from tests.integration.conftest import vector
 from tests.integration.test_ingest_adapters import PUBLIC, ingest
 
 pytestmark = pytest.mark.integration
@@ -56,8 +57,9 @@ async def test_counts_what_the_harness_did_from_the_audit_log(db) -> None:
     async with db.connection() as conn:
         await conn.execute(
             "INSERT INTO audit_log (actor_id, action, detail) VALUES "
-            "('agent', 'harness.answered-from-sources', '{}'), ('agent', 'harness.answered-from-sources', '{}'), "
-            "('agent', 'harness.secrets-redacted', '{}'), ('alice', 'agent.retrieve', '{}'), "
+            "('agent', 'harness.answered-from-sources', '{\"user\": \"alice\"}'), "
+            "('agent', 'harness.answered-from-sources', '{\"synthetic\": true}'), "
+            "('agent', 'harness.secrets-redacted', '{\"user\": \"alice\"}'), ('alice', 'agent.retrieve', '{}'), "
             "('alice', 'tool.create_ticket', '{}'), ('alice', 'tool.request_access', '{}'), "
             "('alice', 'approval.opened', '{}'), ('alice', 'document.deleted', '{}')"
         )
@@ -104,3 +106,40 @@ async def test_a_deleted_document_no_longer_counts_as_processing(db) -> None:
     async with db.connection() as conn:
         await conn.execute("UPDATE documents SET deleted_at = now()")
     assert await store.documents_processing() == 0
+
+
+async def test_counts_leave_out_what_test_accounts_asked_for_and_did(db) -> None:
+    async with db.connection() as conn:
+        for who in ("alice", "eval-alice", "warm-bob"):
+            await conn.execute(
+                "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status, escalated) "
+                "VALUES (%s, %s, %s, 'jira', 'read', '', 'PENDING', true)",
+                (f"k-{who}", f"run-{who}", who),
+            )
+            await conn.execute("INSERT INTO tickets (title, description, requester_id) VALUES ('T', 'd', %s)", (who,))
+            await conn.execute(
+                "INSERT INTO access_grants (run_id, requester_id, system, role, expires_at) "
+                "VALUES (%s, %s, 'jira', 'read', now() + interval '1 hour')",
+                (f"run-{who}", who),
+            )
+            await conn.execute(
+                "WITH opened AS (INSERT INTO incidents (incident_id, title, embedding, status, reporter_count) "
+                "VALUES (gen_random_uuid(), 'Outage', %s::vector, 'OPEN', 1) RETURNING incident_id) "
+                "INSERT INTO incident_reports (report_id, incident_id, reporter_id, text) "
+                "SELECT %s, incident_id, %s, 'down' FROM opened",
+                (str(vector(0)), f"r-{who}", who),
+            )
+            await conn.execute(
+                "INSERT INTO audit_log (actor_id, action, detail) VALUES "
+                "('agent', 'harness.answered-from-sources', jsonb_build_object('user', %s::text)), "
+                "(%s, 'agent.retrieve', '{}'), (%s, 'tool.create_ticket', '{}'), (%s, 'approval.opened', '{}')",
+                (who, who, who, who),
+            )
+        await conn.execute(
+            "INSERT INTO audit_log (actor_id, action, detail) VALUES ('agent', 'harness.secrets-redacted', '{}')"
+        )
+    counts = await PostgresOpsStore(db).counts()
+    assert [counts[key] for key in ("approvals_pending", "approvals_escalated", "incidents_open")] == [1, 1, 1]
+    assert [counts[key] for key in ("tickets", "tickets_open", "tickets_unassigned")] == [1, 1, 1]
+    assert (counts["access_grants"], counts["leases_active"]) == (1, 1)
+    assert counts["harness"] == {"answered-from-sources": 1, "searches": 1, "tool-actions": 1, "approvals": 1}
