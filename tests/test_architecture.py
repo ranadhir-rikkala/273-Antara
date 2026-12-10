@@ -45,6 +45,8 @@ LOGIC = [
     "api/ops/services.py",
     "common/passwords.py",
     "gateway/ports.py",
+    "governance/ports.py",
+    "governance/services.py",
     "gateway/services.py",
     "ingest/ports.py",
     "ingest/dispatch.py",

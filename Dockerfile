@@ -21,6 +21,7 @@ COPY agent ./agent
 COPY gateway ./gateway
 COPY reconciler ./reconciler
 COPY notify ./notify
+COPY governance ./governance
 COPY loadtest ./loadtest
 COPY scripts/warm.py ./scripts/warm.py
 COPY scripts/history.py scripts/seed_history.py ./scripts/
