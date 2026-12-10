@@ -1,10 +1,12 @@
 import { HeadsetIcon, UserRoundIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { StatusIcon, toneText } from "@/components/num";
 import { ErrorText, Filter, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, minutesAgo } from "@/lib/antara";
+import { remaining } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -26,10 +28,19 @@ export type Ticket = {
 const DESK_STATUS: Record<string, string> = { OPEN: "Open", IN_PROGRESS: "In progress", RESOLVED: "Resolved" };
 const DESK_TONE: Record<string, Tone> = { OPEN: "warn", IN_PROGRESS: "", RESOLVED: "good" };
 
+const DUE_SOON = 4 * 3600;
+
 function Due({ ticket }: { ticket: Ticket }) {
   if (ticket.status === "RESOLVED") return <span>resolved</span>;
   const due = DATE_TIME.format(new Date(ticket.due_at));
-  return ticket.overdue ? <span className="text-destructive">overdue since {due}</span> : <span>due {due}</span>;
+  const left = ticket.overdue ? -1 : (new Date(ticket.due_at).getTime() - Date.now()) / 1000;
+  const deadline = remaining(left, DUE_SOON);
+  return (
+    <span className={cn("inline-flex items-center gap-1", deadline.tone !== "good" && toneText(deadline.tone))}>
+      <StatusIcon tone={deadline.tone} label={ticket.overdue ? "Past SLA" : deadline.label} className="size-3" />
+      {ticket.overdue ? `overdue since ${due}` : `due ${due}`}
+    </span>
+  );
 }
 
 export function useDeskQueue(show: string) {

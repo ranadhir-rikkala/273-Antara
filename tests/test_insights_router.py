@@ -11,6 +11,7 @@ CAROL = {"X-User-Id": "carol", "X-User-Groups": "managers,employees"}
 SAM = {"X-User-Id": "sam", "X-User-Groups": "service-desk"}
 ALICE = {"X-User-Id": "alice", "X-User-Groups": "employees"}
 MAYA = {"X-User-Id": "maya", "X-User-Groups": "employees,executives"}
+UMA = {"X-User-Id": "uma", "X-User-Groups": "employees,auditors"}
 PAGES = ("overview", "assistant", "desk", "approvals", "access", "incidents", "knowledge", "activity")
 
 
@@ -39,6 +40,14 @@ async def test_insights_need_a_login_and_a_group_that_may_see_them(client: httpx
     assert (await client.get(f"/insights/{page}")).status_code == 401
     denied = await client.get(f"/insights/{page}", headers=ALICE)
     assert denied.status_code == 403 and "managers" in denied.json()["detail"]
+
+
+@pytest.mark.parametrize("page", PAGES)
+async def test_auditors_read_approvals_access_and_the_audit_log_but_not_operations(
+    client: httpx.AsyncClient, page: str
+) -> None:
+    response = await client.get(f"/insights/{page}", headers=UMA)
+    assert response.status_code == (200 if page in ("approvals", "access", "activity") else 403)
 
 
 async def test_only_the_listed_windows_and_real_time_zones_are_accepted(client: httpx.AsyncClient) -> None:

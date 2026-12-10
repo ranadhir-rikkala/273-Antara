@@ -8,7 +8,9 @@ import {
   useInsight, values, type Access, type Activity, type Approvals, type Assistant, type Count, type Desk, type Incidents, type Knowledge,
   type Overview, type Range, type SeriesData,
 } from "@/components/insights/data";
-import { ago, compact, duration, percent, relative, stamp, until } from "@/components/insights/format";
+import { ago, compact, duration, percent, relative as from, stamp, until } from "@/components/insights/format";
+import { Num } from "@/components/num";
+import { relative } from "@/lib/numerals";
 import { Empty, ErrorText, Filter, Page, PageHeader } from "@/components/page";
 import { IMPACT_GROUPS } from "@/components/panes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ExecutiveHome } from "@/pages/home-executive";
 
 const INSIGHT_GROUPS = ["managers", "operators", "security-leads", "service-desk"];
+const AUDIT_TABS = ["approvals", "access", "activity"];
 export { ChartNoAxesCombinedIcon as InsightsIcon } from "lucide-react";
 
 const RANGES: [Range, string][] = [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]];
@@ -77,7 +80,8 @@ function remember(key: string, value: string) {
 export function InsightsPage() {
   const { has } = useSession();
   const operational = has(...INSIGHT_GROUPS);
-  const tabs = [...(has(...IMPACT_GROUPS) ? [IMPACT_TAB] : []), ...(operational ? TABS : [])];
+  const evidence = has("auditors") ? TABS.filter((item) => AUDIT_TABS.includes(item.key)) : [];
+  const tabs = [...(has(...IMPACT_GROUPS) ? [IMPACT_TAB] : []), ...(operational ? TABS : evidence)];
   const [range, setRange] = useState<Range>(() => remembered("antara.insights.window", "24h", RANGES.map(([key]) => key)));
   const [chosen, setTab] = useState(() => remembered<string>("antara.insights.tab", tabs[0]?.key || "overview", tabs.map((item) => item.key)));
   const tab = tabs.some((item) => item.key === chosen) ? chosen : tabs[0]?.key;
@@ -169,12 +173,6 @@ function countTable(items: Count[], unit: string, label = (key: string) => key) 
   return <DataTable columns={["Name", unit]} rows={items.map((item) => [label(item.key), item.count])} />;
 }
 
-function change(value: number | null) {
-  if (value == null) return undefined;
-  const rounded = Math.round(value * 100);
-  return { text: `${rounded > 0 ? "+" : rounded < 0 ? "−" : "±"}${Math.abs(rounded)}%`, good: null };
-}
-
 function OverviewTab({ range }: { range: Range }) {
   const { data, stale, error } = useInsight<Overview>("overview", range);
   const t = data?.tiles;
@@ -193,14 +191,14 @@ function OverviewTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Answers served" value={compact(t.answers)} delta={change(t.answers_change)} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
-            <StatTile label="Grounded in documents" value={percent(t.grounded_rate)} sub="answered from permitted sources" />
-            <StatTile label="Served from the answer cache" value={percent(t.cache_hit_rate)} sub="answers that needed no new search" />
-            <StatTile label="Documents ready" value={compact(t.documents_ready)} sub={`of ${t.documents_total} · ${percent(t.embedding_coverage)} of passages embedded`} />
-            <StatTile label="Open tickets" value={compact(t.tickets_open)} tone={t.tickets_overdue ? "bad" : ""} sub={`${t.tickets_overdue} past SLA · ${t.tickets_unassigned} unassigned`} />
-            <StatTile label="Pending approvals" value={compact(t.approvals_pending)} tone={t.approvals_escalated ? "warn" : ""} sub={`${t.approvals_escalated} escalated`} />
-            <StatTile label="Open incidents" value={compact(t.incidents_open)} tone={t.incidents_open ? "warn" : ""} sub={`${t.incident_reports_open} reports folded in`} />
-            <StatTile label="Live access grants" value={compact(t.grants_active)} tone={t.grants_overdue ? "bad" : ""} sub={`${t.grants_expiring} end within 24 h · ${t.grants_overdue} late`} />
+            <StatTile label="Answers served" value={<Num value={t.answers} />} delta={relative(t.answers_change, "neither")} sub={`vs ${compact(t.answers_previous)} the ${SPAN[range]} before`} trend={trend} />
+            <StatTile label="Grounded in documents" value={<Num value={t.grounded_rate} kind="percent" />} sub="answered from permitted sources" />
+            <StatTile label="Served from the answer cache" value={<Num value={t.cache_hit_rate} kind="percent" />} sub="answers that needed no new search" />
+            <StatTile label="Documents ready" value={<Num value={t.documents_ready} />} sub={`of ${t.documents_total} · ${percent(t.embedding_coverage)} of passages embedded`} />
+            <StatTile label="Open tickets" value={<Num value={t.tickets_open} />} tone={t.tickets_overdue ? "bad" : ""} sub={`${t.tickets_overdue} past SLA · ${t.tickets_unassigned} unassigned`} />
+            <StatTile label="Pending approvals" value={<Num value={t.approvals_pending} />} tone={t.approvals_escalated ? "warn" : ""} sub={`${t.approvals_escalated} escalated`} />
+            <StatTile label="Open incidents" value={<Num value={t.incidents_open} />} tone={t.incidents_open ? "warn" : ""} sub={`${t.incident_reports_open} reports folded in`} />
+            <StatTile label="Live access grants" value={<Num value={t.grants_active} />} tone={t.grants_overdue ? "bad" : ""} sub={`${t.grants_expiring} end within 24 h · ${t.grants_overdue} late`} />
           </Tiles>
           <div className="grid items-start gap-4 lg:grid-cols-5">
             <div className="grid gap-4 lg:col-span-3">
@@ -214,7 +212,7 @@ function OverviewTab({ range }: { range: Range }) {
               <ChartCard
                 title="Health ratios"
                 about="Each bar is one share against its own whole. Low grounding means missing documents; low coverage means the reconciler has work."
-                table={<DataTable columns={["Ratio", "Share"]} rows={health.map(([label, value]) => [label, percent(value)])} />}
+                table={<DataTable columns={["Ratio", "Share"]} rows={health.map(([label, value]) => [label, <Num value={value} kind="percent" />])} />}
               >
                 <div className="grid gap-3.5">
                   {health.map(([label, value]) => <Meter key={label} label={label} value={value} />)}
@@ -224,7 +222,7 @@ function OverviewTab({ range }: { range: Range }) {
             <Panel className="lg:col-span-2" title="Needs attention" about="Late revocations, tickets past SLA, escalations, open incidents and documents the reconciler should repair.">
               <ActionList
                 empty="Nothing needs attention right now."
-                items={data.attention.map((item, index) => ({ key: `${item.kind}-${index}`, tone: item.tone, title: item.title, detail: item.detail, when: `${WHEN[item.kind] || ""} ${relative(item.at)}`.trim(), href: item.href }))}
+                items={data.attention.map((item, index) => ({ key: `${item.kind}-${index}`, tone: item.tone, title: item.title, detail: item.detail, when: `${WHEN[item.kind] || ""} ${from(item.at)}`.trim(), href: item.href }))}
               />
             </Panel>
           </div>
@@ -250,10 +248,10 @@ function AssistantTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Questions answered" value={compact(t.questions)} sub={`${compact(t.searches)} vector searches`} />
-            <StatTile label="Grounded in documents" value={percent(t.grounded_rate)} sub={`${t.refused} refused · ${t.blocked} blocked`} />
-            <StatTile label="Served from the answer cache" value={percent(t.cache_hit_rate)} sub={`${t.cache_served} in this window · ${compact(t.cache_hits_lifetime)} hits all time`} />
-            <StatTile label="Handed to the service desk" value={compact(t.handoffs)} sub={`${percent(t.handoff_rate)} of questions`} />
+            <StatTile label="Questions answered" value={<Num value={t.questions} />} sub={`${compact(t.searches)} vector searches`} />
+            <StatTile label="Grounded in documents" value={<Num value={t.grounded_rate} kind="percent" />} sub={`${t.refused} refused · ${t.blocked} blocked`} />
+            <StatTile label="Served from the answer cache" value={<Num value={t.cache_hit_rate} kind="percent" />} sub={`${t.cache_served} in this window · ${compact(t.cache_hits_lifetime)} hits all time`} />
+            <StatTile label="Handed to the service desk" value={<Num value={t.handoffs} />} sub={`${percent(t.handoff_rate)} of questions`} />
           </Tiles>
           <Pair>
             <ChartCard title={`Questions by outcome, ${PER[range]}`} about="Each run ends answered from sources, refused because nothing the asker may read matched, or blocked. A growing refused band is a knowledge gap." table={timeTable(data.outcomes.buckets, outcomeLines, range, true)}>
@@ -268,7 +266,7 @@ function AssistantTab({ range }: { range: Range }) {
             <ChartCard
               title="Tool actions"
               about="Side-effecting tools the assistant ran. Each idempotency key takes effect once (effectively-once), so retries never double-book."
-              table={<DataTable columns={["Tool", "Runs", "Completed", "Median time"]} rows={data.tools.map((tool) => [TOOLS[tool.tool] || tool.tool, tool.runs, tool.completed, duration(tool.median_seconds)])} />}
+              table={<DataTable columns={["Tool", "Runs", "Completed", "Median time"]} rows={data.tools.map((tool) => [TOOLS[tool.tool] || tool.tool, tool.runs, tool.completed, <Num value={tool.median_seconds} kind="duration" />])} />}
             >
               <BarList rows={toolRows} segments={[{ key: "completed", label: "completed", color: S1 }, { key: "waiting", label: "not completed", color: S2 }]} empty="No tool ran in this window." />
             </ChartCard>
@@ -291,14 +289,14 @@ function DeskTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Open tickets" value={compact(t.open)} sub={`${t.unassigned} unassigned`} />
-            <StatTile label="Past SLA" value={compact(t.overdue)} tone={t.overdue ? "bad" : "good"} sub="high 4 h · medium 24 h · low 72 h" />
-            <StatTile label="Opened" value={compact(t.opened)} sub={`${t.handoffs} handed off by the assistant`} />
-            <StatTile label="Resolved within SLA" value={percent(t.within_sla_rate)} sub={`${t.resolved} resolved`} />
-            <StatTile label="Median time to resolve" value={duration(data.resolve_seconds.median)} sub={`p90 ${duration(data.resolve_seconds.p90)}`} />
-            <StatTile label="Median first response" value={duration(data.first_response_seconds.median)} sub={`p90 ${duration(data.first_response_seconds.p90)} · ${data.first_response_seconds.count} tickets`} />
-            <StatTile label="In progress" value={compact(data.by_status.find((item) => item.key === "IN_PROGRESS")?.count || 0)} sub="picked up by an agent" />
-            <StatTile label="Waiting for pickup" value={compact(data.by_status.find((item) => item.key === "OPEN")?.count || 0)} sub="status OPEN" />
+            <StatTile label="Open tickets" value={<Num value={t.open} />} sub={`${t.unassigned} unassigned`} />
+            <StatTile label="Past SLA" value={<Num value={t.overdue} />} tone={t.overdue ? "bad" : "good"} sub="high 4 h · medium 24 h · low 72 h" />
+            <StatTile label="Opened" value={<Num value={t.opened} />} sub={`${t.handoffs} handed off by the assistant`} />
+            <StatTile label="Resolved within SLA" value={<Num value={t.within_sla_rate} kind="percent" />} sub={`${t.resolved} resolved`} />
+            <StatTile label="Median time to resolve" value={<Num value={data.resolve_seconds.median} kind="duration" />} sub={`p90 ${duration(data.resolve_seconds.p90)}`} />
+            <StatTile label="Median first response" value={<Num value={data.first_response_seconds.median} kind="duration" />} sub={`p90 ${duration(data.first_response_seconds.p90)} · ${data.first_response_seconds.count} tickets`} />
+            <StatTile label="In progress" value={<Num value={data.by_status.find((item) => item.key === "IN_PROGRESS")?.count || 0} />} sub="picked up by an agent" />
+            <StatTile label="Waiting for pickup" value={<Num value={data.by_status.find((item) => item.key === "OPEN")?.count || 0} />} sub="status OPEN" />
           </Tiles>
           <Pair>
             <ChartCard title={`Opened vs resolved, ${PER[range]}`} about="While opened stays above resolved, the queue grows. Resolved uses the time of the resolving reply." table={timeTable(data.flow.buckets, flowLines, range)}>
@@ -350,10 +348,10 @@ function ApprovalsTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Pending now" value={compact(t.pending)} tone={t.pending ? "warn" : "good"} sub={`${t.escalated} escalated to a security lead`} />
-            <StatTile label="Requested" value={compact(t.requested)} sub={`${percent(t.escalation_rate)} escalated`} />
-            <StatTile label="Approval rate" value={percent(t.approval_rate)} sub={`${t.decided} decided · ${t.expired} expired`} />
-            <StatTile label="Median time to decision" value={duration(data.decision_seconds.median)} sub={`p90 ${duration(data.decision_seconds.p90)} · ${data.decision_seconds.count} decisions`} />
+            <StatTile label="Pending now" value={<Num value={t.pending} />} tone={t.pending ? "warn" : "good"} sub={`${t.escalated} escalated to a security lead`} />
+            <StatTile label="Requested" value={<Num value={t.requested} />} sub={`${percent(t.escalation_rate)} escalated`} />
+            <StatTile label="Approval rate" value={<Num value={t.approval_rate} kind="percent" />} sub={`${t.decided} decided · ${t.expired} expired`} />
+            <StatTile label="Median time to decision" value={<Num value={data.decision_seconds.median} kind="duration" />} sub={`p90 ${duration(data.decision_seconds.p90)} · ${data.decision_seconds.count} decisions`} />
           </Tiles>
           <ChartCard title="Where requests ended" about={`Every access request opened in the last ${SPAN[range]}, by where it stands now. A wide expired block means approvers are not seeing requests in time.`} table={partsTable(parts, "requests")}>
             <SegmentedBar parts={parts} unit="requests" />
@@ -408,10 +406,10 @@ function AccessTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Live access grants" value={compact(t.active)} sub={`${t.leased} time-boxed · ${t.permanent} standing`} />
-            <StatTile label="Ending within 24 h" value={compact(t.expiring)} tone={t.expiring ? "warn" : ""} sub="revoked automatically when the lease ends" />
-            <StatTile label="Late revocations" value={compact(t.overdue)} tone={t.overdue ? "bad" : "good"} sub="lease over, grant still live" />
-            <StatTile label="Median lease" value={duration(data.lease_seconds.median)} sub={`${t.issued} issued · ${t.revoked} revoked`} />
+            <StatTile label="Live access grants" value={<Num value={t.active} />} sub={`${t.leased} time-boxed · ${t.permanent} standing`} />
+            <StatTile label="Ending within 24 h" value={<Num value={t.expiring} />} tone={t.expiring ? "warn" : ""} sub="revoked automatically when the lease ends" />
+            <StatTile label="Late revocations" value={<Num value={t.overdue} />} tone={t.overdue ? "bad" : "good"} sub="lease over, grant still live" />
+            <StatTile label="Median lease" value={<Num value={data.lease_seconds.median} kind="duration" />} sub={`${t.issued} issued · ${t.revoked} revoked`} />
           </Tiles>
           <Pair>
             <ChartCard title={`Grants issued vs revoked, ${PER[range]}`} about="Issued follows approvals; revoked follows lease timers. The two should track each other." table={timeTable(data.flow.buckets, flowLines, range)}>
@@ -451,10 +449,10 @@ function IncidentsTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Open incidents" value={compact(t.open)} tone={t.open ? "warn" : "good"} sub={`${t.opened} opened · ${t.resolved} resolved`} />
-            <StatTile label="Reports per incident" value={t.reports_per_incident == null ? "–" : `${t.reports_per_incident.toFixed(1)}×`} sub={`${t.reports} reports · ${t.deduplicated} folded into existing incidents`} />
-            <StatTile label="Median time to resolve" value={duration(data.resolve_seconds.median)} sub={`p90 ${duration(data.resolve_seconds.p90)} · ${data.resolve_seconds.count} resolved`} />
-            <StatTile label="Median time to first update" value={duration(data.first_update_seconds.median)} sub="from opening to the first status note" />
+            <StatTile label="Open incidents" value={<Num value={t.open} />} tone={t.open ? "warn" : "good"} sub={`${t.opened} opened · ${t.resolved} resolved`} />
+            <StatTile label="Reports per incident" value={<Num value={t.reports_per_incident} kind="factor" />} sub={`${t.reports} reports · ${t.deduplicated} folded into existing incidents`} />
+            <StatTile label="Median time to resolve" value={<Num value={data.resolve_seconds.median} kind="duration" />} sub={`p90 ${duration(data.resolve_seconds.p90)} · ${data.resolve_seconds.count} resolved`} />
+            <StatTile label="Median time to first update" value={<Num value={data.first_update_seconds.median} kind="duration" />} sub="from opening to the first status note" />
           </Tiles>
           <Pair>
             <ChartCard title={`Incidents opened vs resolved, ${PER[range]}`} about="Fan-in keeps this low: many reports about one system become one incident." table={timeTable(data.flow.buckets, flowLines, range)}>
@@ -514,10 +512,10 @@ function KnowledgeTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Documents ready" value={compact(t.ready)} sub={`of ${t.documents} · ${t.in_flight} in flight · ${t.failed} failed`} />
-            <StatTile label="Passages embedded" value={percent(t.coverage)} tone={t.missing ? "warn" : "good"} sub={`${compact(t.embedded)} of ${compact(t.chunks)} in pgvector`} />
-            <StatTile label="Waiting for the reconciler" value={compact(t.stuck + t.missing)} tone={t.stuck + t.missing ? "warn" : "good"} sub={`${t.stuck} stuck · ${t.missing} missing embeddings`} />
-            <StatTile label="Median upload to ready" value={duration(data.ready_seconds.median)} sub={`${t.uploads} versions uploaded · p90 ${duration(data.ready_seconds.p90)}`} />
+            <StatTile label="Documents ready" value={<Num value={t.ready} />} sub={`of ${t.documents} · ${t.in_flight} in flight · ${t.failed} failed`} />
+            <StatTile label="Passages embedded" value={<Num value={t.coverage} kind="percent" />} tone={t.missing ? "warn" : "good"} sub={`${compact(t.embedded)} of ${compact(t.chunks)} in pgvector`} />
+            <StatTile label="Waiting for the reconciler" value={<Num value={t.stuck + t.missing} />} tone={t.stuck + t.missing ? "warn" : "good"} sub={`${t.stuck} stuck · ${t.missing} missing embeddings`} />
+            <StatTile label="Median upload to ready" value={<Num value={data.ready_seconds.median} kind="duration" />} sub={`${t.uploads} versions uploaded · p90 ${duration(data.ready_seconds.p90)}`} />
           </Tiles>
           <ChartCard title="Documents by status" about="Where every live document's newest version stands. Failed and long-processing versions are what the reconciler retries." table={partsTable(parts, "documents")}>
             <div className="grid gap-4">
@@ -563,8 +561,8 @@ function KnowledgeTab({ range }: { range: Range }) {
             </Panel>
             <Panel title="Deletions" about="Deleting a document purges its vectors, files and cached answers.">
               <div className="grid gap-3 sm:grid-cols-2">
-                <StatTile label="Deletions requested" value={compact(data.deletions.requested)} sub={`in the last ${SPAN[range]}`} />
-                <StatTile label="Fully purged" value={compact(data.deletions.finished)} sub={data.deletions.median_seconds == null ? "none finished in this window" : `median ${duration(data.deletions.median_seconds)} to purge`} />
+                <StatTile label="Deletions requested" value={<Num value={data.deletions.requested} />} sub={`in the last ${SPAN[range]}`} />
+                <StatTile label="Fully purged" value={<Num value={data.deletions.finished} />} sub={data.deletions.median_seconds == null ? "none finished in this window" : `median ${duration(data.deletions.median_seconds)} to purge`} />
               </div>
             </Panel>
           </Pair>
@@ -584,10 +582,10 @@ function ActivityTab({ range }: { range: Range }) {
       {data && t && (
         <>
           <Tiles>
-            <StatTile label="Audit events" value={compact(t.events)} sub={`in the last ${SPAN[range]}`} />
-            <StatTile label="People and services acting" value={compact(t.actors)} sub="distinct actors in the audit log" />
-            <StatTile label="Operator actions" value={compact(t.ops_events)} sub="chaos drills, reconciles, egress checks" />
-            <StatTile label="Busiest hour" value={compact(data.heatmap.max)} sub="events in one hour of one weekday" />
+            <StatTile label="Audit events" value={<Num value={t.events} />} sub={`in the last ${SPAN[range]}`} />
+            <StatTile label="People and services acting" value={<Num value={t.actors} />} sub="distinct actors in the audit log" />
+            <StatTile label="Operator actions" value={<Num value={t.ops_events} />} sub="chaos drills, reconciles, egress checks" />
+            <StatTile label="Busiest hour" value={<Num value={data.heatmap.max} />} sub="events in one hour of one weekday" />
           </Tiles>
           <ChartCard title="When things happen" about="Audit events by weekday and hour, in your time zone. Darker is busier; plan maintenance in the pale cells." table={heatTable(data.heatmap.days, data.heatmap.grid, "events")}>
             <Heatmap days={data.heatmap.days} grid={data.heatmap.grid} max={data.heatmap.max} unit="events" />

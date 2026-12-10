@@ -1,10 +1,12 @@
 import { KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
-import { Empty, ErrorText, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { Num, RiskMark, StatusIcon } from "@/components/num";
+import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
-import { leaseText, waitedFor } from "@/lib/antara";
+import { leaseText } from "@/lib/antara";
+import { remaining } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
 
 export type Approval = {
@@ -23,7 +25,23 @@ export type Approval = {
   route_note?: string | null;
 };
 
-const RISK_TONE: Record<string, Tone> = { low: "good", medium: "warn", high: "bad" };
+export const APPROVAL_SLA_SECONDS = 4 * 3600;
+
+export function waitedSeconds(created: string | null | undefined, now = Date.now()): number | null {
+  return created ? Math.max(0, (now - new Date(created).getTime()) / 1000) : null;
+}
+
+export function Waited({ created }: { created: string | null | undefined }) {
+  const waited = waitedSeconds(created);
+  if (waited == null) return null;
+  const deadline = remaining(APPROVAL_SLA_SECONDS - waited, APPROVAL_SLA_SECONDS / 4);
+  return (
+    <span className="inline-flex items-center gap-1" title={`Decide within ${APPROVAL_SLA_SECONDS / 3600} h`}>
+      <StatusIcon tone={deadline.tone} label={deadline.state === "breached" ? "Past the approval SLA" : deadline.label} />
+      Waiting <Num value={waited} kind="duration" tone={deadline.tone} />
+    </span>
+  );
+}
 
 export function useApprovals() {
   const { has } = useSession();
@@ -81,7 +99,7 @@ function ApprovalCard({ item }: { item: Approval }) {
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="font-semibold">{item.requester_id} wants {item.role} access to {item.target || item.system}</h3>
-            {item.risk && <StatusBadge tone={RISK_TONE[item.risk] ?? ""}>{item.risk} risk</StatusBadge>}
+            {item.risk && <RiskMark level={item.risk} />}
             {item.escalated && <StatusBadge tone="warn">escalated</StatusBadge>}
           </div>
           {item.route_note && (
@@ -97,7 +115,7 @@ function ApprovalCard({ item }: { item: Approval }) {
             <p className="text-faint text-sm">No reason given</p>
           )}
           <p className="text-faint flex flex-wrap gap-x-3 text-xs">
-            {item.created_at && <span>Waiting {waitedFor(item.created_at)}</span>}
+            <Waited created={item.created_at} />
             {item.lasts_seconds ? <span>If approved, access lasts {leaseText(item.lasts_seconds)} and is then removed automatically</span> : null}
           </p>
         </div>

@@ -29,6 +29,7 @@ import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
 import { CatalogPage } from "@/pages/catalog";
 import { GkeArchitecturePage } from "@/pages/gke-architecture";
+import { HomeIcon, HomePage } from "@/pages/home";
 import { InsightsIcon, InsightsPage } from "@/pages/insights";
 import { IntegrationsPage } from "@/pages/integrations";
 import { NotificationSettingsPage } from "@/pages/notification-settings";
@@ -39,9 +40,9 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications";
+type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications";
 const PAGES: Record<PageKey, ComponentType> = {
-  assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
+  home: HomePage, assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
   insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage,
 };
 
@@ -172,6 +173,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
   const sections: { label?: string; items: { key: PageKey; label: string; icon: ComponentType; show: boolean }[] }[] = [
     {
       items: [
+        { key: "home", label: "Home", icon: HomeIcon, show: true },
         { key: "requests", label: "My requests", icon: ClipboardListIcon, show: true },
         { key: "catalog", label: "Access catalog", icon: KeyRoundIcon, show: true },
         { key: "documents", label: "Documents", icon: FileTextIcon, show: true },

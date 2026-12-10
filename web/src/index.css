@@ -19,6 +19,12 @@
     --color-faint: var(--faint);
     --color-signal: var(--signal);
     --color-waiting: var(--waiting);
+    --color-num-money: var(--num-money);
+    --color-num-time: var(--num-time);
+    --color-num-share: var(--num-share);
+    --color-num-good: var(--num-good);
+    --color-num-warn: var(--num-warn);
+    --color-num-bad: var(--num-bad);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -108,6 +114,12 @@
     --series-2: #E0861A;
     --series-3: #17A07E;
     --series-4: #9A4FC0;
+    --num-money: #1C6A4C;
+    --num-time: #5B41B5;
+    --num-share: #22579F;
+    --num-good: #0D6E83;
+    --num-warn: #9A5800;
+    --num-bad: #BC3E0B;
     --radius: 0.75rem;
     --sheet-shadow: 0 0 0 1px rgb(30 34 56 / 0.05), 0 1px 2px rgb(30 34 56 / 0.04), 0 12px 32px -18px rgb(30 34 56 / 0.18);
     --raised-shadow: 0 0 0 1px rgb(30 34 56 / 0.06), 0 1px 2px -1px rgb(30 34 56 / 0.08), 0 2px 6px rgb(30 34 56 / 0.04);
@@ -154,6 +166,12 @@
     --series-2: #F2A541;
     --series-3: #3FC9A2;
     --series-4: #C990EE;
+    --num-money: #72D6AA;
+    --num-time: #BBA8FF;
+    --num-share: #91B8FF;
+    --num-good: #62CFE0;
+    --num-warn: #F3B54A;
+    --num-bad: #FF956A;
     --sheet-shadow: 0 0 0 1px rgb(255 255 255 / 0.04);
     --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
     --sidebar: var(--shell);
@@ -218,3 +236,21 @@
 .flow-v { background-image: linear-gradient(to bottom, var(--flow, var(--signal)) 50%, transparent 0); background-size: 2px 8px; animation: flow-down 0.9s linear infinite; }
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--signal) 45%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
 .live-dot { animation: pulse-ring 1.8s ease-out infinite; }
+
+/* Numerals: the figure is coloured by what it measures, or by its verdict when it has one; the unit stays quiet. */
+.num { font-variant-numeric: tabular-nums; color: var(--num-ink, inherit); white-space: nowrap; }
+.num[data-kind="money"] { --num-ink: var(--num-money); }
+.num[data-kind="duration"], .num[data-kind="latency"] { --num-ink: var(--num-time); }
+.num[data-kind="percent"] { --num-ink: var(--num-share); }
+.num[data-kind="hours"] { --num-ink: var(--num-time); }
+.num[data-tone="good"] { --num-ink: var(--num-good); }
+.num[data-tone="warn"] { --num-ink: var(--num-warn); }
+.num[data-tone="bad"] { --num-ink: var(--num-bad); }
+.num[data-plain] { --num-ink: inherit; }
+.num-scope[data-tone="good"] .num:not([data-plain]) { --num-ink: var(--num-good); }
+.num-scope[data-tone="warn"] .num:not([data-plain]) { --num-ink: var(--num-warn); }
+.num-scope[data-tone="bad"] .num:not([data-plain]) { --num-ink: var(--num-bad); }
+.num-unit { color: var(--muted-foreground); font-weight: 450; font-size: 0.72em; letter-spacing: 0; }
+.num-unit[data-at="end"] { margin-inline-start: 0.14em; }
+.num-unit[data-at="start"] { margin-inline-end: 0.06em; }
+.num-empty { color: var(--faint); }

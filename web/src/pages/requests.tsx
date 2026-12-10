@@ -1,5 +1,6 @@
 import { ChevronRightIcon, KeyRoundIcon, SirenIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
+import { TimeLeft } from "@/components/num";
 import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
 import { requestTone, usePreview, type RequestItem } from "@/components/preview";
 import { api } from "@/lib/api";
@@ -8,6 +9,8 @@ import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export type { RequestItem };
+
+const DAY = 86400;
 
 const KINDS = {
   access: { name: "Access request", icon: KeyRoundIcon, label: "Your reason" },
@@ -65,6 +68,7 @@ export function RequestsPage() {
                       <span>{kind.name}{item.kind === "ticket" ? ` ${item.id}` : ""}</span>
                       {when && <span>{when}</span>}
                       {until && <span>{until}</span>}
+                      {item.open && item.expires_at && <TimeLeft seconds={(new Date(item.expires_at).getTime() - Date.now()) / 1000} warnWithin={DAY} late="over" />}
                     </p>
                   </div>
                   <StatusBadge tone={requestTone(item.status)} className="state">{item.status}</StatusBadge>

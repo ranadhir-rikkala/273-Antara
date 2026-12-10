@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { compact, duration, percent } from "@/components/insights/format";
+import { difference, format, type Change, type Kind } from "@/lib/numerals";
 
 export type ImpactWindow = "30d" | "90d";
 export type Unit = "percent" | "seconds" | "count" | "number" | "hours";
@@ -74,24 +74,18 @@ export function save(settings: Settings) {
   }
 }
 
-const DOLLARS = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const DOLLARS_SHORT = new Intl.NumberFormat("en", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
+export const KINDS: Record<Unit, Kind> = { percent: "percent", seconds: "duration", count: "count", number: "decimal", hours: "hours" };
 
 export function money(value: number): string {
-  return Math.abs(value) >= 10000 ? DOLLARS_SHORT.format(value) : DOLLARS.format(value);
+  return format(value, "money");
 }
 
 export function hours(value: number): string {
-  return `${Math.abs(value) >= 100 ? compact(value) : value.toFixed(1)} h`;
+  return format(value, "hours");
 }
 
 export function shown(value: number | null, unit: Unit): string {
-  if (value == null) return "–";
-  if (unit === "percent") return percent(value);
-  if (unit === "seconds") return duration(value);
-  if (unit === "hours") return hours(value);
-  if (unit === "number") return value.toFixed(1);
-  return compact(value);
+  return format(value, KINDS[unit]);
 }
 
 export function span(range: Span): string {
@@ -109,27 +103,8 @@ export function metric(data: Impact, key: string): Metric | undefined {
   return data.before_after.metrics.find((item) => item.key === key);
 }
 
-function factor(ratio: number): string {
-  return ratio < 10 ? ratio.toFixed(1) : compact(ratio);
-}
-
-export function shift({ unit, better, before, after }: Metric): { text: string; good: boolean | null } | null {
-  if (before == null || after == null) return null;
-  const good = after === before ? null : better === "up" ? after > before : after < before;
-  if (unit === "percent") {
-    const points = Math.round((after - before) * 100);
-    return { text: `${points > 0 ? "+" : points < 0 ? "−" : "±"}${Math.abs(points)} pts`, good };
-  }
-  if (unit === "count" || unit === "number") {
-    const diff = after - before;
-    const size = unit === "count" ? compact(Math.abs(diff)) : Math.abs(diff).toFixed(1);
-    return { text: `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${size}`, good };
-  }
-  if (!before) return after ? { text: "new", good } : null;
-  const larger = Math.max(before, after) / Math.max(Math.min(before, after), 1e-9);
-  const words = unit === "seconds" ? (after < before ? "faster" : "slower") : after > before ? "more" : "less";
-  if (larger >= 2 && after > 0) return { text: `${factor(larger)}× ${words}`, good };
-  return { text: `${Math.round((Math.abs(after - before) / before) * 100)}% ${words}`, good };
+export function shift({ unit, better, before, after }: Metric): Change | null {
+  return difference(before, after, KINDS[unit], better);
 }
 
 export type Source = {

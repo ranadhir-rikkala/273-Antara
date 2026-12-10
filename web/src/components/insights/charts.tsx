@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon, ChartColumnIcon, TableIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { Delta, Num, StatusIcon, type Change } from "@/components/num";
 import { List, type Tone } from "@/components/page";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -67,7 +68,7 @@ export function ChartCard({
   );
 }
 
-export function DataTable({ columns, rows }: { columns: string[]; rows: (string | number)[][] }) {
+export function DataTable({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
   if (!rows.length) return <p className="text-muted-foreground py-6 text-center text-xs">Nothing in this window.</p>;
   return (
     <table className="w-full text-xs tabular-nums">
@@ -82,7 +83,7 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: (string 
         {rows.map((row, rowIndex) => (
           <tr key={rowIndex} className="border-t">
             {row.map((cell, index) => (
-              <td key={index} className={cn("py-1.5", index ? "ps-3 text-end" : "text-start")}>{cell}</td>
+              <td key={index} className={cn("py-1.5", index ? "ps-3 text-end" : "text-start")}>{typeof cell === "number" ? <Num value={cell} plain /> : cell}</td>
             ))}
           </tr>
         ))}
@@ -435,7 +436,7 @@ export function Meter({ value, label }: { value: number | null; label: string })
     <div className="grid gap-1.5">
       <div className="flex items-baseline justify-between gap-3 text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <span className="text-foreground font-medium">{value == null ? "–" : `${Math.round(value * 100)}%`}</span>
+        <Num value={value} kind="percent" className="font-medium" />
       </div>
       <div
         className="h-2 overflow-hidden rounded-full"
@@ -556,25 +557,23 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export type Delta = { text: string; good: boolean | null };
+const TILE_TONE: Record<Tone, "good" | "warn" | "bad" | "neutral"> = { good: "good", warn: "warn", bad: "bad", "": "neutral" };
 
 export function StatTile({
   label, value, sub, delta, trend, tone = "",
-}: { label: string; value: string; sub?: ReactNode; delta?: Delta; trend?: number[]; tone?: Tone }) {
+}: { label: string; value: ReactNode; sub?: ReactNode; delta?: Change | null; trend?: number[]; tone?: Tone }) {
   return (
     <div className="bg-card flex min-w-0 flex-col justify-between gap-1 px-4 py-3.5">
       <div className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
-        {tone && <i className={cn("size-1.5 shrink-0 rounded-full", tone === "bad" ? "bg-destructive" : tone === "warn" ? "bg-waiting" : "bg-signal")} aria-hidden />}
+        {tone && <StatusIcon tone={TILE_TONE[tone]} className="size-3" />}
         {label}
       </div>
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[1.6rem] leading-tight font-semibold tracking-tight tabular-nums">{value}</div>
+          <div className="num-scope text-[1.6rem] leading-tight font-semibold tracking-tight tabular-nums" data-tone={tone || undefined}>{value}</div>
           {(sub || delta) && (
             <div className="text-faint mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px]">
-              {delta && (
-                <span className={cn("font-medium", delta.good === true && "text-signal", delta.good === false && "text-destructive")}>{delta.text}</span>
-              )}
+              <Delta change={delta} className="text-[11px]" />
               {sub}
             </div>
           )}
@@ -585,10 +584,9 @@ export function StatTile({
   );
 }
 
-export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: string; href?: string };
+export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: ReactNode; href?: string };
 
-const DOTS: Record<Tone, string> = { bad: "bg-destructive", warn: "bg-waiting", good: "bg-signal", "": "bg-faint" };
-const WORDS: Record<Tone, string> = { bad: "Urgent", warn: "Needs a look", good: "Fine", "": "Coming up" };
+const ACTION_WORDS: Record<Tone, string> = { bad: "Urgent", warn: "Needs a look", good: "Fine", "": "Coming up" };
 
 export function ActionList({ items, empty }: { items: ActionItem[]; empty: string }) {
   if (!items.length) return <p className="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-xs">{empty}</p>;
@@ -597,7 +595,7 @@ export function ActionList({ items, empty }: { items: ActionItem[]; empty: strin
       {items.map((item) => {
         const body = (
           <>
-            <i className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOTS[item.tone])} aria-label={WORDS[item.tone]} role="img" />
+            <StatusIcon tone={TILE_TONE[item.tone]} label={ACTION_WORDS[item.tone]} className="mt-0.5" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">{item.title}</span>
               <span className="text-muted-foreground block truncate text-xs">{item.detail}</span>

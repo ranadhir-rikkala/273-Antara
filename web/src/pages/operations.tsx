@@ -1,5 +1,6 @@
 import { ActivityIcon, ChartLineIcon, ExternalLinkIcon, FlaskConicalIcon, GlobeLockIcon, SearchIcon, SirenIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { Num } from "@/components/num";
 import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
 import { LoadTestReplay } from "@/components/replay";
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,7 @@ function Incidents({ incidents, onLookup }: { incidents?: OpsIncident[]; onLooku
         {(incidents || []).map((incident) => (
           <button key={incident.incident_id} type="button" onClick={() => setOpen(incident.incident_id)} className="hover:bg-accent/60 flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-start transition-colors">
             <span className="min-w-0"><span className="text-faint me-2 text-xs">{incident.system || "other"}</span>{incident.title}</span>
-            <span className="text-muted-foreground shrink-0 text-xs">{incident.reporters} report{incident.reporters === 1 ? "" : "s"} · updated {minutesAgo(incident.updated)} ›</span>
+            <span className="text-muted-foreground shrink-0 text-xs"><Num value={incident.reporters} tone={incident.reporters >= 5 ? "bad" : incident.reporters >= 2 ? "warn" : undefined} className="font-medium" /> report{incident.reporters === 1 ? "" : "s"} · updated {minutesAgo(incident.updated)} ›</span>
           </button>
         ))}
       </div>
@@ -266,7 +267,7 @@ function ResultList({ results }: { results: EgressResult[] }) {
       {results.map((result) => (
         <li key={`${result.host}:${result.port}`} className="flex items-center justify-between gap-3">
           <span className="font-mono text-xs">{result.host}:{result.port}</span>
-          <StatusBadge tone={result.reachable ? "bad" : "good"}>{result.reachable ? `reached · ${result.ms} ms` : `blocked · ${result.detail}`}</StatusBadge>
+          <StatusBadge tone={result.reachable ? "bad" : "good"}>{result.reachable ? <>reached · <Num value={result.ms} kind="latency" plain /></> : `blocked · ${result.detail}`}</StatusBadge>
         </li>
       ))}
     </ul>

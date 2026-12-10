@@ -5,7 +5,7 @@ COPY web/package.json web/package-lock.json ./web/
 RUN cd web && npm ci --no-audit --no-fund
 COPY web ./web
 COPY api/static/suggestions.json ./api/static/suggestions.json
-RUN cd web && npm run build
+RUN cd web && npm test && npm run build
 
 FROM python:3.12-slim
 LABEL project=antara
