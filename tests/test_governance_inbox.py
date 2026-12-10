@@ -2,6 +2,7 @@ from datetime import timedelta
 
 import pytest
 
+from common import names
 from common.models import DirectoryEntry, GovernanceFinding, UserContext
 from governance import inbox
 from tests.fakes import FakeAudit, FakeDirectory, FakeGovernance
@@ -181,12 +182,12 @@ async def test_the_audit_trail_exports_to_csv_for_security_leads_and_auditors() 
     assert len(await inbox.trail(DAVE, store, 9999, NOW, 100)) == 4
     text = inbox.trail_csv(rows)
     lines = text.splitlines()
-    assert lines[0] == "time,actor,event,action,subject,detail"
+    assert lines[0] == "time,actor,who,event,action,about,subject,detail"
     assert lines[1] == (
-        "2026-12-09T12:00:00+00:00,dave,Recommendation dismissed,governance.dismissed,recommendation_id=r1,"
-        '"{""recommendation_id"": ""r1""}"'
+        "2026-12-09T12:00:00+00:00,dave,dave,Recommendation dismissed,governance.dismissed,Recommendation r1,"
+        'recommendation_id=r1,"{""recommendation_id"": ""r1""}"'
     )
-    assert lines[3].endswith(",system,Access revoked,access.revoked,,{}")
+    assert lines[3].endswith(",system,Antara,Access revoked,access.revoked,,,{}")
     with pytest.raises(inbox.GovernanceForbiddenError):
         await inbox.trail(CAROL, store, 30, NOW, 100)
 
@@ -213,6 +214,73 @@ async def test_the_audit_trail_carries_approval_and_people_evidence_and_filters_
         await inbox.trail(UMA, store, 30, NOW, 100, kind="chat")
 
 
+async def test_the_audit_trail_reads_as_people_resources_and_durations_not_ids() -> None:
+    store = FakeGovernance()
+    store.audit = [
+        {
+            "created_at": NOW,
+            "actor_id": "system",
+            "action": "approval.step-routed",
+            "detail": {"request_id": "q-1", "step": 1, "approver": "carol"},
+            "context": {"requester_id": "alice", "resource": "Corporate VPN", "role": "read", "seconds": 604_800},
+        },
+        {
+            "created_at": NOW,
+            "actor_id": "carol",
+            "action": "approval.denied",
+            "detail": {"request_id": "q-2", "summary": "for write access to Confluence", "requester_id": "alice"},
+        },
+        {"created_at": NOW, "actor_id": "policy", "action": "approval.auto-approved", "detail": {"approval_id": "a-9"}},
+        {
+            "created_at": NOW,
+            "actor_id": "system",
+            "action": "access.revoked",
+            "detail": {"grant_id": "g-1"},
+            "context": {"requester_id": "ghost", "resource": "Jira", "role": "write"},
+        },
+    ]
+    rows = await inbox.trail(UMA, store, 30, NOW, 100, people=DIRECTORY)
+    assert [row["actor_name"] for row in rows] == ["Antara", "Carol Smith", "Policy", "Antara"]
+    assert [row["about"] for row in rows] == [
+        "Alice Wong · read access to Corporate VPN · 7 days",
+        "Alice Wong · write access to Confluence",
+        "Approval a-9",
+        "ghost · write access to Jira",
+    ]
+    assert rows[0]["facts"] == [
+        {"label": "Requested by", "value": "Alice Wong"},
+        {"label": "Resource", "value": "Corporate VPN"},
+        {"label": "Role", "value": "read"},
+        {"label": "Duration", "value": "7 days"},
+        {"label": "Request", "value": "q-1"},
+        {"label": "Approval step", "value": "1"},
+        {"label": "Approver", "value": "Carol Smith"},
+    ]
+    assert {"label": "Requested by", "value": "Alice Wong"} in rows[1]["facts"]
+    assert rows[1]["facts"].count({"label": "Requested by", "value": "Alice Wong"}) == 1
+    bare = await inbox.trail(UMA, store, 30, NOW, 100)
+    assert bare[1]["actor_name"] == "carol"
+
+
+def test_audit_facts_spell_out_lists_flags_and_nested_detail() -> None:
+    names = {"carol": "Carol Smith", "kim": "Kim Lee"}
+    detail = {"still_needed_by": ["carol"], "auto_revoke": True, "kept": False, "output": {"b": 1}, "empty": ""}
+    assert inbox.facts(detail, {}, names) == [
+        {"label": "Still needed by", "value": "Carol Smith"},
+        {"label": "Auto revoke", "value": "yes"},
+        {"label": "Kept", "value": "no"},
+        {"label": "Output", "value": '{"b": 1}'},
+    ]
+    assert inbox.about({"user_id": "kim"}, {}, names) == "Kim Lee"
+    assert inbox.about({}, {}, names) == ""
+
+
+def test_assistant_events_have_readable_names_too() -> None:
+    assert inbox.event_name("harness.answered-from-sources") == "Answered from the documents"
+    assert inbox.event_name("agent.retrieve") == "Searched the documents"
+    assert inbox.event_name("harness.secrets-redacted") == "Secrets removed from an answer"
+
+
 def test_every_audited_action_has_a_human_name_and_unknown_ones_still_read_as_words() -> None:
     assert inbox.event_name("governance.binding-removed") == "Live binding removed"
     assert inbox.event_name("governance.drift.flagged") == "Drift flagged"
@@ -223,4 +291,4 @@ def test_every_audited_action_has_a_human_name_and_unknown_ones_still_read_as_wo
     assert inbox.event_name("plain") == "Plain"
     assert inbox.trail_kind("scim.user-created") == "people"
     assert inbox.trail_kind("chat.asked") == ""
-    assert all(inbox.trail_kind(action) for action in inbox.EVENT_LABELS)
+    assert all(inbox.trail_kind(action) for action in names.EVENT_LABELS)

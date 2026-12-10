@@ -6,8 +6,10 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any
 
+from agent.summary import describe_duration
 from api.access.services import managers_of
 from common.models import DirectoryEntry, UserContext
+from common.names import GOVERNANCE_AGENT, POLICY_APPROVER, event_name
 from governance.ports import AuditLog, AuditTrail, Directory, Inbox, Row, Usage
 
 ADMINS = frozenset({"security-leads"})
@@ -29,51 +31,45 @@ TRAIL_KINDS = {
     "people": ("lifecycle.", "directory.", "scim."),
 }
 TRAIL_PREFIXES = tuple(prefix for prefixes in TRAIL_KINDS.values() for prefix in prefixes)
-EVENT_LABELS = {
-    "governance.scan-started": "Governance scan started",
-    "governance.recommended": "Recommendation raised",
-    "governance.accepted": "Recommendation accepted",
-    "governance.dismissed": "Recommendation dismissed",
-    "governance.applied": "Recommendation applied",
-    "governance.auto-applied": "Fixed by the governance agent",
-    "governance.failed": "Recommendation failed to apply",
-    "governance.binding-removed": "Live binding removed",
-    "governance.drift.flagged": "Drift flagged",
-    "governance.drift.removed": "Leftover binding removed",
-    "governance.drift.reapplied": "Missing binding put back",
-    "governance.drift.closed": "Grant record closed",
-    "review.started": "Access review started",
-    "review.decided": "Access review decision",
-    "review.closed": "Access review closed",
-    "access.provisioned": "Access granted on the live system",
-    "access.deprovisioned": "Access removed from the live system",
-    "access.revoked": "Access revoked",
-    "access.removed-early": "Access ended early",
-    "access.kept": "Access kept",
-    "approval.opened": "Approval requested",
-    "approval.step-routed": "Approval routed to an approver",
-    "approval.approved": "Approver approved a request",
-    "approval.denied": "Approver denied a request",
-    "approval.delegated": "Approval delegated",
-    "approval.escalated": "Approval escalated",
-    "approval.expired": "Approval expired",
-    "approval.auto-approved": "Approved by policy",
-    "directory.role-change-requested": "Role change requested",
-    "directory.role-change-approved": "Role change approved",
-    "directory.role-change-rejected": "Role change rejected",
-    "lifecycle.account-disabled": "Account disabled",
-    "lifecycle.joiner-started": "Onboarding started",
-    "lifecycle.joiner-finished": "Onboarding finished",
-    "lifecycle.mover-started": "Role move started",
-    "lifecycle.mover-finished": "Role move finished",
-    "lifecycle.leaver-started": "Offboarding started",
-    "lifecycle.leaver-finished": "Offboarding finished",
-    "scim.user-created": "User created by SCIM",
-    "scim.user-updated": "User updated by SCIM",
-    "scim.user-deleted": "User deleted by SCIM",
-    "scim.group-created": "Group created by SCIM",
-    "scim.group-deleted": "Group deleted by SCIM",
+ACTOR_NAMES = {
+    "system": "Antara",
+    POLICY_APPROVER: "Policy",
+    "agent": "Assistant",
+    GOVERNANCE_AGENT: "Governance agent",
+    "lifecycle": "Lifecycle automation",
+    "scim": "SCIM sync",
 }
+FACT_LABELS = {
+    "request_id": "Request",
+    "approval_id": "Approval",
+    "recommendation_id": "Recommendation",
+    "review_id": "Access review",
+    "item_id": "Review item",
+    "grant_id": "Grant",
+    "user_id": "Person",
+    "change_id": "Role change",
+    "event_id": "Lifecycle event",
+    "step": "Approval step",
+    "steps": "Approval steps",
+    "approver": "Approver",
+    "to": "Handed to",
+    "on_behalf_of": "On behalf of",
+    "requester_id": "Requested by",
+    "request_kind": "Request type",
+    "summary": "Request",
+    "workflow_id": "Workflow",
+    "principal": "Identity",
+    "locator": "Where",
+    "holder_id": "Holder",
+    "reviewer_id": "Reviewer",
+    "decided_by": "Decided by",
+    "still_needed_by": "Still needed by",
+    "resource_id": "Resource id",
+    "run_id": "Conversation run",
+}
+PERSON_KEYS = frozenset(
+    {"requester_id", "holder_id", "reviewer_id", "user_id", "approver", "to", "on_behalf_of", "decided_by", "user"}
+)
 MAX_TRAIL_DAYS = 365
 ACTION_LABELS = {
     "revoke": "Revoke access",
@@ -86,7 +82,7 @@ ACTION_LABELS = {
     "close": "Closed the grant record",
 }
 HUMAN_ACTIONS = frozenset({"revoke", "downgrade", "remind", "acknowledge", "remove-binding"})
-CSV_COLUMNS = ("time", "actor", "event", "action", "subject", "detail")
+CSV_COLUMNS = ("time", "actor", "who", "event", "action", "about", "subject", "detail")
 SUBJECT_KEYS = ("recommendation_id", "review_id", "item_id", "grant_id", "request_id", "approval_id", "user_id")
 
 
@@ -294,14 +290,6 @@ async def record_use(
         raise GovernanceNotFoundError("That grant is not live")
 
 
-def event_name(action: str) -> str:
-    known = EVENT_LABELS.get(action)
-    if known:
-        return known
-    words = action.rsplit(".", 1)[-1].replace("-", " ")
-    return words[:1].upper() + words[1:]
-
-
 def trail_kind(action: str) -> str:
     return next((kind for kind, prefixes in TRAIL_KINDS.items() if action.startswith(prefixes)), "")
 
@@ -314,6 +302,7 @@ async def trail(
     limit: int,
     actor: str | None = None,
     kind: str | None = None,
+    people: Directory | None = None,
 ) -> list[Row]:
     if not can_export(user):
         raise GovernanceForbiddenError("The audit trail is for security leads and auditors")
@@ -322,16 +311,91 @@ async def trail(
     since = now - timedelta(days=max(1, min(days, MAX_TRAIL_DAYS)))
     prefixes = TRAIL_KINDS[kind] if kind else TRAIL_PREFIXES
     rows = await store.trail(prefixes, since, limit, (actor or "").strip() or None)
-    return [
-        {
-            **row,
-            "created_at": _iso(row["created_at"]),
-            "event": event_name(row["action"]),
-            "kind": trail_kind(row["action"]),
-            "subject": subject(row.get("detail") or {}),
-        }
-        for row in rows
+    names = {entry.user_id: entry.display_name for entry in await people.all()} if people else {}
+    return [_trail_row(row, names) for row in rows]
+
+
+def _trail_row(row: Row, names: Mapping[str, str]) -> Row:
+    detail = row.get("detail") or {}
+    context = row.get("context") or {}
+    rest = {key: value for key, value in row.items() if key != "context"}
+    return {
+        **rest,
+        "created_at": _iso(row["created_at"]),
+        "actor_name": actor_name(row["actor_id"], names),
+        "event": event_name(row["action"]),
+        "kind": trail_kind(row["action"]),
+        "subject": subject(detail),
+        "about": about(detail, context, names),
+        "facts": facts(detail, context, names),
+    }
+
+
+def actor_name(actor_id: str, names: Mapping[str, str]) -> str:
+    return ACTOR_NAMES.get(actor_id) or names.get(actor_id) or actor_id
+
+
+def _person(value: Any, names: Mapping[str, str]) -> str:
+    return names.get(str(value), str(value))
+
+
+def _requester(detail: Mapping[str, Any], context: Mapping[str, Any]) -> str | None:
+    return context.get("requester_id") or detail.get("requester_id")
+
+
+def _what(detail: Mapping[str, Any], context: Mapping[str, Any]) -> str | None:
+    if context.get("resource") and context.get("role"):
+        return f"{context['role']} access to {context['resource']}"
+    summary = str(detail.get("summary") or "").strip()
+    return summary.removeprefix("for ") or None
+
+
+def _shown(key: str, value: Any, names: Mapping[str, str]) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(_shown(key, item, names) for item in value)
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True)
+    return _person(value, names) if key in PERSON_KEYS or key == "still_needed_by" else str(value)
+
+
+def fact_label(key: str) -> str:
+    words = key.replace("_", " ")
+    return FACT_LABELS.get(key) or words[:1].upper() + words[1:]
+
+
+def about(detail: Mapping[str, Any], context: Mapping[str, Any], names: Mapping[str, str]) -> str:
+    requester = _requester(detail, context)
+    seconds = context.get("seconds")
+    parts = [
+        _person(requester, names) if requester else None,
+        _what(detail, context),
+        describe_duration(int(seconds)) if seconds else None,
     ]
+    if requester or parts[1]:
+        return " · ".join(part for part in parts if part)
+    key = next((key for key in SUBJECT_KEYS if detail.get(key)), None)
+    if key is None:
+        return ""
+    return _person(detail[key], names) if key in PERSON_KEYS else f"{fact_label(key)} {detail[key]}"
+
+
+def facts(detail: Mapping[str, Any], context: Mapping[str, Any], names: Mapping[str, str]) -> list[Row]:
+    requester = _requester(detail, context)
+    seconds = context.get("seconds")
+    head = [
+        ("Requested by", _person(requester, names) if requester else None),
+        ("Resource", context.get("resource")),
+        ("Role", context.get("role")),
+        ("Duration", describe_duration(int(seconds)) if seconds else None),
+    ]
+    body = [
+        (fact_label(key), _shown(key, value, names))
+        for key, value in detail.items()
+        if value not in (None, "") and key != "requester_id"
+    ]
+    return [{"label": label, "value": str(value)} for label, value in [*head, *body] if value]
 
 
 def subject(detail: Mapping[str, Any]) -> str:
@@ -348,8 +412,10 @@ def trail_csv(rows: Sequence[Row]) -> str:
             (
                 row["created_at"],
                 row["actor_id"],
+                row.get("actor_name") or row["actor_id"],
                 row.get("event") or event_name(row["action"]),
                 row["action"],
+                row.get("about", ""),
                 subject(detail),
                 json.dumps(detail, sort_keys=True),
             )

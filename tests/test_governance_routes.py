@@ -122,7 +122,8 @@ async def test_usage_and_the_audit_trail_export(client: httpx.AsyncClient) -> No
     assert client.ops.calls[-1] == ("trail", 90, "dave", "reviews")
     assert exported.headers["content-type"].startswith("text/csv")
     assert 'filename="antara-governance-audit-90d.csv"' in exported.headers["content-disposition"]
-    assert exported.text.splitlines()[1] == "2026-12-09T12:00:00+00:00,dave,Access review closed,review.closed,,{}"
+    row = "2026-12-09T12:00:00+00:00,dave,dave,Access review closed,review.closed,,,{}"
+    assert exported.text.splitlines()[1] == row
     assert (await client.get("/governance/audit?days=999", headers=UMA)).status_code == 422
 
 

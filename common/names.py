@@ -104,3 +104,78 @@ class Errors:
     PERMISSION_DENIED = "PermissionDeniedError"
     UNKNOWN_TOOL = "UnknownToolError"
     APPROVAL_CHAIN = "ApprovalChainError"
+
+
+EVENT_LABELS = {
+    "governance.scan-started": "Governance scan started",
+    "governance.recommended": "Recommendation raised",
+    "governance.accepted": "Recommendation accepted",
+    "governance.dismissed": "Recommendation dismissed",
+    "governance.applied": "Recommendation applied",
+    "governance.auto-applied": "Fixed by the governance agent",
+    "governance.failed": "Recommendation failed to apply",
+    "governance.binding-removed": "Live binding removed",
+    "governance.drift.flagged": "Drift flagged",
+    "governance.drift.removed": "Leftover binding removed",
+    "governance.drift.reapplied": "Missing binding put back",
+    "governance.drift.closed": "Grant record closed",
+    "review.started": "Access review started",
+    "review.decided": "Access review decision",
+    "review.closed": "Access review closed",
+    "access.provisioned": "Access granted on the live system",
+    "access.deprovisioned": "Access removed from the live system",
+    "access.revoked": "Access revoked",
+    "access.removed-early": "Access ended early",
+    "access.kept": "Access kept",
+    "approval.opened": "Approval requested",
+    "approval.step-routed": "Approval routed to an approver",
+    "approval.approved": "Approver approved a request",
+    "approval.denied": "Approver denied a request",
+    "approval.delegated": "Approval delegated",
+    "approval.escalated": "Approval escalated",
+    "approval.expired": "Approval expired",
+    "approval.auto-approved": "Approved by policy",
+    "directory.role-change-requested": "Role change requested",
+    "directory.role-change-approved": "Role change approved",
+    "directory.role-change-rejected": "Role change rejected",
+    "lifecycle.account-disabled": "Account disabled",
+    "lifecycle.joiner-started": "Onboarding started",
+    "lifecycle.joiner-finished": "Onboarding finished",
+    "lifecycle.mover-started": "Role move started",
+    "lifecycle.mover-finished": "Role move finished",
+    "lifecycle.leaver-started": "Offboarding started",
+    "lifecycle.leaver-finished": "Offboarding finished",
+    "scim.user-created": "User created by SCIM",
+    "scim.user-updated": "User updated by SCIM",
+    "scim.user-deleted": "User deleted by SCIM",
+    "scim.group-created": "Group created by SCIM",
+    "scim.group-deleted": "Group deleted by SCIM",
+}
+ASSISTANT_LABELS = {
+    "agent.retrieve": "Searched the documents",
+    "harness.answered-from-sources": "Answered from the documents",
+    "harness.refused-ungrounded": "Declined: not in the documents",
+    "harness.unsafe-answer-blocked": "Unsafe answer blocked",
+    "harness.secrets-redacted": "Secrets removed from an answer",
+    "harness.injection-stripped": "Prompt injection removed",
+    "harness.copied-passage-retried": "Retried an answer that copied a passage",
+    "harness.hollow-answer-retried": "Retried an empty answer",
+    "harness.unsupported-number-retried": "Retried an answer with an unsupported number",
+    "harness.number-unverified": "Number not found in the sources",
+    "harness.declined-by-model": "Model declined to answer",
+    "incident.opened": "Incident opened",
+    "incident.linked": "Report added to an incident",
+    "incident.updated": "Incident updated",
+    "incident.resolved": "Incident resolved",
+    "tool.create_ticket": "Ticket opened by the assistant",
+    "tool.get_ticket_status": "Ticket status checked",
+    "tool.request_access": "Access requested through the assistant",
+}
+
+
+def event_name(action: str) -> str:
+    known = EVENT_LABELS.get(action) or ASSISTANT_LABELS.get(action)
+    if known:
+        return known
+    words = action.rsplit(".", 1)[-1].replace("-", " ")
+    return words[:1].upper() + words[1:]

@@ -17,7 +17,7 @@ from api.insights.ports import (
 )
 from api.services import SLA
 from common.models import UserContext
-from common.names import ticket_reference
+from common.names import event_name, ticket_reference
 
 VIEWER_GROUPS = frozenset({"managers", "operators", "security-leads", "service-desk"})
 AUDITORS = "auditors"
@@ -551,7 +551,7 @@ async def activity(store: ActivityStats, win: Window, now: datetime, offset_minu
         "heatmap": heatmap(hourly, offset_minutes),
         "volume": series(starts, win.step, ("events",), ((row["at"], "events", row["count"]) for row in hourly)),
         "families": ranked(dict(families), TOP),
-        "actions": ranked(actions, TOP + 2),
+        "actions": [{**item, "label": event_name(item["key"])} for item in ranked(actions, TOP + 2)],
         "actors": ranked(actors, TOP),
         "ops_kinds": ranked(Counter(row["kind"] for row in events), TOP),
         "ops_events": [{**row, "at": _iso(row["at"])} for row in events],
