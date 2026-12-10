@@ -11,6 +11,7 @@ import sys
 CHANNEL = "antara-api"
 API_URL = "http://api:8000/alerts/signoz"
 NS = "k8s.namespace.name = 'antara'"
+LIVE_PODS = f"{NS} AND k8s.job.name NOT EXISTS"
 APPROVAL_ACTIVITIES = (
     "open_approval",
     "apply_policy",
@@ -125,25 +126,27 @@ def rules() -> list[dict]:
         ),
         rule(
             "Pods restarting",
-            metric("k8s.container.restarts", "max", "max", NS, ("k8s.pod.name",), ("runningDiff",)),
+            metric("k8s.container.restarts", "max", "max", LIVE_PODS, ("k8s.pod.name",), ("runningDiff",)),
             "critical",
             "kubernetes",
             0,
             "at_least_once",
             "10m0s",
-            "{{$labels.k8s.pod.name}} restarted",
-            "A container in the antara namespace restarted in the last ten minutes. Repeats mean a crash loop.",
+            "{{$labels.k8s_pod_name}} restarted",
+            "A container in the antara namespace restarted in the last ten minutes. Repeats mean a crash loop. "
+            "Finished Job pods are left out.",
         ),
         rule(
             "Containers not ready",
-            metric("k8s.container.ready", "latest", "min", NS, ("k8s.pod.name",)),
+            metric("k8s.container.ready", "latest", "min", LIVE_PODS, ("k8s.pod.name",)),
             "error",
             "kubernetes",
             1,
             "all_the_times",
             "5m0s",
-            "{{$labels.k8s.pod.name}} has not been ready for five minutes",
-            "A container stayed not ready for five minutes: it is crash looping, failing its probe or cannot start.",
+            "{{$labels.k8s_pod_name}} has not been ready for five minutes",
+            "A container stayed not ready for five minutes: it is crash looping, failing its probe or cannot start. "
+            "Finished Job pods are left out.",
             "below",
         ),
         rule(

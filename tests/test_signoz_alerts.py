@@ -1,3 +1,5 @@
+import re
+
 from scripts import signoz_alerts
 
 URL = "http://api:8000/alerts/signoz"
@@ -97,3 +99,27 @@ def test_provisioning_creates_what_is_missing_and_updates_what_exists() -> None:
     fresh = FakeSignoz()
     assert signoz_alerts.provision(fresh, URL, "s3cret")["channel"] == "created"
     assert ("POST", "/api/v1/channels") in [(method, path) for method, path, _ in fresh.calls]
+
+
+def test_pod_rules_skip_finished_job_pods_and_stay_in_the_antara_namespace() -> None:
+    for name in ("Pods restarting", "Containers not ready"):
+        rule = next(rule for rule in signoz_alerts.rules() if rule["alert"] == name)
+        where = rule["condition"]["compositeQuery"]["queries"][0]["spec"]["filter"]["expression"]
+        assert "k8s.namespace.name = 'antara'" in where
+        assert "k8s.job.name NOT EXISTS" in where
+
+
+def test_summaries_name_labels_the_way_signoz_templates_expose_them() -> None:
+    for rule in signoz_alerts.rules():
+        for label in re.findall(r"\{\{\$labels\.([^}]+)\}\}", rule["annotations"]["summary"]):
+            assert "." not in label, (rule["alert"], label)
+    pods = [rule for rule in signoz_alerts.rules() if rule["labels"]["system"] == "kubernetes"]
+    assert all("{{$labels.k8s_pod_name}}" in rule["annotations"]["summary"] for rule in pods)
+
+
+def test_rerunning_updates_every_rule_in_place() -> None:
+    existing = [{"id": f"r{index}", "alert": rule["alert"]} for index, rule in enumerate(signoz_alerts.rules())]
+    signoz = FakeSignoz(channels=[{"id": 7, "name": "antara-api"}], rules=existing)
+    report = signoz_alerts.provision(signoz, URL, "s3cret")
+    assert report["created"] == 0 and report["updated"] == len(existing)
+    assert ("POST", "/api/v1/rules") not in [(method, path) for method, path, _ in signoz.calls]

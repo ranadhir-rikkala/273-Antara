@@ -42,3 +42,4 @@ configMapGenerator:
       - ../sql/020_lifecycle.sql
       - ../sql/021_approval_steps.sql
       - ../sql/022_governance.sql
+      - ../sql/025_alerts_ux.sql
