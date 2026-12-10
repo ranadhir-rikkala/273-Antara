@@ -165,6 +165,8 @@ async def test_a_test_send_goes_to_the_channel_or_to_the_preview_sink() -> None:
     assert text(sent) == "Queued a test on email to erin@northwind.example (delivery 101)."
     previewed = await call("send_test_notification", {"channel": "slack"}, ops=ops)
     assert text(previewed) == "That channel is not connected, so the test went to the preview sink (delivery 102)."
+    preview = await call("send_test_notification", {"channel": "preview"}, ops=ops)
+    assert text(preview) == "Queued a test on the preview sink (delivery 103)."
     unknown = await call("send_test_notification", {"channel": "pager"}, ops=ops)
     assert (unknown["isError"], text(unknown)) == (True, "There is no channel called pager")
 

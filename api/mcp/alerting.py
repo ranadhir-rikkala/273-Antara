@@ -5,7 +5,7 @@ from api.mcp.ports import Alerting, Row
 from api.mcp.tooling import Clarify, McpTool, described, plural, text_of
 from common.models import UserContext
 from common.names import incident_reference
-from notify.models import FAILED, SENT
+from notify.models import FAILED, PREVIEW, SENT
 
 SHOWN = ("firing", "resolved", "all")
 SILENCES = (0, 60, 240, 1440)
@@ -145,7 +145,10 @@ async def list_channels_status(arguments: Mapping[str, Any], actor: UserContext,
 
 
 async def send_test_notification(arguments: Mapping[str, Any], actor: UserContext, ops: Alerting) -> tuple[str, Row]:
-    sent = await ops.send_test(actor, text_of(arguments, "channel").lower())
+    channel = text_of(arguments, "channel").lower()
+    sent = await ops.send_test(actor, channel)
+    if channel == PREVIEW:
+        return f"Queued a test on the preview sink (delivery {sent['delivery_id']}).", sent
     if sent["previewed"]:
         return (
             f"That channel is not connected, so the test went to the preview sink (delivery {sent['delivery_id']}).",
