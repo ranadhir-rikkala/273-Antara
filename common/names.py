@@ -11,6 +11,11 @@ class Synthetic:
     FLAG = "synthetic"
 
 
+def ticket_reference(ticket_id: str) -> str:
+    key = str(ticket_id)
+    return f"TKT-{key[-8:] if key.startswith(Synthetic.UUID_PREFIX + '-') else key[:8]}"
+
+
 class Workflows:
     INGEST = "IngestWorkflow"
     AGENT_RUN = "AgentRunWorkflow"

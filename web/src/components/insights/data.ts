@@ -41,7 +41,7 @@ export type Desk = Dated & {
   by_status: Count[];
   ageing: Count[];
   load: { key: string; open: number; resolved: number }[];
-  attention: { ticket_id: string; title: string; priority: string; status: string; assignee_id: string | null; created_at: string; due_at: string; overdue: boolean }[];
+  attention: { ticket_id: string; reference: string; title: string; priority: string; status: string; assignee_id: string | null; created_at: string; due_at: string; overdue: boolean }[];
 };
 
 export type Approvals = Dated & {

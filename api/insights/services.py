@@ -17,6 +17,7 @@ from api.insights.ports import (
 )
 from api.services import SLA
 from common.models import UserContext
+from common.names import ticket_reference
 
 VIEWER_GROUPS = frozenset({"managers", "operators", "security-leads", "service-desk"})
 AUDITORS = "auditors"
@@ -268,6 +269,7 @@ async def desk(store: DeskStats, win: Window, now: datetime) -> dict[str, Any]:
         "attention": [
             {
                 "ticket_id": row["ticket_id"],
+                "reference": ticket_reference(row["ticket_id"]),
                 "title": row["title"],
                 "priority": row["priority"],
                 "status": row["status"],

@@ -761,6 +761,13 @@ async def test_my_requests_link_a_ticket_to_its_conversation() -> None:
     assert item["ticket_id"] == "abcdef0123" and item["id"] == "TKT-abcdef01"
 
 
+async def test_seeded_tickets_on_my_requests_and_the_desk_each_get_their_own_reference() -> None:
+    first, second = "5eed5eed-0a1b-0c2d-8e3f-0000000000a1", "5eed5eed-0a1b-0c2d-8e3f-0000000000b2"
+    rows = [{**desk_row(key, "medium", timedelta(hours=1)), "latest_reply": None} for key in (first, second)]
+    assert [services._ticket_item(row)["id"] for row in rows] == ["TKT-000000a1", "TKT-000000b2"]
+    assert [services._desk_item(row, NOW)["reference"] for row in rows] == ["TKT-000000a1", "TKT-000000b2"]
+
+
 async def test_handing_off_an_answer_opens_a_ticket_with_the_question_and_answer() -> None:
     from common.models import AgentRunState
 

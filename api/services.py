@@ -34,6 +34,7 @@ from common.models import (
     UserContext,
     VersionStatus,
 )
+from common.names import ticket_reference
 
 APPROVER_GROUP = "managers"
 ESCALATION_GROUP = "security-leads"
@@ -612,7 +613,7 @@ def _ticket_status(row: dict[str, Any]) -> str:
 def _ticket_item(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "kind": "ticket",
-        "id": f"TKT-{row['ticket_id'][:8]}",
+        "id": ticket_reference(row["ticket_id"]),
         "ticket_id": row["ticket_id"],
         "title": row["title"],
         "status": _ticket_status(row),
@@ -660,7 +661,7 @@ def _desk_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
     due = row["created_at"] + SLA.get(str(row["priority"]), SLA[HANDOFF_PRIORITY])
     return {
         **{key: value for key, value in row.items() if key not in {"created_at", "updated_at", "comments"}},
-        "reference": f"TKT-{str(row['ticket_id'])[:8]}",
+        "reference": ticket_reference(row["ticket_id"]),
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
         "due_at": due.isoformat(),
@@ -754,7 +755,7 @@ async def hand_off(
     title = f"Help with: {shorten(asked, HANDOFF_TITLE_CHARS, placeholder='…')}"
     description = f"{user.user_id} asked: {asked}\n\nThe assistant answered: {state.answer or '(no answer)'}"
     ticket_id = await desk.handoff(run_id, user.user_id, title, description, HANDOFF_PRIORITY)
-    return {"ticket_id": ticket_id, "reference": f"TKT-{ticket_id[:8]}"}
+    return {"ticket_id": ticket_id, "reference": ticket_reference(ticket_id)}
 
 
 async def _read_or_none[T](call: Awaitable[T]) -> T | None:

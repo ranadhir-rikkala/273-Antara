@@ -493,6 +493,7 @@ async def test_the_service_desk_measures_flow_sla_ageing_and_load() -> None:
         ("t4", False),
     ]
     assert view["attention"][1]["due_at"] == at(-H).isoformat()
+    assert view["attention"][0]["reference"] == "TKT-t3"
 
 
 async def test_approvals_split_outcomes_time_decisions_and_list_the_oldest_waiting() -> None:
