@@ -1,7 +1,12 @@
-import { BadgeCheckIcon, Building2Icon, CheckIcon, ClockIcon, CrownIcon, NetworkIcon, ShieldCheckIcon, UserCogIcon, UsersIcon, XIcon } from "lucide-react";
-import { PersonInitial } from "@/components/person";
-import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { BadgeCheckIcon, Building2Icon, CheckIcon, ClockIcon, CrownIcon, KeyRoundIcon, NetworkIcon, SendIcon, ShieldCheckIcon, UserCogIcon, UsersIcon, XIcon } from "lucide-react";
+import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { canAskFor, canSeeAccess, isSelf, type ActionContext, type PeopleExtension, type PersonAction, type ProfileTab } from "@/components/org/actions";
+import { buildOrg, type DirectoryView, type Person, type RoleChange } from "@/components/org/model";
+import { OrgChart } from "@/components/org/org-chart";
+import { Avatar, DepartmentChip } from "@/components/org/person-bits";
+import { PersonPanel } from "@/components/org/person-panel";
+import { RequestForDialog } from "@/components/org/request-for-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,36 +16,42 @@ import { ROLE_NAMES, roleOf, waitedFor } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export type Person = {
-  user_id: string;
-  display_name: string;
-  title: string;
-  department: string;
-  manager_id: string | null;
-  groups: string[];
-  source: string;
-  active: boolean;
-  can_change: boolean;
-};
+export type { DirectoryView, Person, RoleChange };
 
-export type RoleChange = {
-  change_id: string;
-  user_id: string;
-  add: string[];
-  remove: string[];
-  reason: string;
-  requested_by: string;
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  decided_by: string | null;
-  created_at: string | null;
-  decided_at: string | null;
-  can_decide: boolean;
-};
-
-export type DirectoryView = { people: Person[]; changes: RoleChange[]; roles: string[] };
+const EXTENSIONS: PeopleExtension[] = [];
 
 const PRIVILEGED = new Set(["security-leads", "operators"]);
 const STATUS_TONE: Record<RoleChange["status"], Tone> = { PENDING: "warn", APPROVED: "good", REJECTED: "bad" };
+const EMPTY: DirectoryView = { people: [], changes: [], roles: [] };
+const firstName = (person: Person) => person.display_name.split(" ")[0];
+
+const BUILT_IN: PersonAction[] = [
+  { key: "view-access", label: "View access", icon: KeyRoundIcon, when: canSeeAccess, run: (person, context) => context.openProfile(person.user_id, "access") },
+  {
+    key: "request-mine",
+    label: "Request access for myself",
+    icon: SendIcon,
+    when: (person, context) => isSelf(person, context) && canAskFor(person, context),
+    run: () => {
+      location.hash = "catalog";
+    },
+  },
+  {
+    key: "request-for",
+    label: (person) => `Request access for ${firstName(person)}`,
+    icon: SendIcon,
+    when: (person, context) => !isSelf(person, context) && canAskFor(person, context),
+    dialog: RequestForDialog,
+  },
+  { key: "change-roles", label: "Change roles", icon: UserCogIcon, when: (person) => person.can_change, dialog: ChangeRolesDialog },
+  {
+    key: "show-team",
+    label: (person) => `Show only ${firstName(person)}'s team`,
+    icon: NetworkIcon,
+    when: (person, context) => context.org.children.has(person.user_id),
+    run: (person, context) => context.showTeam(person.user_id),
+  },
+];
 
 export function useDirectory() {
   return usePolled(() => api<DirectoryView>("/directory"));
@@ -49,17 +60,40 @@ export function useDirectory() {
 export function PeoplePage() {
   const { identity } = useSession();
   const { data, error } = useDirectory();
-  const [editing, setEditing] = useState<Person | null>(null);
-  const people = useMemo(() => data?.people ?? [], [data]);
+  const directory = data ?? EMPTY;
+  const people = directory.people;
+  const org = useMemo(() => buildOrg(people), [people]);
   const names = useMemo(() => new Map(people.map((person) => [person.user_id, person.display_name])), [people]);
-  const pending = (data?.changes ?? []).filter((change) => change.status === "PENDING");
-  const history = (data?.changes ?? []).filter((change) => change.status !== "PENDING");
+  const [teamRoot, setTeamRoot] = useState<string | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; at: number } | null>(null);
+  const [profile, setProfile] = useState<{ id: string; tab: ProfileTab } | null>(null);
+  const [running, setRunning] = useState<{ action: PersonAction; person: Person } | null>(null);
+  const pending = directory.changes.filter((change) => change.status === "PENDING");
+  const history = directory.changes.filter((change) => change.status !== "PENDING");
   const managers = people.filter((person) => person.groups.includes("managers")).length;
   const privileged = people.filter((person) => person.groups.some((group) => PRIVILEGED.has(group))).length;
+  const departments = new Set(people.map((person) => person.department).filter(Boolean)).size;
+
+  const openProfile = useCallback((id: string, tab: ProfileTab = "overview") => setProfile({ id, tab }), []);
+  const showTeam = useCallback((id: string) => {
+    setProfile(null);
+    setTeamRoot(id);
+  }, []);
+  const context = useMemo<ActionContext>(() => ({ viewer: identity, org, directory, openProfile, showTeam }), [identity, org, directory, openProfile, showTeam]);
+  const actions = useMemo(() => [...BUILT_IN, ...EXTENSIONS.flatMap((extension) => extension.actions ?? [])], []);
+  const runAction = (action: PersonAction, person: Person) => {
+    if (action.dialog) {
+      setProfile(null);
+      setRunning({ action, person });
+    } else action.run?.(person, context);
+  };
+  const changeRoles = actions.find((action) => action.key === "change-roles")!;
+  const Running = running?.action.dialog;
 
   return (
     <Page className="max-w-6xl">
       <PageHeader eyebrow="Company" title="People & roles">
+        {EXTENSIONS.map((extension) => extension.toolbar && <extension.toolbar key={extension.key} directory={directory} />)}
         <StatusBadge tone="good">Built-in directory</StatusBadge>
       </PageHeader>
       <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
@@ -69,7 +103,7 @@ export function PeoplePage() {
       <ErrorText>{error}</ErrorText>
 
       <MetricStrip>
-        <Metric icon={UsersIcon} label="People" value={people.length} hint="in the directory" />
+        <Metric icon={UsersIcon} label="People" value={people.length} hint={`across ${departments} departments`} />
         <Metric icon={CrownIcon} label="Managers" value={managers} hint="approve their reports" />
         <Metric icon={ShieldCheckIcon} label="Privileged" value={privileged} hint="security leads and SREs" />
         <Metric icon={ClockIcon} label="Waiting for approval" value={pending.length} hint="role changes" tone={pending.length ? "warn" : ""} />
@@ -84,6 +118,23 @@ export function PeoplePage() {
           </div>
         </Section>
       )}
+
+      <Section title="Org chart" icon={NetworkIcon}>
+        {data && !people.length ? (
+          <Empty title="No one is in the directory yet" />
+        ) : (
+          <OrgChart
+            org={org}
+            context={context}
+            actions={actions}
+            teamRoot={teamRoot}
+            onTeamRoot={setTeamRoot}
+            reveal={reveal}
+            onOpen={openProfile}
+            onAction={runAction}
+          />
+        )}
+      </Section>
 
       <Section title="Directory" icon={UsersIcon}>
         {data && !people.length ? (
@@ -105,18 +156,20 @@ export function PeoplePage() {
                 {people.map((person) => (
                   <tr key={person.user_id} className={cn(person.user_id === identity?.user && "bg-accent/40")}>
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <Initial name={person.display_name} />
-                        <div className="min-w-0">
-                          <div className="font-medium">
+                      <button type="button" className="group flex items-center gap-3 text-start" onClick={() => openProfile(person.user_id)}>
+                        <Avatar name={person.display_name} department={person.department} size="sm" />
+                        <span className="min-w-0">
+                          <span className="block font-medium group-hover:underline">
                             {person.display_name}
                             {person.user_id === identity?.user && <span className="text-faint ms-1.5 text-xs font-normal">you</span>}
-                          </div>
-                          <div className="text-faint truncate text-xs">{person.title} · {person.user_id}</div>
-                        </div>
-                      </div>
+                          </span>
+                          <span className="text-faint block truncate text-xs">
+                            {person.title} · {person.user_id}
+                          </span>
+                        </span>
+                      </button>
                     </td>
-                    <td className="text-muted-foreground px-4 py-3">{person.department || "—"}</td>
+                    <td className="px-4 py-3">{person.department ? <DepartmentChip department={person.department} /> : <span className="text-muted-foreground">—</span>}</td>
                     <td className="text-muted-foreground px-4 py-3">{person.manager_id ? names.get(person.manager_id) ?? person.manager_id : "—"}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
@@ -132,8 +185,8 @@ export function PeoplePage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-end">
-                      {person.can_change && (
-                        <Button size="sm" variant="outline" className="rounded-full" onClick={() => setEditing(person)}>
+                      {changeRoles.when(person, context) && (
+                        <Button size="sm" variant="outline" className="rounded-full" onClick={() => runAction(changeRoles, person)}>
                           <UserCogIcon /> Change roles
                         </Button>
                       )}
@@ -146,38 +199,47 @@ export function PeoplePage() {
         )}
       </Section>
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        <Section title="Reporting lines" icon={NetworkIcon}>
-          <OrgChart people={people} />
-        </Section>
-        <Section title="Recent decisions" icon={BadgeCheckIcon}>
-          {history.length ? (
-            <ol className="bg-card/60 divide-y rounded-2xl border">
-              {history.map((change) => (
-                <li key={change.change_id} className="flex items-start gap-3 px-4 py-3 text-sm">
-                  <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full", change.status === "APPROVED" ? "bg-signal/15 text-signal" : "bg-destructive/15 text-destructive")}>
-                    {change.status === "APPROVED" ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5" />}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div>
-                      <b className="font-medium">{names.get(change.user_id) ?? change.user_id}</b>: {describe(change)}
-                    </div>
-                    <div className="text-faint text-xs">
-                      asked by {names.get(change.requested_by) ?? change.requested_by} · {change.status.toLowerCase()} by {names.get(change.decided_by ?? "") ?? change.decided_by}
-                      {change.decided_at && <> · {waitedFor(change.decided_at)} ago</>}
-                    </div>
+      <Section title="Recent decisions" icon={BadgeCheckIcon}>
+        {history.length ? (
+          <ol className="bg-card/60 divide-y rounded-2xl border">
+            {history.map((change) => (
+              <li key={change.change_id} className="flex items-start gap-3 px-4 py-3 text-sm">
+                <span className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full", change.status === "APPROVED" ? "bg-signal/15 text-signal" : "bg-destructive/15 text-destructive")}>
+                  {change.status === "APPROVED" ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5" />}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div>
+                    <b className="font-medium">{names.get(change.user_id) ?? change.user_id}</b>: {describe(change)}
                   </div>
-                  <StatusBadge tone={STATUS_TONE[change.status]}>{change.status.toLowerCase()}</StatusBadge>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <Empty title="No decisions yet">Approved and rejected role changes appear here.</Empty>
-          )}
-        </Section>
-      </div>
+                  <div className="text-faint text-xs">
+                    asked by {names.get(change.requested_by) ?? change.requested_by} · {change.status.toLowerCase()} by {names.get(change.decided_by ?? "") ?? change.decided_by}
+                    {change.decided_at && <> · {waitedFor(change.decided_at)} ago</>}
+                  </div>
+                </div>
+                <StatusBadge tone={STATUS_TONE[change.status]}>{change.status.toLowerCase()}</StatusBadge>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <Empty title="No decisions yet">Approved and rejected role changes appear here.</Empty>
+        )}
+      </Section>
 
-      {editing && data && <ChangeRolesDialog person={editing} roles={data.roles} onClose={() => setEditing(null)} />}
+      <PersonPanel
+        id={profile?.id ?? null}
+        tab={profile?.tab ?? "overview"}
+        onTab={(tab) => setProfile((current) => current && { ...current, tab })}
+        context={context}
+        actions={actions}
+        onAction={runAction}
+        onSelect={(id) => setProfile({ id, tab: "overview" })}
+        onLocate={(id) => {
+          setProfile(null);
+          setReveal({ id, at: Date.now() });
+        }}
+        onClose={() => setProfile(null)}
+      />
+      {running && Running && data && <Running person={running.person} directory={directory} onClose={() => setRunning(null)} />}
     </Page>
   );
 }
@@ -200,10 +262,6 @@ function Section({ title, icon: Icon, children }: { title: string; icon: Compone
       {children}
     </section>
   );
-}
-
-function Initial({ name }: { name: string }) {
-  return <PersonInitial name={name} />;
 }
 
 function RoleChip({ group }: { group: string }) {
@@ -279,8 +337,9 @@ function PendingChange({ change, names, self }: { change: RoleChange; names: Map
   );
 }
 
-function ChangeRolesDialog({ person, roles, onClose }: { person: Person; roles: string[]; onClose: () => void }) {
+function ChangeRolesDialog({ person, directory, onClose }: { person: Person; directory: DirectoryView; onClose: () => void }) {
   const { refresh } = useSession();
+  const roles = directory.roles;
   const [chosen, setChosen] = useState(() => new Set(person.groups));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -338,30 +397,5 @@ function ChangeRolesDialog({ person, roles, onClose }: { person: Person; roles: 
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function OrgChart({ people }: { people: Person[] }) {
-  const reports = new Map<string | null, Person[]>();
-  for (const person of people) {
-    const key = person.manager_id && people.some((other) => other.user_id === person.manager_id) ? person.manager_id : null;
-    reports.set(key, [...(reports.get(key) ?? []), person]);
-  }
-  const branch = (manager: string | null, depth: number): ReactNode =>
-    (reports.get(manager) ?? []).map((person) => (
-      <li key={person.user_id}>
-        <div className="flex items-center gap-2.5 py-1.5" style={{ paddingInlineStart: depth * 22 }}>
-          {depth > 0 && <span className="text-faint" aria-hidden>└</span>}
-          <Initial name={person.display_name} />
-          <span className="text-sm font-medium">{person.display_name}</span>
-          <span className="text-faint truncate text-xs">{person.title}</span>
-        </div>
-        <ul>{branch(person.user_id, depth + 1)}</ul>
-      </li>
-    ));
-  return (
-    <div className="bg-card/60 rounded-2xl border px-4 py-3">
-      <ul>{branch(null, 0)}</ul>
-    </div>
   );
 }
