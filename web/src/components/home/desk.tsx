@@ -6,6 +6,14 @@ import { Band, busy, Clear, Kpi, listTone, Loading, Pane, Rows, Strip } from "./
 
 const DUE_SOON = 4 * 3600;
 
+function SolvedSplit({ split }: { split: Now["solved_without_ticket"] }) {
+  return (
+    <>
+      <Num value={split.solved} plain /> solved · <Num value={split.handoffs} plain /> to the desk · <Num value={split.unresolved} plain /> unanswered, of <Num value={split.questions} plain /> questions in 7 days
+    </>
+  );
+}
+
 export function DeskHome() {
   const { data: desk } = useInsight<Desk>("desk", "7d");
   const { data: now } = useInsight<Now>("now", "7d");
@@ -31,7 +39,7 @@ export function DeskHome() {
         <Kpi label="Past SLA" value={<Num value={t.overdue} />} tone={t.overdue ? "bad" : "good"} foot="high 4 h · medium 24 h · low 72 h" />
         <Kpi label="Unassigned" value={<Num value={t.unassigned} />} tone={t.unassigned ? "warn" : "good"} foot="waiting for someone to take them" />
         <Kpi label="Resolved within SLA" value={<Num value={t.within_sla_rate} kind="percent" />} tone={level(t.within_sla_rate, { warn: 0.9, bad: 0.75, better: "up" })} foot={<><Num value={t.resolved} plain /> resolved in the last 7 days</>} />
-        {now && <Kpi label="Solved without a ticket" value={<Num value={now.solved_without_ticket.rate} kind="percent" />} foot={<><Num value={now.solved_without_ticket.handoffs} plain /> of <Num value={now.solved_without_ticket.questions} plain /> questions handed to the desk · last 7 days</>} />}
+        {now && <Kpi label="Solved without a ticket" value={<Num value={now.solved_without_ticket.rate} kind="percent" />} foot={<SolvedSplit split={now.solved_without_ticket} />} />}
       </Strip>
       <Band label="Needs your action" className="lg:grid-cols-12">
         <Pane className="lg:col-span-7" title="Due next" count={t.open} tone={t.overdue ? "bad" : t.open ? "warn" : "good"} link={{ label: "Open the desk", href: "#desk" }} about="Open tickets by SLA deadline, late ones first.">

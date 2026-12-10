@@ -456,8 +456,20 @@ def everything() -> Store:
 
 def test_solved_without_a_ticket_counts_answers_nobody_handed_to_the_desk() -> None:
     week = impact.Period(NOW - 7 * D, NOW)
-    assert impact.solved_without_ticket(RUNS, week) == {"rate": 0.4, "solved": 2, "questions": 5, "handoffs": 2}
-    assert impact.solved_without_ticket([], week) == {"rate": None, "solved": 0, "questions": 0, "handoffs": 0}
+    assert impact.solved_without_ticket(RUNS, week) == {
+        "rate": 0.4,
+        "solved": 2,
+        "questions": 5,
+        "handoffs": 2,
+        "unresolved": 1,
+    }
+    assert impact.solved_without_ticket([], week) == {
+        "rate": None,
+        "solved": 0,
+        "questions": 0,
+        "handoffs": 0,
+        "unresolved": 0,
+    }
 
 
 def test_time_to_access_is_the_spread_from_request_to_grant() -> None:

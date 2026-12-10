@@ -143,6 +143,7 @@ def solved_without_ticket(runs: list[Row], period: Period) -> dict[str, Any]:
         "solved": asked["ai_resolved"],
         "questions": asked["questions"],
         "handoffs": asked["handoffs"],
+        "unresolved": asked["questions"] - asked["ai_resolved"] - asked["handoffs"],
     }
 
 

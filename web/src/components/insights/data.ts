@@ -110,7 +110,7 @@ export type Activity = Dated & {
 export type Now = {
   generated_at: string;
   period: { start: string; end: string };
-  solved_without_ticket: { rate: number | null; solved: number; questions: number; handoffs: number };
+  solved_without_ticket: { rate: number | null; solved: number; questions: number; handoffs: number; unresolved: number };
   time_to_access_seconds: { median: number | null; p90: number | null; count: number };
   weekly_active: number;
   people: number;
