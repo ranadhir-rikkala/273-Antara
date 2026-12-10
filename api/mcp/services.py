@@ -355,7 +355,7 @@ async def change_access(arguments: Mapping[str, Any], actor: UserContext, ops: O
     role = _role(arguments)
     grant = await _locate(arguments, actor, ops, by_role=False)
     outcome = await ops.change(actor, grant["grant_id"], role, str(arguments["reason"]))
-    what, who = grant.get("system", "the resource"), grant.get("display_name", "them")
+    what, who = outcome["system"], outcome["display_name"]
     tail = " The old access was removed." if outcome.get("old_removed") else " The old access stays until then."
     return await _outcome_text(outcome, role, what, who, ops) + tail, outcome
 

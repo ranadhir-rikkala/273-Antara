@@ -72,7 +72,9 @@ class FakeOperations:
 
     async def change(self, actor: UserContext, grant_id: str, role: str, reason: str) -> dict:
         self.calls.append(("change", grant_id, role, reason))
-        return {**self.outcome, "replaces": grant_id, "old_removed": True}
+        old = next(grant for grant in self.grants if grant["grant_id"] == grant_id)
+        held = {"system": old["system"], "display_name": old["display_name"]}
+        return {**self.outcome, **held, "replaces": grant_id, "old_removed": True}
 
     async def revoke(self, actor: UserContext, grant_id: str, reason: str) -> dict:
         self.calls.append(("revoke", grant_id, reason))
@@ -304,6 +306,10 @@ async def test_changing_removing_and_verifying_find_the_grant_by_person_and_reso
     )
     assert ops.calls[-1] == ("change", "g-1", "write", "Owns the close")
     assert changed["content"][0]["text"] == (
+        "Done: write access to Finance ledger (BigQuery) for Alice Wong is approved. The old access was removed."
+    )
+    by_id = await call("change_access", {"grant_id": "g-1", "role": "write", "reason": "Owns the close"}, ops=ops)
+    assert by_id["content"][0]["text"] == (
         "Done: write access to Finance ledger (BigQuery) for Alice Wong is approved. The old access was removed."
     )
     removed = await call("remove_access", {"grant_id": "g-1", "reason": "Left the project"}, ops=ops)

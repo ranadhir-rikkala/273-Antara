@@ -78,7 +78,8 @@ class AccessOperations:
             if outcome["status"] == "approved" and await self._finished(outcome["run_id"]):
                 ended = await self._end(actor, old, f"Changed to {role}: {reason.strip()}")
                 removed = ended["status"] == "revoked"
-            return {**outcome, "replaces": old["grant_id"], "old_removed": removed}
+            held = {"system": old["system"], "display_name": old["display_name"]}
+            return {**outcome, **held, "replaces": old["grant_id"], "old_removed": removed}
 
     async def revoke(self, actor: UserContext, grant_id: str, reason: str) -> dict[str, Any]:
         grant = await services.revocation(actor, grant_id, reason, self._people, self._resources, self._grants)
