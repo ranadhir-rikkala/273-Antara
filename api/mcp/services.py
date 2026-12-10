@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -28,9 +29,13 @@ from governance.inbox import GovernanceError
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER = {"name": "antara", "title": "Antara access and helpdesk", "version": "1.0.0"}
+LOG = logging.getLogger("antara.mcp")
+FAILED = "Antara could not finish that because of a fault on its side. Try again in a moment."
 INSTRUCTIONS = (
-    "Antara grants, changes, removes and verifies time-limited access to real systems for the signed-in person. "
-    "Every action follows the company's approval rules and is audited. Ask the user for any missing detail."
+    "Antara is the company's private IT helpdesk and access service. Its tools act as the signed-in person, with "
+    "the same rights as in the web app: tickets and incidents, questions to the knowledge base, time-limited access "
+    "with approvals, joiners, movers and leavers, governance findings and access reviews, the audit trail, alerts "
+    "and notification channels. Every action is audited. Ask the user for any missing detail."
 )
 ROLES = ("read", "write")
 APPROVE = frozenset({"approve", "approved", "yes"})
@@ -499,6 +504,9 @@ async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext,
         return _problem(str(problem))
     except Overloaded as busy:
         return _problem(f"Antara is busy right now; try again in {busy.retry_after} seconds.")
+    except Exception:
+        LOG.exception("MCP tool %s failed", name)
+        return _problem(FAILED)
     return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
 
 

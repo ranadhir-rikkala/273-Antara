@@ -438,3 +438,29 @@ async def test_moving_and_offboarding_explain_exactly_what_changes() -> None:
     assert "review" not in quiet["content"][0]["text"] and "open request" not in quiet["content"][0]["text"]
     refused = await call("offboard_person", {"person": "maya", "reason": "Not allowed"}, CAROL, ops)
     assert refused["isError"] is True and refused["content"][0]["text"].startswith("People ops")
+
+
+async def test_a_fault_inside_a_tool_comes_back_as_a_tool_error_not_a_crash(caplog) -> None:
+    ops = FakeOperations()
+    ops.approvals = _broken
+    reply = await call("list_approvals", {}, ops=ops)
+    assert reply == {
+        "content": [
+            {
+                "type": "text",
+                "text": "Antara could not finish that because of a fault on its side. Try again in a moment.",
+            }
+        ],
+        "isError": True,
+    }
+    assert "MCP tool list_approvals failed" in caplog.text
+
+
+async def _broken(actor: UserContext) -> list[dict]:
+    raise ConnectionError("database is gone")
+
+
+async def test_the_instructions_name_every_area_the_tools_cover() -> None:
+    instructions = (await rpc("initialize", {"protocolVersion": "2025-06-18"}))["result"]["instructions"]
+    for area in ("tickets", "knowledge base", "access", "governance", "audit trail", "alerts", "notification"):
+        assert area in instructions
