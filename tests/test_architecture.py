@@ -48,6 +48,7 @@ LOGIC = [
     "governance/ports.py",
     "governance/services.py",
     "governance/inbox.py",
+    "governance/reviews.py",
     "gateway/services.py",
     "ingest/ports.py",
     "ingest/dispatch.py",

@@ -83,6 +83,7 @@ include = [
     "notify/routing.py",
     "notify/render.py",
     "governance/inbox.py",
+    "governance/reviews.py",
 ]
 fail_under = 100
 show_missing = true
