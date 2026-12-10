@@ -3,8 +3,9 @@ from typing import Any
 import pytest
 
 from api.access.services import AccessForbiddenError
+from api.lifecycle.services import LifecycleForbiddenError
 from api.mcp import services
-from common.models import DirectoryEntry, Resource, UserContext
+from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
 
 DAVE = UserContext("dave", ["employees", "security-leads"])
 CAROL = UserContext("carol", ["employees", "managers"])
@@ -88,6 +89,43 @@ class FakeOperations:
         self.calls.append(("decide", approval_id, approve, note))
         return {"approval_id": approval_id, "status": "approved" if approve else "denied"}
 
+    async def lifecycle_preview(self, actor: UserContext, ask: LifecycleAsk) -> dict:
+        self.calls.append(("preview", ask))
+        if ask.user_id == "maya":
+            raise LifecycleForbiddenError("People ops, a security lead, or the person's manager can do this")
+        return {"person": ask.user_id, "plan": PLANS[ask.kind]}
+
+    async def lifecycle_start(self, actor: UserContext, ask: LifecycleAsk) -> dict:
+        self.calls.append(("start", ask))
+        return {"event_id": "evt-1", "workflow_id": "lifecycle-evt-1", "plan": PLANS[ask.kind]}
+
+
+READ_REPORTS = {"role": "read", "name": "Finance reports bucket"}
+PLANS = {
+    "joiner": {"kind": "joiner", "display_name": "Nina Shah", "grants": [READ_REPORTS], "notes": []},
+    "mover": {
+        "kind": "mover",
+        "display_name": "Alice Wong",
+        "grants": [READ_REPORTS],
+        "revokes": [{"role": "read", "system": "Eng artifacts"}],
+        "keeps": [{"role": "write", "system": "Jira"}],
+        "reroutes": 2,
+        "overlap_seconds": 300,
+        "notes": [],
+    },
+    "leaver": {
+        "kind": "leaver",
+        "display_name": "Alice Wong",
+        "revokes": [],
+        "cancels": 1,
+        "owed": 0,
+        "owned": ["Eng artifacts"],
+        "reports": [],
+        "handover_name": "Carol Smith",
+        "notes": ["Leo is a contractor"],
+    },
+}
+
 
 async def rpc(method: str, params: dict | None = None, actor: UserContext = DAVE, ops: Any = None) -> dict:
     message = {"jsonrpc": "2.0", "id": 7, "method": method, **({"params": params} if params is not None else {})}
@@ -122,7 +160,12 @@ async def test_the_tool_list_describes_inputs_and_marks_what_changes_things() ->
         "verify_access",
         "list_approvals",
         "decide_approval",
+        "onboard_person",
+        "move_person",
+        "offboard_person",
     }
+    assert tools["offboard_person"]["annotations"]["destructiveHint"] is True
+    assert tools["onboard_person"]["inputSchema"]["required"] == ["name", "department"]
     request = tools["request_access"]
     assert request["inputSchema"]["required"] == ["resource", "role", "reason"]
     assert request["inputSchema"]["properties"]["role"]["enum"] == ["read", "write"]
@@ -304,3 +347,60 @@ async def test_a_partial_name_that_fits_one_resource_is_enough_and_empty_lists_s
 
 async def _no_approvals(actor: UserContext) -> list[dict]:
     return []
+
+
+async def test_lifecycle_tools_ask_for_what_is_missing_first() -> None:
+    missing = await call("offboard_person", {"person": "alice"})
+    assert missing["isError"] is True and "reason (why it is needed" in missing["content"][0]["text"]
+    vague = await call("move_person", {"person": "alice", "reason": "Reorganisation of teams"})
+    assert vague["content"][0]["text"] == "What changes for Alice Wong: the department, the title or the manager?"
+    unknown = await call("offboard_person", {"person": "zed", "reason": "Leaving us"})
+    assert unknown["content"][0]["text"] == "I could not find zed in the directory."
+
+
+async def test_lifecycle_tools_preview_until_confirmed_then_start() -> None:
+    ops = FakeOperations()
+    onboard = {"name": "Nina Shah", "department": "Finance", "manager": "carol", "title": "Analyst"}
+    preview = await call("onboard_person", onboard, CAROL, ops)
+    assert preview["content"][0]["text"] == (
+        "Onboarding Nina Shah grants read on Finance reports bucket by birthright. "
+        "Nothing has changed yet; call again with confirm: true to go ahead."
+    )
+    assert ops.calls[-1] == ("preview", LifecycleAsk("joiner", "nina", "Nina Shah", "Analyst", "Finance", "carol"))
+    started = await call(
+        "onboard_person", {**onboard, "confirm": True, "contractor": "true", "user_id": "nshah"}, CAROL, ops
+    )
+    assert started["content"][0]["text"] == "Onboarding Nina Shah has started. Its timeline is on People (event evt-1)."
+    assert ops.calls[-1][1].group == "contractors" and ops.calls[-1][1].user_id == "nshah"
+    await call("onboard_person", {"name": "Omar", "department": "Sales"}, CAROL, ops)
+    assert ops.calls[-1][1].manager_id == "carol"
+    await call("onboard_person", {"name": "Omar", "department": "Sales"}, DAVE, ops)
+    assert ops.calls[-1][1].manager_id == ""
+
+
+async def test_moving_and_offboarding_explain_exactly_what_changes() -> None:
+    ops = FakeOperations()
+    moved = await call(
+        "move_person",
+        {"person": "alice", "department": "Finance", "manager": "alan", "reason": "Joins close"},
+        DAVE,
+        ops,
+    )
+    assert moved["content"][0]["text"] == (
+        "Moving Alice Wong grants read on Finance reports bucket. After a 5-minute overlap it removes read on Eng "
+        "artifacts. Their new manager is asked to review write on Jira. 2 open requests move to the new manager. "
+        "Nothing has changed yet; call again with confirm: true to go ahead."
+    )
+    assert ops.calls[-1][1] == LifecycleAsk("mover", "alice", "", "", "Finance", "alan", reason="Joins close")
+    left = await call("offboard_person", {"person": "alice", "reason": "Last day", "confirm": "true"}, DAVE, ops)
+    assert left["content"][0]["text"].startswith("Offboarding Alice Wong has started.")
+    previewed = await call("offboard_person", {"person": "alice", "reason": "Last day"}, DAVE, ops)
+    assert previewed["content"][0]["text"].startswith(
+        "Offboarding Alice Wong disables sign-in and removes nothing. It cancels 1 open request and hands 0 approvals, "
+        "1 resource and 0 reports to Carol Smith. Leo is a contractor"
+    )
+    PLANS["mover"] = {**PLANS["mover"], "keeps": [], "reroutes": 0}
+    quiet = await call("move_person", {"person": "alice", "title": "Lead", "reason": "Promotion now"}, DAVE, ops)
+    assert "review" not in quiet["content"][0]["text"] and "open request" not in quiet["content"][0]["text"]
+    refused = await call("offboard_person", {"person": "maya", "reason": "Not allowed"}, CAROL, ops)
+    assert refused["isError"] is True and refused["content"][0]["text"].startswith("People ops")
