@@ -19,6 +19,7 @@ KNOWN_GROUPS = (
     "auditors",
 )
 IDENTITY_ADMINS = "security-leads"
+SECURITY_LEAD_ONLY = frozenset({"security-leads", "executives", "auditors"})
 MANAGERS = "managers"
 MIN_REASON = 10
 RECENT_CHANGES = 50
@@ -82,6 +83,12 @@ def may_request(actor: UserContext, target: DirectoryEntry) -> bool:
     return IDENTITY_ADMINS in actor.groups or (MANAGERS in actor.groups and target.manager_id == actor.user_id)
 
 
+def grantable_roles(actor: UserContext) -> list[str]:
+    if IDENTITY_ADMINS in actor.groups:
+        return list(KNOWN_GROUPS)
+    return [role for role in KNOWN_GROUPS if role not in SECURITY_LEAD_ONLY]
+
+
 def may_decide(actor: UserContext, change: RoleChange) -> bool:
     return IDENTITY_ADMINS in actor.groups and actor.user_id not in (change.requested_by, change.user_id)
 
@@ -122,6 +129,9 @@ async def request_role_change(
         raise RoleChangeForbiddenError("Only a security lead, or the person's own manager, can ask for a role change")
     add, remove = sorted(set(add)), sorted(set(remove))
     _check(target, add, remove, reason)
+    reserved = [group for group in add if group not in grantable_roles(actor)]
+    if reserved:
+        raise RoleChangeForbiddenError(f"Only a security lead can make someone {_labels(reserved)}")
     if await changes.pending_for(user_id):
         raise RoleChangeError(f"A role change for {target.display_name} is already waiting for a decision")
     change_id = await changes.create(user_id, add, remove, reason.strip(), actor.user_id)
@@ -249,4 +259,5 @@ async def people_view(
             view for change, view in zip(recent, shown, strict=True) if _sees(actor, change) or view["can_decide"]
         ],
         "roles": list(KNOWN_GROUPS),
+        "grantable": grantable_roles(actor),
     }

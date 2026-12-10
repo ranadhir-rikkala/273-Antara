@@ -24,7 +24,7 @@ export type RoleChange = {
   can_decide: boolean;
 };
 
-export type DirectoryView = { people: Person[]; changes: RoleChange[]; roles: string[] };
+export type DirectoryView = { people: Person[]; changes: RoleChange[]; roles: string[]; grantable?: string[] };
 
 export type Org = {
   byId: Map<string, Person>;
