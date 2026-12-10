@@ -266,6 +266,21 @@ async def test_a_scan_opens_new_findings_once_cleans_expired_leases_and_resolves
     assert (second.opened, second.cleanup, second.resolved) == (0, [], 1)
 
 
+async def test_a_scan_never_flags_what_test_accounts_hold() -> None:
+    store = FakeGovernance(
+        grants=[
+            grant("g-eval", "eval-alice", LEDGER),
+            grant("g-warm", "warm-alice", SANDBOX, ends=-1),
+            grant("g-real", "alice", LEDGER),
+        ]
+    )
+    outcome = await services.scan_access(
+        store, FakeDirectory(PEOPLE), FakeResources((LEDGER, SANDBOX)), FakeAudit(), "manual", NOW, POLICY
+    )
+    assert outcome.opened > 0 and outcome.cleanup == []
+    assert {row["holder_id"] for row in store.rows.values()} == {"alice"}
+
+
 async def test_dismissed_findings_stay_quiet_and_accepted_ones_wait_a_day() -> None:
     store = FakeGovernance(grants=[grant("g-old", "alice", SANDBOX, age=40), grant("g-m", "alice", LEDGER)])
     args = (FakeDirectory(PEOPLE), FakeResources((SANDBOX, LEDGER)), FakeAudit(), "schedule")

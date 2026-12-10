@@ -17,7 +17,7 @@ from common.models import (
     Resource,
     SodRule,
 )
-from common.names import GOVERNANCE_AGENT
+from common.names import GOVERNANCE_AGENT, is_test_account
 from governance.ports import (
     AuditLog,
     BindingConnector,
@@ -414,7 +414,7 @@ async def scan_access(
     findings = recommend(
         await people.all(),
         await catalog.all(),
-        await store.open_grants(),
+        [grant for grant in await store.open_grants() if not is_test_account(grant.get("requester_id"))],
         await store.last_used(),
         await store.sod_rules(),
         now,

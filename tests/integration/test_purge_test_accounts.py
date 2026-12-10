@@ -14,6 +14,8 @@ EVAL_TICKET = "00000000-0000-4000-8000-000000000001"
 REAL_TICKET = "00000000-0000-4000-8000-000000000002"
 EVAL_INCIDENT = "00000000-0000-4000-8000-0000000000a1"
 SHARED_INCIDENT = "00000000-0000-4000-8000-0000000000a2"
+EVAL_GRANT = "00000000-0000-4000-8000-0000000000b1"
+REAL_GRANT = "00000000-0000-4000-8000-0000000000b2"
 
 
 async def seed(db) -> None:
@@ -52,8 +54,33 @@ async def seed(db) -> None:
             "('c1', 'access', 'eval-alice', 'eval-alice', 's'), ('c2', 'access', 'alice', 'alice', 's')"
         )
         await conn.execute(
-            "INSERT INTO access_grants (run_id, requester_id, system, role) VALUES "
-            "('run-1', 'warm-alice', 'jira', 'read'), ('run-2', 'alice', 'jira', 'read')"
+            "INSERT INTO access_grants (grant_id, run_id, requester_id, system, role) VALUES "
+            "(%s, 'run-1', 'warm-alice', 'jira', 'read'), (%s, 'run-2', 'alice', 'jira', 'read')",
+            (EVAL_GRANT, REAL_GRANT),
+        )
+        await conn.execute(
+            "INSERT INTO access_usage (grant_id, source, last_used_at) VALUES "
+            "(%s, 'audit-log', now()), (%s, 'audit-log', now())",
+            (EVAL_GRANT, REAL_GRANT),
+        )
+        await conn.execute(
+            "INSERT INTO governance_recommendations (fingerprint, kind, severity, action, grant_id, holder_id, "
+            "title, summary) VALUES "
+            "('eligibility:e', 'eligibility', 'high', 'revoke', %s, 'warm-alice', 't', 's'), "
+            "('drift-unknown:e', 'drift-unknown', 'high', 'remove-binding', NULL, 'eval-bob', 't', 's'), "
+            "('eligibility:r', 'eligibility', 'high', 'revoke', %s, 'alice', 't', 's')",
+            (EVAL_GRANT, REAL_GRANT),
+        )
+        review = await (
+            await conn.execute(
+                "INSERT INTO access_reviews (name, created_by, deadline) VALUES ('Q4', 'dave', now()) "
+                "RETURNING review_id"
+            )
+        ).fetchone()
+        await conn.execute(
+            "INSERT INTO access_review_items (review_id, grant_id, holder_id, system, role) VALUES "
+            "(%s, %s, 'warm-alice', 'jira', 'read'), (%s, %s, 'alice', 'jira', 'read')",
+            (review[0], EVAL_GRANT, review[0], REAL_GRANT),
         )
         await conn.execute(
             "INSERT INTO audit_log (actor_id, action, detail) VALUES "
@@ -81,6 +108,9 @@ async def test_the_cleanup_removes_only_what_eval_and_warm_accounts_made(db) -> 
         "incidents": 1,
         "approval_chains": 1,
         "approvals": 1,
+        "governance_recommendations": 2,
+        "access_usage": 1,
+        "access_review_items": 1,
         "access_grants": 1,
         "tool_actions": 0,
         "notifications": 1,
@@ -95,6 +125,9 @@ async def test_the_cleanup_removes_only_what_eval_and_warm_accounts_made(db) -> 
         ("approvals", 1),
         ("approval_chains", 1),
         ("access_grants", 1),
+        ("governance_recommendations", 1),
+        ("access_usage", 1),
+        ("access_review_items", 1),
         ("audit_log", 2),
         ("notifications", 1),
     ):

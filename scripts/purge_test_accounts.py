@@ -10,8 +10,9 @@ from common.names import TestAccounts
 
 DESCRIPTION = """Remove what the eval suite (eval-*) and the answer keeper (warm-*) left in the live database.
 
-Deletes their tickets with comments, incidents only they reported, approvals, approval chains, grants,
-tool runs, notifications and audit rows. Rows from real people are never touched.
+Deletes their tickets with comments, incidents only they reported, approvals, approval chains, grants with
+their governance findings, usage and review items, tool runs, notifications and audit rows.
+Rows from real people are never touched.
 Run it in an API pod: cd /app && python -m scripts.purge_test_accounts --dry-run, then without --dry-run."""
 
 ONLY_TEST_REPORTS = (
@@ -20,6 +21,7 @@ ONLY_TEST_REPORTS = (
     "WHERE r.incident_id = i.incident_id AND r.reporter_id !~ %(pattern)s) "
     "AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.incident_id = i.incident_id)"
 )
+TEST_GRANTS = "SELECT grant_id::text FROM access_grants WHERE requester_id ~ %(pattern)s"
 PURGES = (
     (
         "ticket_comments",
@@ -36,6 +38,12 @@ PURGES = (
     ),
     ("approval_chains", "DELETE FROM approval_chains WHERE requester_id ~ %(pattern)s"),
     ("approvals", "DELETE FROM approvals WHERE requester_id ~ %(pattern)s"),
+    (
+        "governance_recommendations",
+        f"DELETE FROM governance_recommendations WHERE holder_id ~ %(pattern)s OR grant_id IN ({TEST_GRANTS})",
+    ),
+    ("access_usage", f"DELETE FROM access_usage WHERE grant_id IN ({TEST_GRANTS})"),
+    ("access_review_items", "DELETE FROM access_review_items WHERE holder_id ~ %(pattern)s"),
     ("access_grants", "DELETE FROM access_grants WHERE requester_id ~ %(pattern)s"),
     ("tool_actions", "DELETE FROM tool_actions WHERE user_id ~ %(pattern)s"),
     ("notifications", "DELETE FROM notifications WHERE user_id ~ %(pattern)s"),

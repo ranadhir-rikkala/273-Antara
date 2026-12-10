@@ -118,6 +118,17 @@ async def test_findings_are_listed_by_severity_explained_and_resolved(db) -> Non
     assert await store.resolve([low]) == 0
 
 
+async def test_findings_about_test_accounts_are_never_listed_or_explained(db) -> None:
+    store = PostgresGovernance(db)
+    real = await store.add(finding("unused:g-real"), "OPEN", None)
+    for fingerprint, holder in (("unused:g-eval", "eval-alice"), ("drift-unknown:w", "warm-bob")):
+        test = finding(fingerprint)
+        test.holder_id = holder
+        await store.add(test, "OPEN", None)
+    assert [row["recommendation_id"] for row in await store.recommendations(["OPEN"], None, 10)] == [real]
+    assert [row["recommendation_id"] for row in await store.unexplained(10)] == [real]
+
+
 async def test_scans_record_their_numbers_and_the_audit_trail_filters_by_prefix_and_time(db) -> None:
     store = PostgresGovernance(db)
     assert await store.last_scan() is None
@@ -210,7 +221,8 @@ async def test_the_audit_trail_leaves_out_what_test_accounts_did_and_asked_for(d
             "('alice', 'approval.opened', '{}'), ('eval-alice', 'approval.opened', '{}'), "
             "('warm-bob', 'access.granted', '{}'), "
             "('system', 'approval.expired', '{\"requester_id\": \"eval-alice\"}'), "
-            "('agent', 'access.granted', '{\"user\": \"eval-alice\"}')"
+            "('agent', 'access.granted', '{\"user\": \"eval-alice\"}'), "
+            "('governance-agent', 'access.revoked', '{\"holder_id\": \"eval-alice\"}')"
         )
     since = datetime.now(UTC) - timedelta(days=1)
     rows = await store.trail(("approval.", "access."), since, 50)
