@@ -497,3 +497,80 @@ class ScimGroup:
     role: str = ""
     created_at: str | None = None
     updated_at: str | None = None
+
+
+@dataclass(frozen=True)
+class LiveBinding:
+    principal: str
+    role: str
+    handle: str
+
+
+@dataclass(frozen=True)
+class SodRule:
+    rule_id: str
+    name: str
+    left: str
+    right: str
+    severity: str = "high"
+    rationale: str = ""
+
+
+@dataclass
+class GovernanceFinding:
+    fingerprint: str
+    kind: str
+    severity: str
+    action: str
+    title: str
+    summary: str
+    category: str = "access"
+    grant_id: str | None = None
+    holder_id: str | None = None
+    resource_id: str | None = None
+    system: str | None = None
+    role: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class AccessScanOutcome:
+    scan_id: str
+    opened: int = 0
+    resolved: int = 0
+    cleanup: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DriftOutcome:
+    close: list[str] = field(default_factory=list)
+    repaired: int = 0
+    flagged: int = 0
+    resolved: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class GovernanceScanReport:
+    scan_id: str
+    trigger: str
+    opened: int = 0
+    resolved: int = 0
+    cleaned: int = 0
+    explained: int = 0
+    drift_repaired: int = 0
+    drift_flagged: int = 0
+    drift_closed: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ReviewCampaign:
+    review_id: str
+    deadline: str
+
+
+@dataclass
+class BindingRemoval:
+    recommendation_id: str
+    actor_id: str

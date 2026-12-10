@@ -1,6 +1,9 @@
 POLICY_APPROVER = "policy"
 
 
+GOVERNANCE_AGENT = "governance-agent"
+
+
 class Synthetic:
     UUID_PREFIX = "5eed5eed"
     UUID_PATTERN = "5eed5eed-____-0%"
@@ -21,6 +24,9 @@ class Workflows:
     MOVER = "MoverWorkflow"
     LEAVER = "LeaverWorkflow"
     APPROVAL_CHAIN = "ApprovalChainWorkflow"
+    GOVERNANCE_SCAN = "GovernanceScanWorkflow"
+    ACCESS_REVIEW = "AccessReviewWorkflow"
+    REMOVE_BINDING = "RemoveBindingWorkflow"
 
 
 class Activities:
@@ -59,6 +65,12 @@ class Activities:
     ACTIVATE_STEP = "activate_approval_step"
     ESCALATE_STEP = "escalate_approval_step"
     EXPIRE_CHAIN = "expire_approval_chain"
+    SCAN_DRIFT = "scan_drift"
+    SCAN_ACCESS = "scan_access"
+    EXPLAIN_FINDINGS = "explain_findings"
+    FINISH_SCAN = "finish_scan"
+    CLOSE_REVIEW = "close_review"
+    REMOVE_BINDING = "remove_binding"
 
 
 ROLE_CHANGE_WORKFLOW_PREFIX = "role-change-"
@@ -66,6 +78,7 @@ ROLE_CHANGE_WORKFLOW_PREFIX = "role-change-"
 
 class Signals:
     APPROVAL = "approval"
+    CLOSE_REVIEW = "close_review"
 
 
 class Queries:

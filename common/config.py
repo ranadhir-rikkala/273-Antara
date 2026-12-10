@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     ops_target_url: str = "http://api:8000"
     reconcile_every_seconds: int = 120
     reconcile_stale_minutes: int = 5
+    governance_every_seconds: int = 900
+    governance_unused_days: int = 30
+    governance_expiring_days: int = 3
+    governance_explain_limit: int = 5
+    governance_review_days: int = 14
 
     auth_mode: str = "headers"
     oidc_issuer: str = ""
