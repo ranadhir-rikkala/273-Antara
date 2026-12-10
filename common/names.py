@@ -11,6 +11,15 @@ class Synthetic:
     FLAG = "synthetic"
 
 
+class TestAccounts:
+    PREFIXES = ("eval-", "warm-")
+    PATTERN = "^(eval|warm)-"
+
+
+def is_test_account(user_id: str | None) -> bool:
+    return bool(user_id) and str(user_id).startswith(TestAccounts.PREFIXES)
+
+
 def ticket_reference(ticket_id: str) -> str:
     key = str(ticket_id)
     return f"TKT-{key[-8:] if key.startswith(Synthetic.UUID_PREFIX + '-') else key[:8]}"

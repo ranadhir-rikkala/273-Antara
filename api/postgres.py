@@ -7,6 +7,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from common.approval_chains import chain_views, locked_steps, record_step
 from common.models import ApprovalStep, VersionStatus
+from common.names import TestAccounts
 
 
 class PostgresDocumentCatalog:
@@ -436,8 +437,9 @@ class PostgresTicketDesk:
                 await conn.execute(
                     "SELECT ticket_id::text, title, priority, status, requester_id, assignee_id, created_at, "
                     "updated_at FROM tickets WHERE (NOT %s OR status <> 'RESOLVED') "
-                    "AND (%s::text IS NULL OR assignee_id = %s) ORDER BY created_at LIMIT %s",
-                    (open_only, assignee_id, assignee_id, limit),
+                    "AND (%s::text IS NULL OR assignee_id = %s) AND requester_id !~ %s "
+                    "ORDER BY created_at LIMIT %s",
+                    (open_only, assignee_id, assignee_id, TestAccounts.PATTERN, limit),
                 )
             ).fetchall()
         return [dict(zip(TICKET_COLUMNS, row, strict=True)) for row in rows]

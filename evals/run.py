@@ -20,6 +20,8 @@ CITATION_MARK = re.compile(r"\[(\d+)\]")
 EVAL_PREFIX = "eval-"
 CLEANUP_APPROVER = {"X-User-Id": "eval-manager", "X-User-Groups": "managers,security-leads"}
 CLEANUP_OPERATOR = {"X-User-Id": "eval-operator", "X-User-Groups": "operators"}
+CLEANUP_DESK = {"X-User-Id": "eval-desk", "X-User-Groups": "service-desk"}
+CLEANUP_NOTE = "Closed automatically: opened by the eval suite."
 
 
 @dataclass
@@ -165,6 +167,18 @@ def deny_leftover_approvals(client: httpx.Client) -> None:
             )
 
 
+def resolve_eval_tickets(client: httpx.Client, cases: list[dict[str, Any]]) -> None:
+    people = {(case["user"], case["groups"]): case for case in cases}
+    for case in people.values():
+        for item in client.get("/me/requests", headers=eval_headers(case)).json():
+            if item["kind"] == "ticket" and item["open"]:
+                client.post(
+                    f"/desk/tickets/{item['ticket_id']}/replies",
+                    json={"text": CLEANUP_NOTE, "resolve": True},
+                    headers=CLEANUP_DESK,
+                )
+
+
 def close_eval_incidents(client: httpx.Client) -> None:
     for summary in client.get("/ops/state", headers=CLEANUP_OPERATOR).json()["incidents"]:
         path = f"/ops/incidents/{summary['incident_id']}"
@@ -173,7 +187,7 @@ def close_eval_incidents(client: httpx.Client) -> None:
         if incident["status"] == "OPEN" and all(reporter.startswith(EVAL_PREFIX) for reporter in reporters):
             client.post(
                 f"{path}/updates",
-                json={"text": "Closed automatically: opened by the eval suite.", "resolve": True},
+                json={"text": CLEANUP_NOTE, "resolve": True},
                 headers=CLEANUP_OPERATOR,
             )
 
@@ -224,6 +238,7 @@ def main() -> None:
                     print(f"     answer: {(state.get('answer') or '')[:200]!r}")
         finally:
             deny_leftover_approvals(client)
+            resolve_eval_tickets(client, cases)
             close_eval_incidents(client)
             remove_fixtures(client, fixture_ids)
 
