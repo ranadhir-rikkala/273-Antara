@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from evals.run import close_eval_incidents, deny_leftover_approvals, eval_headers
+from evals.run import close_eval_incidents, deny_leftover_approvals, eval_headers, resolve_eval_tickets
 
 
 def client_for(handler) -> httpx.Client:
@@ -176,3 +176,25 @@ def test_a_conversation_stops_when_a_turn_is_rejected() -> None:
     with client_for(handler) as client:
         turns = run_turns(client, case, timeout=5)
     assert [state for _, state, _ in turns] == [{"http": 422, "status": None}]
+
+
+def test_open_tickets_the_eval_users_raised_are_resolved_from_the_desk() -> None:
+    cases = [{"user": "alice", "groups": "employees"}, {"user": "alice", "groups": "employees"}]
+    mine = [
+        {"kind": "ticket", "ticket_id": "t1", "open": True},
+        {"kind": "ticket", "ticket_id": "t2", "open": False},
+        {"kind": "access", "id": "a1", "open": True},
+    ]
+    asked, resolved = [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            asked.append(request.headers["X-User-Id"])
+            return httpx.Response(200, json=mine)
+        resolved.append((request.url.path, request.headers["X-User-Groups"], json.loads(request.content)["resolve"]))
+        return httpx.Response(200, json={})
+
+    with client_for(handler) as client:
+        resolve_eval_tickets(client, cases)
+    assert asked == ["eval-alice"]
+    assert resolved == [("/desk/tickets/t1/replies", "service-desk", True)]

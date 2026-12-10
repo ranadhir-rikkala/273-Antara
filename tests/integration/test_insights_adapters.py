@@ -395,3 +395,64 @@ async def test_impact_counts_people_and_the_synthetic_share_of_the_window(db) ->
     insights = PostgresInsights(db)
     assert await insights.headcount() == people
     assert await insights.synthetic_rows(since()) == {"synthetic": 5, "total": 9}
+
+
+async def test_insights_leave_out_everything_eval_and_warm_accounts_did(db) -> None:
+    store = PostgresInsights(db)
+    for user in ("alice", "eval-alice", "warm-bob"):
+        await audit(db, user, "agent.retrieve", {"query": "vpn", "chunk_ids": []}, "5 minutes")
+        await audit(db, "agent", "harness.answered-from-sources", {"run_id": f"run-{user}", "user": user}, "5 minutes")
+        await run(
+            db,
+            "INSERT INTO tickets (title, description, requester_id, handoff_run_id) VALUES ('T', 'd', %s, %s)",
+            user,
+            f"run-{user}",
+        )
+        await run(
+            db,
+            "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status) "
+            "VALUES (%s, %s, %s, 'jira', 'read', '', 'PENDING')",
+            f"k-{user}",
+            f"run-{user}",
+            user,
+        )
+        await run(
+            db,
+            "INSERT INTO access_grants (run_id, requester_id, system, role) VALUES (%s, %s, 'jira', 'read')",
+            f"run-{user}",
+            user,
+        )
+    assert await store.askers(since()) == {"alice": 1}
+    assert [row["actor_id"] for row in await store.asks(since())] == ["alice"]
+    assert sum(row["count"] for row in await store.searches(since(), STEP)) == 1
+    assert sum(row["count"] for row in await store.outcomes(since(), STEP)) == 1
+    assert [row["run_id"] for row in await store.question_runs(since())] == ["run-alice"]
+    assert len(await store.open_tickets()) == 1 and len(await store.opened_tickets(since())) == 1
+    assert await store.handoffs(since()) == 1
+    assert [row["requester_id"] for row in await store.ticket_lifecycles(since())] == ["alice"]
+    assert [row["requester_id"] for row in await store.approvals_since(since())] == ["alice"]
+    assert [row["requester_id"] for row in await store.access_requests(since())] == ["alice"]
+    assert [row["requester_id"] for row in await store.grants_since(since())] == ["alice"]
+
+
+async def test_incidents_only_eval_accounts_reported_are_left_out(db) -> None:
+    store = PostgresInsights(db)
+    for title, reporters in (("Eval VPN", ["eval-bob"]), ("Real VPN", ["eval-bob", "priya"]), ("Alert", [])):
+        await run(
+            db,
+            "INSERT INTO incidents (title, embedding, reporter_count) VALUES (%s, %s::vector, %s)",
+            title,
+            str(vector(0)),
+            len(reporters),
+        )
+        for index, reporter in enumerate(reporters):
+            await run(
+                db,
+                "INSERT INTO incident_reports (report_id, incident_id, reporter_id, text) "
+                "SELECT %s, incident_id, %s, 'down' FROM incidents WHERE title = %s",
+                f"{title}-{index}",
+                reporter,
+                title,
+            )
+    assert sorted(row["title"] for row in await store.incidents_since(since())) == ["Alert", "Real VPN"]
+    assert len(await store.reports_since(since())) == 1

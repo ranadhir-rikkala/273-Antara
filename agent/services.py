@@ -263,13 +263,14 @@ def harness_events(turn: ModelTurn) -> list[str]:
     return [*turn.flags, *redacted, "answered-from-sources"]
 
 
-async def record_harness(turn: ModelTurn, run_id: str, audit: AuditLog) -> None:
+async def record_harness(turn: ModelTurn, run_id: str, audit: AuditLog, asker: str | None = None) -> None:
+    detail = {"run_id": run_id, **({"user": asker} if asker else {})}
     for event in harness_events(turn):
-        await audit.record("agent", f"harness.{event}", {"run_id": run_id})
+        await audit.record("agent", f"harness.{event}", detail)
 
 
-async def record_cached_harness(cached: CachedAnswer, run_id: str, audit: AuditLog) -> None:
-    await record_harness(ModelTurn(answer=cached.answer), run_id, audit)
+async def record_cached_harness(cached: CachedAnswer, run_id: str, audit: AuditLog, asker: str | None = None) -> None:
+    await record_harness(ModelTurn(answer=cached.answer), run_id, audit, asker)
 
 
 def filled_by_rules(request: GenerateRequest) -> ToolCall | None:

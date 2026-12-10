@@ -1,10 +1,12 @@
 import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from statistics import median
 
 import pytest
 
+from api.insights import impact
 from api.insights.impact import topic_of
 from common.names import POLICY_APPROVER
 from scripts import history
@@ -13,6 +15,7 @@ END = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
 LOCAL = timedelta(hours=-8)
 WEEK = timedelta(days=7)
 UUID = re.compile(r"^5eed5eed-[0-9a-f]{4}-0[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$")
+DIRECTORY = Path(__file__).resolve().parents[1] / "deploy" / "sql" / "014_northwind.sql"
 OUTCOMES = ("harness.answered-from-sources", "harness.refused-ungrounded", "harness.unsafe-answer-blocked")
 
 
@@ -123,8 +126,8 @@ def test_weekdays_and_working_hours_carry_the_load(made: history.History) -> Non
 def test_adoption_follows_an_s_curve(made: history.History) -> None:
     start = start_of(made)
     weekly = [len(active(made, start + WEEK * week, start + WEEK * (week + 1))) for week in range(13)]
-    assert weekly[0] <= 5 and weekly[-1] >= 10
-    assert weekly[2] < weekly[6] < weekly[11]
+    assert weekly[0] >= 0.3 * weekly[-1] and weekly[-1] >= 0.6 * len(history.PEOPLE)
+    assert weekly[0] < weekly[6] < weekly[11]
 
 
 def test_deflection_climbs_from_about_35_to_about_70_percent(made: history.History) -> None:
@@ -239,3 +242,80 @@ def test_a_shorter_history_still_settles_everything() -> None:
     assert all((row["created_at"] + LOCAL).weekday() < 5 for row in short.incidents if row["reporter_count"] >= 6)
     with pytest.raises(ValueError, match="at least 28 days"):
         history.generate(END, days=20)
+
+
+def evidence(made: history.History) -> impact.Evidence:
+    handed = {row["handoff_run_id"] for row in made.tickets if row["handoff_run_id"]}
+    runs = [
+        {
+            "run_id": row["detail"]["run_id"],
+            "at": row["created_at"],
+            "event": row["action"].removeprefix("harness."),
+            "handed_off": row["detail"]["run_id"] in handed,
+        }
+        for row in questions(made)
+    ]
+    asks = [
+        {"actor_id": row["actor_id"], "at": row["created_at"], "query": row["detail"]["query"]}
+        for row in made.audit
+        if row["action"] == "agent.retrieve"
+    ]
+    tickets = [
+        {
+            "requester_id": row["requester_id"],
+            "title": row["title"],
+            "created_at": row["created_at"],
+            "resolved_at": row["updated_at"],
+            "handoff": row["handoff_run_id"] is not None,
+        }
+        for row in made.tickets
+    ]
+    grants = {row["run_id"]: row for row in made.grants}
+    requests = [
+        {
+            **row,
+            **{key: grants.get(row["run_id"], {}).get(key) for key in ("granted_at", "expires_at", "revoked_at")},
+        }
+        for row in made.approvals
+    ]
+    return impact.Evidence(runs, asks, tickets, requests, made.grants)
+
+
+def measured(made: history.History, start: datetime) -> dict:
+    return impact.measure(evidence(made), impact.Period(start, start + WEEK), impact.DEFAULTS)
+
+
+def week(made: history.History, back: int) -> dict:
+    return measured(made, END - WEEK * (back + 1))
+
+
+def test_the_history_covers_everyone_in_the_directory() -> None:
+    block = DIRECTORY.read_text().split("INSERT INTO directory_users")[1].split("ON CONFLICT")[0]
+    listed = set(re.findall(r"\('([a-z]+)', '", block))
+    assert {person.user_id for person in history.PEOPLE} == listed
+
+
+def test_a_thirty_person_company_asks_a_believable_amount(made: history.History) -> None:
+    for back in range(4):
+        figures = week(made, back)
+        assert 80 <= figures["questions"]["questions"] <= 220, back
+        assert 3 <= figures["per_person"] <= 8, back
+        assert 10 <= figures["hours_per_week"] <= 80, back
+
+
+def test_the_first_weeks_already_have_real_use_so_changes_stay_modest(made: history.History) -> None:
+    first, last = measured(made, start_of(made)), week(made, 0)
+    assert first["active"] >= 0.3 * last["active"]
+    assert first["questions"]["questions"] >= 0.25 * last["questions"]["questions"]
+    assert last["hours_per_week"] <= 10 * first["hours_per_week"]
+
+
+def test_no_hour_holds_more_answers_than_a_small_desk_could_see(made: history.History) -> None:
+    hours = Counter(row["created_at"].replace(minute=0, second=0, microsecond=0) for row in questions(made))
+    assert max(hours.values()) <= 30
+
+
+def test_an_incident_still_open_at_the_end_is_left_out() -> None:
+    builder = history.Builder(END, history.MIN_DAYS, history.SEED)
+    builder.incident("VPN is down", "vpn", ("VPN is down",), END - timedelta(minutes=10), 1, timedelta(hours=1), None)
+    assert builder.history.incidents == [] and builder.history.reports == []

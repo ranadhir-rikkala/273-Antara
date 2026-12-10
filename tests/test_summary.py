@@ -82,3 +82,10 @@ def test_a_live_kubernetes_grant_names_its_role_binding() -> None:
         "Your write access to Kubernetes namespace antara was granted. "
         "Kubernetes role binding antara-grant-g-1 now gives you that access."
     )
+
+
+def test_a_seeded_ticket_is_named_by_the_end_of_its_id_because_every_seeded_id_starts_the_same() -> None:
+    from agent.summary import ticket_reference
+
+    assert ticket_reference("5eed5eed-0a1b-0c2d-8e3f-0123456789ab") == "TKT-456789ab"
+    assert ticket_reference("1a2b3c4d-0000-4000-8000-000000000000") == "TKT-1a2b3c4d"

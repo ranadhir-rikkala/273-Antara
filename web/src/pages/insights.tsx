@@ -319,7 +319,7 @@ function DeskTab({ range }: { range: Range }) {
                 key: ticket.ticket_id,
                 tone: ticket.overdue ? "bad" : new Date(ticket.due_at).getTime() - new Date(data.generated_at).getTime() < 4 * 3600000 ? "warn" : "",
                 title: ticket.title,
-                detail: `${ticket.priority} priority · ${ticket.status === "IN_PROGRESS" ? "in progress" : "open"} · ${ticket.assignee_id || "unassigned"} · TKT-${ticket.ticket_id.slice(0, 8)}`,
+                detail: `${ticket.priority} priority · ${ticket.status === "IN_PROGRESS" ? "in progress" : "open"} · ${ticket.assignee_id || "unassigned"} · ${ticket.reference}`,
                 when: ticket.overdue ? until(ticket.due_at) : `due ${until(ticket.due_at)}`,
                 href: "#desk",
               }))}

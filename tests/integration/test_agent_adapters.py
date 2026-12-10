@@ -52,6 +52,18 @@ async def test_ticket_lookup_is_scoped_to_the_requester_and_tolerates_bad_ids(db
         assert (await workspace.tickets.find_for_requester(ticket["ticket_id"][:8], "alice"))["title"] == "Screen"
 
 
+async def test_a_seeded_ticket_is_found_by_the_end_of_its_id(db) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO tickets (ticket_id, title, description, requester_id) VALUES "
+            "('5eed5eed-0a1b-0c2d-8e3f-0000000000a1', 'Seeded', 'd', 'alice'), "
+            "('5eed5eed-0a1b-0c2d-8e3f-0000000000b2', 'Other', 'd', 'alice')"
+        )
+    async with PostgresToolUnitOfWork(db).begin() as workspace:
+        assert (await workspace.tickets.find_for_requester("000000b2", "alice"))["title"] == "Other"
+        assert await workspace.tickets.find_for_requester("000000b2", "bob") is None
+
+
 async def test_granting_access_marks_the_approved_request_granted(db) -> None:
     store = PostgresApprovalStore(db)
     approval_id, created = await store.open(

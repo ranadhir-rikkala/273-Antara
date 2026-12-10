@@ -1,4 +1,4 @@
-import { format } from "@/lib/numerals";
+import { ago as spokenAgo, format } from "@/lib/numerals";
 
 export function compact(value: number): string {
   return format(value, "count");
@@ -13,8 +13,7 @@ export function duration(seconds: number | null | undefined): string {
 }
 
 export function ago(iso: string): string {
-  const seconds = (Date.now() - new Date(iso).getTime()) / 1000;
-  return seconds < 45 ? "just now" : `${duration(seconds)} ago`;
+  return spokenAgo(iso);
 }
 
 export function relative(iso: string): string {

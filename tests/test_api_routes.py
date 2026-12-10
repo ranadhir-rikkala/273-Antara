@@ -399,6 +399,7 @@ class DeskFake:
         return self.row if ticket_id == "t1" else None
 
     async def assign(self, ticket_id: str, assignee_id: str) -> None:
+        self.row["assignee_id"] = assignee_id
         self.events.append(f"assign {assignee_id}")
 
     async def comment(self, ticket_id: str, author_id: str, text: str, status: str | None) -> None:

@@ -3,7 +3,7 @@ import { Delta, Num } from "@/components/num";
 import { AdoptionTrend, BeforeAfter, DeflectionTrend, ImpactProvider, useImpact } from "@/components/panes";
 import { KINDS, metric, shift, span, windowName, type Impact } from "@/components/panes/impact-data";
 import { useSession } from "@/lib/session";
-import { useApprovals } from "@/pages/approvals";
+import { useApprovals, useApprovalSla } from "@/pages/approvals";
 import { Band, Clear, Kpi, Loading, Pane, Rows, Strip } from "./frame";
 import { approvalItems } from "./team";
 
@@ -35,16 +35,17 @@ function Board() {
   const { has } = useSession();
   const { data } = useImpact();
   const { data: approvals } = useApprovals();
-  if (!data) return <Loading />;
+  const sla = useApprovalSla();
+  if (!data || !sla) return <Loading />;
   const worse = data.before_after.metrics.filter((item) => shift(item)?.tone === "bad");
   const mine = has("managers", "security-leads") ? approvals || [] : [];
   const actions = [
-    ...approvalItems(mine),
+    ...approvalItems(mine, sla),
     ...worse.map((item) => ({
       key: item.key,
       tone: "warn" as const,
       title: `${NAMES[item.key] || item.key} got worse`,
-      detail: `First two weeks ${span(data.before_after.before)} against the last two`,
+      detail: `First week ${span(data.before_after.before)} against the last 7 days`,
       when: <Delta change={shift(item)} />,
       href: "#insights",
     })),
@@ -58,12 +59,12 @@ function Board() {
       <Strip>
         <Kpi label="Saved" value={<Num value={data.hero.money_saved} kind="money" />} foot={<>{windowName(data)} at <Num value={data.assumptions.hourly_cost} kind="money" plain /> an hour</>} />
         <Kpi label="Hours given back" value={<Num value={data.hero.hours_saved} kind="hours" />} foot={<><Num value={weekly?.after} kind="hours" plain /> a week now <Delta change={weekly ? shift(weekly) : null} className="text-[11px]" /></>} />
-        <Kpi label="Solved without a ticket" value={<Num value={data.hero.deflection_rate} kind="percent" />} foot={<Delta change={deflection ? shift(deflection) : null} className="text-[11px]" />} />
-        <Kpi label="Time to access" value={<Num value={data.hero.time_to_access_seconds} kind="duration" />} foot={<Delta change={access ? shift(access) : null} className="text-[11px]" />} />
+        <Kpi label="Solved without a ticket" value={<Num value={data.hero.deflection_rate} kind="percent" />} foot={<>last 7 days <Delta change={deflection ? shift(deflection) : null} className="text-[11px]" /></>} />
+        <Kpi label="Median time to access" value={<Num value={data.hero.time_to_access_seconds} kind="duration" />} foot={<>last 7 days <Delta change={access ? shift(access) : null} className="text-[11px]" /></>} />
         <Kpi
           label="Weekly active"
           value={<><Num value={data.adoption.weekly_active} /><span className="text-faint text-lg font-normal"> / </span><Num value={data.adoption.people} plain /></>}
-          foot={<><Num value={data.adoption.adoption_rate} kind="percent" plain /> of people · <Delta change={active ? shift(active) : null} className="text-[11px]" /></>}
+          foot={<><Num value={data.adoption.adoption_rate} kind="percent" plain /> of <Num value={data.adoption.people} plain /> active people · last 7 days <Delta change={active ? shift(active) : null} className="text-[11px]" /></>}
         />
       </Strip>
       <Band label="Needs your decision" className="lg:grid-cols-12">

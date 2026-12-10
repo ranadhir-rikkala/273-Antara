@@ -55,3 +55,11 @@ async def test_a_handoff_opens_one_ticket_per_answer_however_often_it_is_asked(d
         "Help with: VPN",
         "Help with: Wi-Fi",
     ]
+
+
+async def test_the_queue_leaves_out_tickets_from_eval_and_warm_accounts(db) -> None:
+    await ticket(db, "Dock")
+    await ticket(db, "Laptop Screen Lock Issue", requester="eval-alice")
+    await ticket(db, "Printer", requester="warm-bob")
+    rows = await PostgresTicketDesk(db).tickets(open_only=False, assignee_id=None, limit=10)
+    assert [row["title"] for row in rows] == ["Dock"]

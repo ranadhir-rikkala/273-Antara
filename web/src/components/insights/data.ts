@@ -41,7 +41,7 @@ export type Desk = Dated & {
   by_status: Count[];
   ageing: Count[];
   load: { key: string; open: number; resolved: number }[];
-  attention: { ticket_id: string; title: string; priority: string; status: string; assignee_id: string | null; created_at: string; due_at: string; overdue: boolean }[];
+  attention: { ticket_id: string; reference: string; title: string; priority: string; status: string; assignee_id: string | null; created_at: string; due_at: string; overdue: boolean }[];
 };
 
 export type Approvals = Dated & {
@@ -105,6 +105,15 @@ export type Activity = Dated & {
   actors: Count[];
   ops_kinds: Count[];
   ops_events: { kind: string; actor: string; detail: Record<string, unknown>; at: string }[];
+};
+
+export type Now = {
+  generated_at: string;
+  period: { start: string; end: string };
+  solved_without_ticket: { rate: number | null; solved: number; questions: number; handoffs: number };
+  time_to_access_seconds: { median: number | null; p90: number | null; count: number };
+  weekly_active: number;
+  people: number;
 };
 
 export function values(data: SeriesData, key: string): number[] {

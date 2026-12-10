@@ -1,5 +1,6 @@
 import catalog from "../../../api/static/suggestions.json";
 import type { DemoPerson } from "./roles";
+import { ago, elapsed } from "./numerals";
 
 // Domain helpers shared by the pages: roles, document titles, citations and the guardrail receipt.
 // Ported from the original helpdesk page so the wording and rules stay the same.
@@ -135,8 +136,7 @@ export function harnessChecks(state: RunState, groups: string) {
 export const DATE_TIME = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function minutesAgo(iso: string) {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+  return ago(iso);
 }
 
 export function duration(since: number) {
@@ -145,10 +145,7 @@ export function duration(since: number) {
 }
 
 export function waitedFor(iso: string) {
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 60) return `${seconds} s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-  return `${Math.round(seconds / 3600)} h`;
+  return elapsed(iso);
 }
 
 export function leaseText(seconds: number) {

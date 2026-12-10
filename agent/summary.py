@@ -1,11 +1,7 @@
 from typing import Any
 
 from common.models import IncidentResult
-from common.names import POLICY_APPROVER
-
-
-def ticket_reference(ticket_id: str) -> str:
-    return f"TKT-{ticket_id[:8]}"
+from common.names import POLICY_APPROVER, ticket_reference
 
 
 def summarize_tool_result(tool: str, output: dict[str, Any], approved_by: str | None = None) -> str:

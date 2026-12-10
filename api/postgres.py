@@ -7,6 +7,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from common.approval_chains import chain_views, locked_steps, record_step
 from common.models import ApprovalStep, VersionStatus
+from common.names import TestAccounts
 
 
 class PostgresDocumentCatalog:
@@ -362,13 +363,23 @@ class PostgresRequestLog:
             rows = await (
                 await conn.execute(
                     "SELECT t.ticket_id::text, t.title, t.status, t.created_at, t.updated_at, t.assignee_id, "
-                    "(SELECT c.text FROM ticket_comments c WHERE c.ticket_id = t.ticket_id "
-                    " ORDER BY c.created_at DESC, c.comment_id DESC LIMIT 1) "
-                    "FROM tickets t WHERE t.requester_id = %s ORDER BY t.created_at DESC LIMIT %s",
+                    "c.text, c.author_id FROM tickets t LEFT JOIN LATERAL (SELECT text, author_id "
+                    "FROM ticket_comments WHERE ticket_id = t.ticket_id "
+                    "ORDER BY created_at DESC, comment_id DESC LIMIT 1) c ON true "
+                    "WHERE t.requester_id = %s ORDER BY t.created_at DESC LIMIT %s",
                     (requester_id, limit),
                 )
             ).fetchall()
-        keys = ("ticket_id", "title", "status", "created_at", "updated_at", "assignee_id", "latest_reply")
+        keys = (
+            "ticket_id",
+            "title",
+            "status",
+            "created_at",
+            "updated_at",
+            "assignee_id",
+            "latest_reply",
+            "latest_reply_by",
+        )
         return [dict(zip(keys, row, strict=True)) for row in rows]
 
     async def access_of(self, requester_id: str, limit: int) -> list[dict[str, Any]]:
@@ -426,8 +437,9 @@ class PostgresTicketDesk:
                 await conn.execute(
                     "SELECT ticket_id::text, title, priority, status, requester_id, assignee_id, created_at, "
                     "updated_at FROM tickets WHERE (NOT %s OR status <> 'RESOLVED') "
-                    "AND (%s::text IS NULL OR assignee_id = %s) ORDER BY created_at LIMIT %s",
-                    (open_only, assignee_id, assignee_id, limit),
+                    "AND (%s::text IS NULL OR assignee_id = %s) AND requester_id !~ %s "
+                    "ORDER BY created_at LIMIT %s",
+                    (open_only, assignee_id, assignee_id, TestAccounts.PATTERN, limit),
                 )
             ).fetchall()
         return [dict(zip(TICKET_COLUMNS, row, strict=True)) for row in rows]

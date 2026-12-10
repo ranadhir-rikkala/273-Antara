@@ -25,6 +25,7 @@ export type RequestItem = {
   status: string;
   open: boolean;
   detail?: string | null;
+  detail_by?: string | null;
   note?: string | null;
   updated_at?: string | null;
   expires_at?: string | null;

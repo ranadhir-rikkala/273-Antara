@@ -5,11 +5,13 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from api.insights.services import OUTCOMES
-from common.names import Synthetic
+from common.names import Synthetic, TestAccounts
 
 BUCKET = "date_bin(%s::interval, created_at, timestamptz '2000-01-01 00:00:00+00')"
 MATCH_WINDOW = "3 minutes"
 OUTCOME_ACTIONS = [f"harness.{event}" for event in OUTCOMES]
+PEOPLE = TestAccounts.PATTERN
+ASKED_BY_PERSON = "coalesce(detail->>'user', '') !~ %s"
 MARKED = "count(*) FILTER (WHERE {key}::text LIKE %(pattern)s), count(*) FROM {table} WHERE {at} >= %(since)s"
 
 
@@ -34,30 +36,32 @@ class PostgresInsights:
     async def outcomes(self, since: datetime, step: timedelta) -> list[dict[str, Any]]:
         rows = await self._rows(
             f"SELECT {BUCKET}, substr(action, 9), count(DISTINCT coalesce(detail->>'run_id', audit_id::text)) "
-            "FROM audit_log WHERE action LIKE 'harness.%%' AND created_at >= %s GROUP BY 1, 2",
-            (step, since),
+            f"FROM audit_log WHERE action LIKE 'harness.%%' AND created_at >= %s AND {ASKED_BY_PERSON} GROUP BY 1, 2",
+            (step, since, PEOPLE),
         )
         return _named(("at", "event", "count"), rows)
 
     async def searches(self, since: datetime, step: timedelta) -> list[dict[str, Any]]:
         rows = await self._rows(
-            f"SELECT {BUCKET}, count(*) FROM audit_log WHERE action = 'agent.retrieve' AND created_at >= %s GROUP BY 1",
-            (step, since),
+            f"SELECT {BUCKET}, count(*) FROM audit_log WHERE action = 'agent.retrieve' AND created_at >= %s "
+            "AND actor_id !~ %s GROUP BY 1",
+            (step, since, PEOPLE),
         )
         return _named(("at", "count"), rows)
 
     async def tool_runs(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT tool, status, extract(epoch FROM completed_at - created_at)::float FROM tool_actions "
-            "WHERE created_at >= %s",
-            (since,),
+            "WHERE created_at >= %s AND user_id !~ %s",
+            (since, PEOPLE),
         )
         return _named(("tool", "status", "seconds"), rows)
 
     async def askers(self, since: datetime) -> dict[str, int]:
         return await self._counts(
-            "SELECT actor_id, count(*) FROM audit_log WHERE action = 'agent.retrieve' AND created_at >= %s GROUP BY 1",
-            (since,),
+            "SELECT actor_id, count(*) FROM audit_log WHERE action = 'agent.retrieve' AND created_at >= %s "
+            "AND actor_id !~ %s GROUP BY 1",
+            (since, PEOPLE),
         )
 
     async def cache_totals(self) -> dict[str, Any]:
@@ -74,25 +78,30 @@ class PostgresInsights:
 
     async def handoffs(self, since: datetime) -> int:
         (count,) = await self._one(
-            "SELECT count(*) FROM tickets WHERE handoff_run_id IS NOT NULL AND created_at >= %s", (since,)
+            "SELECT count(*) FROM tickets WHERE handoff_run_id IS NOT NULL AND created_at >= %s AND requester_id !~ %s",
+            (since, PEOPLE),
         )
         return count
 
     async def open_tickets(self) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT ticket_id::text, title, priority, status, assignee_id, created_at FROM tickets "
-            "WHERE status <> 'RESOLVED'"
+            "WHERE status <> 'RESOLVED' AND requester_id !~ %s",
+            (PEOPLE,),
         )
         return _named(("ticket_id", "title", "priority", "status", "assignee_id", "created_at"), rows)
 
     async def opened_tickets(self, since: datetime) -> list[datetime]:
-        return [row[0] for row in await self._rows("SELECT created_at FROM tickets WHERE created_at >= %s", (since,))]
+        rows = await self._rows(
+            "SELECT created_at FROM tickets WHERE created_at >= %s AND requester_id !~ %s", (since, PEOPLE)
+        )
+        return [row[0] for row in rows]
 
     async def resolved_tickets(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT priority, assignee_id, created_at, updated_at FROM tickets "
-            "WHERE status = 'RESOLVED' AND updated_at >= %s",
-            (since,),
+            "WHERE status = 'RESOLVED' AND updated_at >= %s AND requester_id !~ %s",
+            (since, PEOPLE),
         )
         return _named(("priority", "assignee_id", "created_at", "resolved_at"), rows)
 
@@ -100,16 +109,17 @@ class PostgresInsights:
         rows = await self._rows(
             "SELECT extract(epoch FROM min(c.created_at) - t.created_at)::float FROM tickets t "
             "JOIN ticket_comments c ON c.ticket_id = t.ticket_id AND c.author_id <> t.requester_id "
-            "WHERE t.created_at >= %s GROUP BY t.ticket_id, t.created_at",
-            (since,),
+            "WHERE t.created_at >= %s AND t.requester_id !~ %s GROUP BY t.ticket_id, t.created_at",
+            (since, PEOPLE),
         )
         return [row[0] for row in rows]
 
     async def approvals_since(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT approval_id::text, requester_id, system, role, status, escalated, decided_by, created_at, "
-            "decided_at FROM approvals WHERE status = 'PENDING' OR created_at >= %s OR decided_at >= %s",
-            (since, since),
+            "decided_at FROM approvals WHERE (status = 'PENDING' OR created_at >= %s OR decided_at >= %s) "
+            "AND requester_id !~ %s",
+            (since, since, PEOPLE),
         )
         keys = (
             "approval_id",
@@ -127,8 +137,8 @@ class PostgresInsights:
     async def grants_since(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT grant_id::text, system, role, requester_id, granted_at, expires_at, revoked_at FROM access_grants "
-            "WHERE revoked_at IS NULL OR granted_at >= %s OR revoked_at >= %s",
-            (since, since),
+            "WHERE (revoked_at IS NULL OR granted_at >= %s OR revoked_at >= %s) AND requester_id !~ %s",
+            (since, since, PEOPLE),
         )
         return _named(("grant_id", "system", "role", "requester_id", "granted_at", "expires_at", "revoked_at"), rows)
 
@@ -138,8 +148,11 @@ class PostgresInsights:
             "CASE WHEN i.status = 'RESOLVED' THEN coalesce((SELECT max(u.created_at) FROM incident_updates u "
             "WHERE u.incident_id = i.incident_id AND u.kind = 'resolved'), i.updated_at) END, "
             "(SELECT min(u.created_at) FROM incident_updates u WHERE u.incident_id = i.incident_id) "
-            "FROM incidents i WHERE i.status = 'OPEN' OR i.created_at >= %s OR i.updated_at >= %s",
-            (since, since),
+            "FROM incidents i WHERE (i.status = 'OPEN' OR i.created_at >= %s OR i.updated_at >= %s) "
+            "AND NOT (EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id = i.incident_id) "
+            "AND NOT EXISTS (SELECT 1 FROM incident_reports r WHERE r.incident_id = i.incident_id "
+            "AND r.reporter_id !~ %s))",
+            (since, since, PEOPLE),
         )
         keys = (
             "incident_id",
@@ -154,7 +167,9 @@ class PostgresInsights:
         return _named(keys, rows)
 
     async def reports_since(self, since: datetime) -> list[datetime]:
-        rows = await self._rows("SELECT created_at FROM incident_reports WHERE created_at >= %s", (since,))
+        rows = await self._rows(
+            "SELECT created_at FROM incident_reports WHERE created_at >= %s AND reporter_id !~ %s", (since, PEOPLE)
+        )
         return [row[0] for row in rows]
 
     async def documents(self) -> list[dict[str, Any]]:
@@ -194,8 +209,9 @@ class PostgresInsights:
             f"AND s.created_at <= h.created_at AND s.created_at > h.created_at - interval '{MATCH_WINDOW}' "
             "ORDER BY s.created_at DESC LIMIT 1) r ON true "
             "WHERE h.action = 'harness.refused-ungrounded' AND h.created_at >= %s "
+            "AND coalesce(h.detail->>'user', r.actor_id, '') !~ %s "
             "ORDER BY h.created_at DESC LIMIT %s",
-            (since, limit),
+            (since, PEOPLE, limit),
         )
         return _named(("run_id", "at", "query", "asked_by"), rows)
 
@@ -225,17 +241,17 @@ class PostgresInsights:
             "SELECT r.run_id, r.at, r.event, EXISTS (SELECT 1 FROM tickets t WHERE t.handoff_run_id = r.run_id) "
             "FROM (SELECT DISTINCT ON (coalesce(detail->>'run_id', audit_id::text)) "
             "coalesce(detail->>'run_id', audit_id::text) AS run_id, created_at AS at, substr(action, 9) AS event "
-            "FROM audit_log WHERE action = ANY(%s) AND created_at >= %s "
+            f"FROM audit_log WHERE action = ANY(%s) AND created_at >= %s AND {ASKED_BY_PERSON} "
             "ORDER BY coalesce(detail->>'run_id', audit_id::text), created_at) r",
-            (OUTCOME_ACTIONS, since),
+            (OUTCOME_ACTIONS, since, PEOPLE),
         )
         return _named(("run_id", "at", "event", "handed_off"), rows)
 
     async def asks(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
             "SELECT actor_id, created_at, detail->>'query' FROM audit_log "
-            "WHERE action = 'agent.retrieve' AND created_at >= %s",
-            (since,),
+            "WHERE action = 'agent.retrieve' AND created_at >= %s AND actor_id !~ %s",
+            (since, PEOPLE),
         )
         return _named(("actor_id", "at", "query"), rows)
 
@@ -243,8 +259,8 @@ class PostgresInsights:
         rows = await self._rows(
             "SELECT requester_id, title, created_at, CASE WHEN status = 'RESOLVED' THEN updated_at END, "
             "handoff_run_id IS NOT NULL FROM tickets "
-            "WHERE created_at >= %s OR (status = 'RESOLVED' AND updated_at >= %s)",
-            (since, since),
+            "WHERE (created_at >= %s OR (status = 'RESOLVED' AND updated_at >= %s)) AND requester_id !~ %s",
+            (since, since, PEOPLE),
         )
         return _named(("requester_id", "title", "created_at", "resolved_at", "handoff"), rows)
 
@@ -254,8 +270,8 @@ class PostgresInsights:
             "a.created_at, a.decided_at, g.granted_at, g.expires_at, g.revoked_at FROM approvals a "
             "LEFT JOIN LATERAL (SELECT granted_at, expires_at, revoked_at FROM access_grants "
             "WHERE run_id = a.run_id AND requester_id = a.requester_id ORDER BY granted_at LIMIT 1) g ON true "
-            "WHERE a.created_at >= %s",
-            (since,),
+            "WHERE a.created_at >= %s AND a.requester_id !~ %s",
+            (since, PEOPLE),
         )
         keys = (
             "requester_id",

@@ -24,7 +24,7 @@ COPY notify ./notify
 COPY governance ./governance
 COPY loadtest ./loadtest
 COPY scripts/warm.py ./scripts/warm.py
-COPY scripts/history.py scripts/seed_history.py ./scripts/
+COPY scripts/history.py scripts/seed_history.py scripts/purge_test_accounts.py ./scripts/
 
 RUN pip install --no-cache-dir .
 

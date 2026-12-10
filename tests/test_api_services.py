@@ -488,6 +488,21 @@ async def test_a_ticket_someone_took_says_who_has_it_and_their_latest_reply() ->
     assert (ticket["status"], ticket["detail"], ticket["open"]) == ("With sam", "Try the left port", True)
 
 
+async def test_the_latest_reply_on_my_requests_says_who_wrote_it() -> None:
+    row = {**ticket_row("1a2b3c4d-0000", "Dock", "OPEN", NOW, None, "resolved"), "latest_reply_by": "sam"}
+
+    class NoIncidents:
+        async def reported_by(self, reporter_id: str, limit: int) -> list[dict[str, object]]:
+            return []
+
+    ticket = (await services.requests_for(ALICE, RequestLog([row], []), NoIncidents(), NOW))[0]
+    assert (ticket["status"], ticket["detail"], ticket["detail_by"]) == (
+        "Waiting on the service desk",
+        "resolved",
+        "sam",
+    )
+
+
 async def test_my_requests_include_tickets_and_incidents_open_ones_first_newest_first() -> None:
     log = RequestLog(
         [
@@ -721,6 +736,23 @@ async def test_a_reply_is_recorded_and_can_resolve_the_ticket() -> None:
         await services.reply_to_ticket(SAM, desk, "t1", "x" * (services.MAX_QUESTION_LENGTH + 1), resolve=False)
 
 
+async def test_a_desk_reply_to_an_unassigned_ticket_assigns_it_to_whoever_replied() -> None:
+    desk = Desk([desk_row("t1", "medium", timedelta(hours=1)), {**desk_row("t2", "medium", timedelta(hours=1))}])
+    desk.rows["t2"]["assignee_id"] = "nina"
+    await services.reply_to_ticket(SAM, desk, "t1", "Looking now.", resolve=False)
+    await services.reply_to_ticket(SAM, desk, "t2", "Covering for nina.", resolve=False)
+    assert desk.assigned == [("t1", "sam")]
+
+
+@pytest.mark.parametrize("text", ["resolved", "Fixed.", " done! ", "Closed", "solved"])
+async def test_a_reply_cannot_close_a_ticket_by_saying_so_only_resolve_does(text: str) -> None:
+    desk = Desk([desk_row("t1", "medium", timedelta(hours=1))])
+    with pytest.raises(services.InvalidQuestionError, match="Reply and resolve"):
+        await services.reply_to_ticket(SAM, desk, "t1", text, resolve=False)
+    await services.reply_to_ticket(SAM, desk, "t1", text, resolve=True)
+    assert desk.comments == [("t1", "sam", text.strip(), "RESOLVED")]
+
+
 async def test_a_reply_to_a_resolved_ticket_is_refused() -> None:
     desk = Desk([desk_row("t1", "medium", timedelta(hours=1), "RESOLVED")])
     with pytest.raises(services.ConflictError):
@@ -770,6 +802,13 @@ async def test_a_requester_answers_in_the_ticket_without_changing_its_status() -
 async def test_my_requests_link_a_ticket_to_its_conversation() -> None:
     item = services._ticket_item({**desk_row("abcdef0123", "medium", timedelta(hours=1)), "latest_reply": None})
     assert item["ticket_id"] == "abcdef0123" and item["id"] == "TKT-abcdef01"
+
+
+async def test_seeded_tickets_on_my_requests_and_the_desk_each_get_their_own_reference() -> None:
+    first, second = "5eed5eed-0a1b-0c2d-8e3f-0000000000a1", "5eed5eed-0a1b-0c2d-8e3f-0000000000b2"
+    rows = [{**desk_row(key, "medium", timedelta(hours=1)), "latest_reply": None} for key in (first, second)]
+    assert [services._ticket_item(row)["id"] for row in rows] == ["TKT-000000a1", "TKT-000000b2"]
+    assert [services._desk_item(row, NOW)["reference"] for row in rows] == ["TKT-000000a1", "TKT-000000b2"]
 
 
 async def test_handing_off_an_answer_opens_a_ticket_with_the_question_and_answer() -> None:

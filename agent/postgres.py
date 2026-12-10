@@ -21,6 +21,7 @@ from common.models import (
     StepPlan,
     ToolCall,
 )
+from common.names import Synthetic
 
 INCIDENT_DEDUP_LOCK = "antara-incident-dedup"
 
@@ -93,9 +94,10 @@ class _Tickets:
     async def find_for_requester(self, reference: str, requester_id: str) -> dict[str, Any] | None:
         row = await (
             await self._conn.execute(
-                "SELECT ticket_id::text, status, title FROM tickets WHERE starts_with(ticket_id::text, %s) "
+                "SELECT ticket_id::text, status, title FROM tickets WHERE (starts_with(ticket_id::text, %s) "
+                "OR (starts_with(ticket_id::text, %s) AND right(ticket_id::text, 8) = %s)) "
                 "AND requester_id = %s ORDER BY created_at DESC LIMIT 1",
-                (reference, requester_id),
+                (reference, f"{Synthetic.UUID_PREFIX}-", reference, requester_id),
             )
         ).fetchone()
         return None if row is None else {"ticket_id": row[0], "status": row[1], "title": row[2]}

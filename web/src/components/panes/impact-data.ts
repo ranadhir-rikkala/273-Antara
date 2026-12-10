@@ -13,7 +13,7 @@ export type Impact = {
   assumptions: { minutes_per_ticket: number; minutes_per_approval: number; minutes_per_provision: number; hourly_cost: number; approval_sla_hours: number };
   synthetic_share: number;
   period: Span;
-  hero: { hours_saved: number; money_saved: number; deflection_rate: number | null; time_to_access_seconds: number | null };
+  hero: { hours_saved: number; money_saved: number; deflection_rate: number | null; time_to_access_seconds: number | null; period: Span };
   savings: {
     tickets_avoided: number; auto_approvals: number; access_provisioned: number;
     hours: { tickets: number; approvals: number; provisioning: number }; hours_total: number; money: number;

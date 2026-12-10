@@ -6,7 +6,7 @@ import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@
 import { requestTone, usePreview, type RequestItem } from "@/components/preview";
 import { api } from "@/lib/api";
 import { DATE_TIME, leaseText, minutesAgo } from "@/lib/antara";
-import { usePolled } from "@/lib/session";
+import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export type { RequestItem };
@@ -19,6 +19,11 @@ const KINDS = {
   incident: { name: "Incident", icon: SirenIcon, label: "Latest update" },
 };
 
+function detailLabel(item: RequestItem, label: string, user: string): string {
+  if (!item.detail_by) return label;
+  return item.detail_by === user ? "Your latest reply" : `Latest reply from ${item.detail_by}`;
+}
+
 export function useRequests() {
   return usePolled(() => api<RequestItem[]>("/me/requests"));
 }
@@ -27,6 +32,7 @@ export function RequestsPage() {
   const [show, setShow] = useState<"all" | "open">("all");
   const { data: items, error } = useRequests();
   const { openRequest } = usePreview();
+  const user = useSession().identity?.user || "";
   const shown = (items || []).filter((item) => show === "all" || item.open);
 
   return (
@@ -56,7 +62,7 @@ export function RequestsPage() {
                     </div>
                     {item.detail && (
                       <p className="text-muted-foreground line-clamp-2 text-sm">
-                        <span className="text-faint">{kind.label}: </span>
+                        <span className="text-faint">{detailLabel(item, kind.label, user)}: </span>
                         {item.detail}
                       </p>
                     )}

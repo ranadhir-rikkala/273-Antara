@@ -20,6 +20,7 @@ OPEN = ("OPEN",)
 DECIDED = ("ACCEPTED", "DISMISSED", "AUTO_APPLIED", "RESOLVED", "FAILED")
 STATUSES = {"open": OPEN, "decided": DECIDED}
 CATEGORIES = ("access", "drift")
+SEVERITIES = ("high", "medium", "low")
 TRAIL_KINDS = {
     "governance": ("governance.",),
     "reviews": ("review.",),
@@ -203,16 +204,25 @@ async def recommendations(
     return [present(row, user, directory) for row in rows if visible(user, row, directory)]
 
 
+def _tally(user: UserContext, rows: list[Row], directory: Mapping[str, DirectoryEntry]) -> Row:
+    return {
+        "open": len(rows),
+        "actionable": sum(blocker(user, row, directory) is None for row in rows),
+        "by_severity": {level: sum(row["severity"] == level for row in rows) for level in SEVERITIES},
+    }
+
+
 async def overview(user: UserContext, store: Inbox, people: Directory) -> Row:
     _viewer(user)
     directory = await _directory(people)
-    rows = [row for row in await store.recommendations(OPEN, None, LIMIT) if visible(user, row, directory)]
+    tabs = {}
+    for name in CATEGORIES:
+        rows = [row for row in await store.recommendations(OPEN, name, LIMIT) if visible(user, row, directory)]
+        tabs[name] = _tally(user, rows, directory)
     scan = await store.last_scan()
     return {
-        "open": len(rows),
-        "by_severity": {level: sum(row["severity"] == level for row in rows) for level in ("high", "medium", "low")},
-        "by_category": {name: sum(row["category"] == name for row in rows) for name in CATEGORIES},
-        "actionable": sum(blocker(user, row, directory) is None for row in rows),
+        "open": sum(tab["open"] for tab in tabs.values()),
+        **tabs,
         "last_scan": {key: _iso(value) for key, value in scan.items()} if scan else None,
         "permissions": {
             "act": is_admin(user) or MANAGERS in user.groups,

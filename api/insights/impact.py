@@ -14,7 +14,7 @@ from common.names import POLICY_APPROVER
 VIEWERS = frozenset({"managers", "security-leads", "operators", "executives", "auditors"})
 DAY = timedelta(days=1)
 WEEK = timedelta(days=7)
-COMPARE = timedelta(days=14)
+COMPARE = WEEK
 LEASE_GRACE = timedelta(minutes=5)
 PRIVILEGED_ROLES = frozenset({"write", "admin", "owner"})
 APPROVED = frozenset({"APPROVED", "GRANTED"})
@@ -136,6 +136,21 @@ def questions(runs: list[Row], period: Period) -> dict[str, Any]:
     }
 
 
+def solved_without_ticket(runs: list[Row], period: Period) -> dict[str, Any]:
+    asked = questions(runs, period)
+    return {
+        "rate": asked["deflection_rate"],
+        "solved": asked["ai_resolved"],
+        "questions": asked["questions"],
+        "handoffs": asked["handoffs"],
+    }
+
+
+def time_to_access(requests: list[Row], period: Period) -> dict[str, Any]:
+    granted = [row for row in requests if period.holds(row["created_at"]) and row["granted_at"] is not None]
+    return spread([(row["granted_at"] - row["created_at"]).total_seconds() for row in granted])
+
+
 def tickets(rows: list[Row], period: Period) -> dict[str, Any]:
     opened = [row for row in rows if period.holds(row["created_at"])]
     resolved = [row for row in rows if period.holds(row["resolved_at"])]
@@ -177,7 +192,7 @@ def access(rows: list[Row], period: Period, sla: timedelta) -> dict[str, Any]:
         "auto_removed": sum(_lease_ended(row) for row in granted),
         "auto_approval_rate": ratio(auto, len(inside)),
         "within_sla_rate": ratio(sum(_on_time(row, sla) for row in settled), len(settled)),
-        "time_to_access_seconds": spread([(row["granted_at"] - row["created_at"]).total_seconds() for row in granted]),
+        "time_to_access_seconds": time_to_access(rows, period),
     }
 
 
@@ -276,11 +291,15 @@ def measure(evidence: Evidence, period: Period, assume: Assumptions) -> dict[str
     }
 
 
+def last_week(now: datetime) -> Period:
+    return Period(now - WEEK, now)
+
+
 def headline(evidence: Evidence, period: Period, assume: Assumptions) -> dict[str, Any]:
     figures = measure(evidence, period, assume)
     return {
-        "deflection_rate": figures["questions"]["deflection_rate"],
-        "time_to_access_seconds": figures["access"]["time_to_access_seconds"]["median"],
+        "deflection_rate": solved_without_ticket(evidence.runs, period)["rate"],
+        "time_to_access_seconds": time_to_access(evidence.requests, period)["median"],
         "auto_approval_rate": figures["access"]["auto_approval_rate"],
         "within_sla_rate": figures["access"]["within_sla_rate"],
         "resolve_seconds": figures["tickets"]["resolve_seconds"]["median"],
@@ -396,6 +415,7 @@ async def impact(
     whole = measure(evidence, span, assume)
     people = max(await store.headcount(), whole["active"])
     weekly = weekly_active(evidence, now)
+    recent = last_week(now)
     return {
         "assumptions": asdict(assume),
         "synthetic_share": ratio(marked["synthetic"], marked["total"]) or 0.0,
@@ -403,8 +423,9 @@ async def impact(
         "hero": {
             "hours_saved": whole["savings"]["hours_total"],
             "money_saved": whole["savings"]["money"],
-            "deflection_rate": whole["questions"]["deflection_rate"],
-            "time_to_access_seconds": whole["access"]["time_to_access_seconds"]["median"],
+            "deflection_rate": solved_without_ticket(evidence.runs, recent)["rate"],
+            "time_to_access_seconds": time_to_access(evidence.requests, recent)["median"],
+            "period": recent.dated(),
         },
         "savings": whole["savings"],
         "resolution": {**whole["questions"], "tickets": whole["tickets"]},
@@ -418,7 +439,26 @@ async def impact(
         },
         "hygiene": whole["hygiene"],
         "funnels": funnels(whole),
-        "before_after": compare(evidence, Period(span.start, span.start + COMPARE), Period(now - COMPARE, now), assume),
+        "before_after": compare(evidence, Period(span.start, span.start + COMPARE), recent, assume),
         "topics": topics(evidence, span),
         "trends": trends(evidence, win, span, assume),
+    }
+
+
+async def current(store: ImpactStats, now: datetime) -> dict[str, Any]:
+    period = last_week(now)
+    evidence = Evidence(
+        runs=await store.question_runs(period.start),
+        asks=await store.asks(period.start),
+        tickets=[],
+        requests=await store.access_requests(period.start),
+        grants=[],
+    )
+    weekly = weekly_active(evidence, now)
+    return {
+        "period": period.dated(),
+        "solved_without_ticket": solved_without_ticket(evidence.runs, period),
+        "time_to_access_seconds": time_to_access(evidence.requests, period),
+        "weekly_active": weekly,
+        "people": max(await store.headcount(), weekly),
     }

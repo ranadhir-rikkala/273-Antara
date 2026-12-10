@@ -14,7 +14,7 @@ from scripts.history import DAYS, GROUPS_KEY, MIN_DAYS, SEED, History, counts, g
 
 DESCRIPTION = f"""Write about 90 days of synthetic Northwind Ledger history for the Impact page.
 
-The history covers thirteen Northwind Ledger people: questions and answers, guardrail events, tool actions,
+The history covers all 29 Northwind Ledger people: questions and answers, guardrail events, tool actions,
 tickets with comments, approvals with routes and decisions, access grants with leases and
 revocations, incidents with reports, and answer-cache hits. It has weekday and working-hour
 seasonality, an adoption S-curve, deflection rising from about 35% to about 70%, more policy

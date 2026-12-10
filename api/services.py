@@ -1,5 +1,6 @@
 import asyncio
 import re
+import string
 import uuid
 from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -34,8 +35,10 @@ from common.models import (
     UserContext,
     VersionStatus,
 )
+from common.names import ticket_reference
 
 APPROVER_GROUP = "managers"
+CLOSING_WORDS = frozenset({"resolved", "fixed", "done", "closed", "solved", "complete", "completed", "sorted"})
 ESCALATION_GROUP = "security-leads"
 DEFAULT_TITLE = "document"
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
@@ -619,12 +622,13 @@ def _ticket_status(row: dict[str, Any]) -> str:
 def _ticket_item(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "kind": "ticket",
-        "id": f"TKT-{row['ticket_id'][:8]}",
+        "id": ticket_reference(row["ticket_id"]),
         "ticket_id": row["ticket_id"],
         "title": row["title"],
         "status": _ticket_status(row),
         "open": row["status"] not in {"RESOLVED", "CLOSED"},
         "detail": row.get("latest_reply"),
+        "detail_by": row.get("latest_reply_by"),
         "updated_at": row["updated_at"].isoformat(),
         "expires_at": None,
     }
@@ -667,7 +671,7 @@ def _desk_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
     due = row["created_at"] + SLA.get(str(row["priority"]), SLA[HANDOFF_PRIORITY])
     return {
         **{key: value for key, value in row.items() if key not in {"created_at", "updated_at", "comments"}},
-        "reference": f"TKT-{str(row['ticket_id'])[:8]}",
+        "reference": ticket_reference(row["ticket_id"]),
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
         "due_at": due.isoformat(),
@@ -744,11 +748,20 @@ async def assign_ticket(
     await desk.assign(ticket_id, assignee_id)
 
 
+def _only_says_closed(reply: str) -> bool:
+    return reply.strip(string.punctuation + string.whitespace).lower() in CLOSING_WORDS
+
+
 async def reply_to_ticket(user: UserContext, desk: TicketDesk, ticket_id: str, text: str, resolve: bool) -> None:
     _require_desk(user)
     reply = clean_question(text)
-    if (await _open_ticket(desk, ticket_id))["status"] == "RESOLVED":
+    ticket = await _open_ticket(desk, ticket_id)
+    if ticket["status"] == "RESOLVED":
         raise ConflictError("This ticket is already resolved")
+    if not resolve and _only_says_closed(reply):
+        raise InvalidQuestionError("A reply keeps the ticket open. Use Reply and resolve to close it")
+    if ticket.get("assignee_id") is None:
+        await desk.assign(ticket_id, user.user_id)
     await desk.comment(ticket_id, user.user_id, reply, "RESOLVED" if resolve else None)
 
 
@@ -761,7 +774,7 @@ async def hand_off(
     title = f"Help with: {shorten(asked, HANDOFF_TITLE_CHARS, placeholder='…')}"
     description = f"{user.user_id} asked: {asked}\n\nThe assistant answered: {state.answer or '(no answer)'}"
     ticket_id = await desk.handoff(run_id, user.user_id, title, description, HANDOFF_PRIORITY)
-    return {"ticket_id": ticket_id, "reference": f"TKT-{ticket_id[:8]}"}
+    return {"ticket_id": ticket_id, "reference": ticket_reference(ticket_id)}
 
 
 async def _read_or_none[T](call: Awaitable[T]) -> T | None:

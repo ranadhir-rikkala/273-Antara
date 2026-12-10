@@ -90,3 +90,13 @@ async def test_impact_rejects_other_windows_and_impossible_assumptions(client: h
     assert wrong.status_code == 422 and "30d, 90d" in wrong.json()["detail"]
     for name, value in (("hourly_cost", -1), ("minutes_per_ticket", 9999), ("approval_sla_hours", 0)):
         assert (await client.get("/insights/impact", params={name: value}, headers=CAROL)).status_code == 422
+
+
+async def test_the_headline_numbers_answer_the_desk_and_leaders_but_not_employees(client: httpx.AsyncClient) -> None:
+    for headers in (SAM, CAROL, MAYA, UMA):
+        response = await client.get("/insights/now", headers=headers)
+        assert response.status_code == 200
+        assert {"period", "solved_without_ticket", "time_to_access_seconds", "weekly_active", "people"} <= set(
+            response.json()
+        )
+    assert (await client.get("/insights/now", headers=ALICE)).status_code == 403

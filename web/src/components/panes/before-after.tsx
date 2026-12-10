@@ -24,7 +24,7 @@ function Comparison({ data }: { data: Impact }) {
   const { before, after, metrics } = data.before_after;
   return (
     <table className="w-full text-sm">
-      <caption className="sr-only">Each measure in the first two weeks and the last two weeks of the window</caption>
+      <caption className="sr-only">Each measure in the first week and the last 7 days of the window</caption>
       <thead className="text-faint text-xs">
         <tr>
           <th scope="col" className="pb-2 text-start font-normal">Measure</th>
@@ -54,7 +54,7 @@ function BeforeAfterPane({ className }: { className?: string }) {
     <Pane
       className={className}
       title="Before and after"
-      why="The same measures in the first and last two weeks of the window, so the change shows the trend rather than a single good day."
+      why="The same measures in the first week of the window and the last 7 days, so the change shows the trend rather than a single good day."
       empty={(data) => (data.before_after.metrics.every((item) => item.before == null && item.after == null) ? "Not enough history to compare yet." : null)}
     >
       {(data) => <div className="-mx-1 overflow-x-auto px-1"><Comparison data={data} /></div>}

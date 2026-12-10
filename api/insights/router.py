@@ -121,6 +121,18 @@ def assumptions(
     )
 
 
+def headline_viewer(user: UserContext = Depends(current_user)) -> UserContext:
+    if not (services.can_view(user) or impact.can_view(user)):
+        raise HTTPException(status_code=403, detail="Headline numbers are for the desk, leaders and auditors")
+    return user
+
+
+@router.get("/now", dependencies=[Depends(headline_viewer)])
+async def headline_now(stats: PostgresInsights = Depends(store)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return {"generated_at": now.isoformat(), **await impact.current(stats, now)}
+
+
 @router.get("/impact", dependencies=[Depends(leader)])
 async def business_impact(
     win: impact.ImpactWindow = Depends(impact_window),
