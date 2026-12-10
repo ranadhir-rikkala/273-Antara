@@ -1,4 +1,4 @@
-import { ActionBarPrimitive, AuiIf, MessagePrimitive, useAuiState } from "@assistant-ui/react";
+import { ActionBarPrimitive, AuiIf, MessagePrimitive, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, ShieldIcon, UserRoundIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type FC } from "react";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
@@ -8,7 +8,7 @@ import { usePreview } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ApiError, api, postJson } from "@/lib/api";
-import { HELD, citedDocuments, duration, harnessChecks, readable, snippet, sleep, type Check, type RunState } from "@/lib/antara";
+import { HELD, citedDocuments, duration, harnessChecks, readable, snippet, sleep, type Check, type Clarify, type RunState } from "@/lib/antara";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { ChatItem } from "./use-antara-chat";
@@ -46,6 +46,7 @@ export const AntaraAssistantMessage: FC = () => {
               )}
             </div>
           )}
+          {item?.phase === "done" && item.state?.clarify && <QuickReplies clarify={item.state.clarify} />}
           {item?.state && <StatusChips item={item} state={item.state} />}
           {item?.state && <Sources state={item.state} />}
           {item?.state?.approval_id && item.runId && <RequestCard runId={item.runId} status={item.state.status} />}
@@ -98,6 +99,35 @@ const StatusChips: FC<{ item: ChatItem; state: RunState }> = ({ item, state }) =
     <div className="meta flex flex-wrap gap-1.5">
       {chips.map(([label, tone]) => (
         <StatusBadge key={label} tone={tone}>{label}</StatusBadge>
+      ))}
+    </div>
+  );
+};
+
+const RISK_TONE: Record<string, Tone> = { low: "good", medium: "warn", high: "bad" };
+
+const QuickReplies: FC<{ clarify: Clarify }> = ({ clarify }) => {
+  const last = useAuiState((s) => s.message.isLast);
+  if (!last || !clarify.options.length) return null;
+  return (
+    <div role="group" aria-label={clarify.question} className="quick-replies flex flex-wrap gap-2">
+      {clarify.options.map((option) => (
+        <ThreadPrimitive.Suggestion
+          key={option.value}
+          prompt={option.label}
+          send
+          title={option.detail || undefined}
+          className="quick-reply bg-card text-foreground hover:bg-accent hover:text-primary hover:border-primary/30 focus-visible:border-primary/40 focus-visible:ring-primary/20 inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 py-1.5 text-start text-sm shadow-xs transition-colors outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+        >
+          <span className="font-medium">{option.label}</span>
+          {option.tone ? (
+            <StatusBadge tone={RISK_TONE[option.tone] ?? ""} className="h-5 px-2 text-[0.6875rem]">
+              {option.tone} risk
+            </StatusBadge>
+          ) : (
+            option.detail && <span className="text-muted-foreground text-xs">{option.detail}</span>
+          )}
+        </ThreadPrimitive.Suggestion>
       ))}
     </div>
   );

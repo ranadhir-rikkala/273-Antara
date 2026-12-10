@@ -19,6 +19,9 @@ class ToolSpec:
     needs_description: bool = False
     extract: dict[str, re.Pattern[str]] = field(default_factory=dict)
     justification: str | None = None
+    stated: frozenset[str] = frozenset()
+    synonyms: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    uses_catalog: bool = False
 
 
 TICKET_REFERENCE = re.compile(
@@ -164,6 +167,9 @@ REGISTRY: dict[str, ToolSpec] = {
                 "system": "Which system do you need access to?",
                 "role": "Which access level do you need: read or write?",
             },
+            stated=frozenset({"role"}),
+            synonyms={"read": ("read-only", "readonly", "view"), "write": ("edit", "modify", "upload")},
+            uses_catalog=True,
         ),
     ]
 }
@@ -205,15 +211,24 @@ def genai_tool(name: str, call_id: str) -> dict[str, str]:
     }
 
 
+def inferred_choice(text: str, choices: Any, synonyms: dict[str, tuple[str, ...]]) -> str | None:
+    lowered = text.lower()
+    for choice in choices:
+        if any(re.search(rf"\b{re.escape(word)}\b", lowered) for word in (choice, *synonyms.get(choice, ()))):
+            return choice
+    return None
+
+
 def prepare_arguments(spec: ToolSpec, arguments: Any, question: str) -> tuple[dict[str, Any], list[str]]:
     raw = arguments if isinstance(arguments, dict) else {}
     args = {key: value.strip() if isinstance(value, str) else value for key, value in raw.items()}
-    lowered = question.lower()
+    for name in spec.stated:
+        args.pop(name, None)
     for name, schema in spec.parameters["properties"].items():
         choices = schema.get("enum")
         if not choices or args.get(name) in choices:
             continue
-        inferred = next((choice for choice in choices if re.search(rf"\b{choice}\b", lowered)), None)
+        inferred = inferred_choice(question, choices, spec.synonyms)
         if inferred is not None:
             args[name] = inferred
         elif name in spec.defaults:

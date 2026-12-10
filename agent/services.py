@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from agent import routing
+from agent import clarify, routing
 from agent.guard import REDACTED, redact_secrets, sanitize_passage, unsafe_answer
 from agent.ports import (
     AccessConnector,
@@ -22,7 +22,16 @@ from agent.ports import (
     Retriever,
     ToolUnitOfWork,
 )
-from agent.tools import HANDLERS, REGISTRY, clarifying_question, prepare_arguments, schemas
+from agent.tools import (
+    ACCESS_TARGET,
+    HANDLERS,
+    REGISTRY,
+    ToolSpec,
+    clarifying_question,
+    inferred_choice,
+    prepare_arguments,
+    schemas,
+)
 from agent.triage import (
     CLASSIFY_PROMPT,
     classify_by_rules,
@@ -38,17 +47,23 @@ from common.models import (
     CacheLookupRequest,
     CacheStoreRequest,
     ChunkResult,
+    Clarification,
+    ClarificationReply,
+    ClarifyOption,
     ConversationTurn,
+    DirectoryEntry,
     GenerateRequest,
     IncidentReport,
     IncidentResult,
     Intent,
     ModelTurn,
     Provisioning,
+    Resource,
     RetrieveRequest,
     ToolCall,
     ToolRequest,
     ToolResult,
+    UserContext,
 )
 from common.names import POLICY_APPROVER
 
@@ -102,6 +117,9 @@ DECLINE = re.compile(
 CITATION = re.compile(r"\[\d+\]")
 COPIED_MIN_LENGTH = 40
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+CANCELLED_ANSWER = "OK, I won't go ahead. Nothing was sent."
+NOT_CAUGHT = "I didn't catch that. "
+MIN_REASON = 10
 UNVERIFIED_ANSWER = (
     "I found a relevant document, but I couldn't confirm the exact figures in it. Please check the sources below."
 )
@@ -305,8 +323,194 @@ async def generate(request: GenerateRequest, model: ChatModel, min_score: float 
         return ModelTurn(tool_call=ToolCall(name=function["name"], arguments=arguments))
     arguments, missing = prepare_arguments(spec, arguments, request.question)
     if missing:
-        return ModelTurn(answer=clarifying_question(spec, missing), needs_input=True)
+        return asking(spec.name, missing[0], clarifying_question(spec, missing), arguments, request.question)
     return ModelTurn(tool_call=ToolCall(name=spec.name, arguments=arguments, requires_approval=spec.requires_approval))
+
+
+def asking(
+    tool: str,
+    name: str,
+    question: str,
+    arguments: dict[str, Any],
+    request: str,
+    options: list[ClarifyOption] | None = None,
+) -> ModelTurn:
+    pending = Clarification(tool, name, question, dict(arguments), list(options or []), request)
+    return ModelTurn(answer=question, needs_input=True, clarify=pending)
+
+
+def _from_words(arguments: dict[str, Any], question: str) -> dict[str, Any]:
+    args = dict(arguments)
+    target = ACCESS_TARGET.search(question)
+    args["system"] = target.group(1).strip() if target else ""
+    if clarify.justified(question):
+        args["reason"] = question.strip()
+    else:
+        args.pop("reason", None)
+    lease = clarify.lease_in(question)
+    if lease:
+        args["lease_seconds"] = lease
+    else:
+        args.pop("lease_seconds", None)
+    return args
+
+
+async def settle(
+    turn: ModelTurn, request: GenerateRequest, people: People, resources: Resources, caps: dict[str, int]
+) -> ModelTurn:
+    draft = turn.tool_call or (ToolCall(turn.clarify.tool, turn.clarify.arguments) if turn.clarify else None)
+    spec = REGISTRY.get(draft.name) if draft else None
+    if draft is None or spec is None or not spec.uses_catalog or request.user is None:
+        return turn
+    if not spec.allowed_groups.intersection(request.user.groups):
+        return ModelTurn(tool_call=ToolCall(spec.name, draft.arguments, spec.requires_approval), flags=turn.flags)
+    args = _from_words(draft.arguments, request.question)
+    return await _next_access(spec, args, request.question, request.user, people, resources, caps)
+
+
+def _ask_system(
+    spec: ToolSpec,
+    args: dict[str, Any],
+    request: str,
+    candidates: list[Resource],
+    catalog: list[Resource],
+    person: DirectoryEntry | None,
+) -> ModelTurn:
+    system = str(args.get("system") or "")
+    if len(candidates) == 1:
+        question = f"Did you mean {candidates[0].name}?"
+    elif candidates:
+        question = f"Which {clarify.noun(candidates)} do you mean?"
+    elif system:
+        question = f"I couldn't find {system} in the catalog. Which system do you need?"
+    else:
+        question = "Which system do you need access to?"
+    allowed = [item for item in candidates if routing.eligible_roles(person, item)] or candidates
+    choices = allowed[: clarify.MAX_OPTIONS] or clarify.catalog_choices(catalog, person)
+    return asking(spec.name, "system", question, args, request, clarify.resource_options(choices))
+
+
+async def _next_access(
+    spec: ToolSpec,
+    args: dict[str, Any],
+    request: str,
+    user: UserContext,
+    people: People,
+    resources: Resources,
+    caps: dict[str, int],
+) -> ModelTurn:
+    catalog = await resources.all()
+    person = await people.get(user.user_id)
+    system = str(args.get("system") or "")
+    if system:
+        resource, candidates = clarify.find_resources(system, catalog)
+    else:
+        resource, candidates = routing.match_resource(request, catalog), []
+    if resource is None:
+        return _ask_system(spec, args, request, candidates, catalog, person)
+    if routing.match_resource(system, catalog) is not resource:
+        args["system"] = resource.name
+    manager = await people.get(person.manager_id) if person and person.manager_id else None
+    role = args.get("role")
+    if role not in routing.ROLES:
+        question = f"Do you need read or write access to {resource.name}?"
+        options = clarify.role_options(resource, person, manager, caps)
+        return asking(spec.name, "role", question, args, request, options)
+    call = ToolCall(spec.name, args, requires_approval=spec.requires_approval)
+    if not routing.eligible(person, resource, role):
+        return ModelTurn(tool_call=call)
+    if routing.route_access(person, manager, resource, role).auto_approve:
+        args.setdefault("reason", request)
+        return ModelTurn(tool_call=call)
+    if not str(args.get("reason") or "").strip():
+        question = f"What do you need {resource.name} for? Your approver reads this."
+        return asking(spec.name, "reason", question, args, request)
+    durations = clarify.duration_options(caps[role])
+    if not args.get("lease_seconds") and len(durations) > 1:
+        question = f"How long do you need {role} access to {resource.name}?"
+        return asking(spec.name, "lease_seconds", question, args, request, durations)
+    return ModelTurn(tool_call=call)
+
+
+def _fill_access(
+    spec: ToolSpec,
+    name: str,
+    text: str,
+    picked: str | None,
+    args: dict[str, Any],
+    catalog: list[Resource],
+    caps: dict[str, int],
+) -> bool:
+    filled = False
+    if name == "system":
+        found, candidates = clarify.find_resources(picked or text, catalog)
+        if found or candidates:
+            args["system"] = found.name if found else text
+            filled = True
+    elif name == "role":
+        role = picked or inferred_choice(text, routing.ROLES, spec.synonyms)
+        if role:
+            args["role"] = role
+            filled = True
+    elif name == "reason":
+        if len(text) >= MIN_REASON:
+            args["reason"] = text
+            filled = True
+    else:
+        seconds = int(picked) if picked else clarify.lease_in(text)
+        if seconds:
+            args["lease_seconds"] = min(seconds, caps.get(str(args.get("role")), min(caps.values())))
+            filled = True
+    if filled and args.get("role") not in routing.ROLES:
+        role = inferred_choice(text, routing.ROLES, spec.synonyms)
+        if role:
+            args["role"] = role
+    return filled
+
+
+def _again(pending: Clarification) -> ModelTurn:
+    question = NOT_CAUGHT + pending.question.removeprefix(NOT_CAUGHT)
+    return asking(pending.tool, pending.field, question, pending.arguments, pending.request, pending.options)
+
+
+def _fill_generic(spec: ToolSpec, pending: Clarification, text: str, picked: str | None) -> ModelTurn:
+    args = dict(pending.arguments)
+    if picked:
+        args[pending.field] = picked
+    elif pending.field not in spec.extract:
+        prompt = spec.clarify.get(pending.field)
+        for name in spec.parameters.get("required", []):
+            if name == pending.field or (spec.clarify.get(name) == prompt and not str(args.get(name) or "").strip()):
+                args[name] = text
+    args, missing = prepare_arguments(spec, args, f"{pending.request} {text}")
+    if not missing:
+        return ModelTurn(tool_call=ToolCall(spec.name, args, requires_approval=spec.requires_approval))
+    if pending.field in missing:
+        return ModelTurn() if clarify.changes_subject(text) else _again(pending)
+    return asking(spec.name, missing[0], clarifying_question(spec, missing), args, pending.request)
+
+
+async def answer_clarification(
+    reply: ClarificationReply, people: People, resources: Resources, caps: dict[str, int]
+) -> ModelTurn:
+    pending, text = reply.pending, reply.reply.strip()
+    if clarify.cancels(text):
+        return ModelTurn(answer=CANCELLED_ANSWER)
+    spec = REGISTRY.get(pending.tool)
+    if spec is None:
+        return ModelTurn()
+    chosen = text.lower()
+    picked = next((item.value for item in pending.options if chosen in (item.label.lower(), item.value.lower())), None)
+    if picked is None and len(pending.options) == 1 and clarify.affirms(text):
+        picked = pending.options[0].value
+    if not spec.uses_catalog:
+        return _fill_generic(spec, pending, text, picked)
+    if picked is None and text.endswith("?"):
+        return ModelTurn()
+    args = dict(pending.arguments)
+    if not _fill_access(spec, pending.field, text, picked, args, await resources.all(), caps):
+        return ModelTurn() if clarify.changes_subject(text) else _again(pending)
+    return await _next_access(spec, args, pending.request, reply.user, people, resources, caps)
 
 
 async def execute_tool(request: ToolRequest, unit_of_work: ToolUnitOfWork) -> ToolResult:

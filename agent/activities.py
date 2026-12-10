@@ -30,6 +30,7 @@ from common.models import (
     CacheLookupRequest,
     CacheStoreRequest,
     ChunkResult,
+    ClarificationReply,
     GenerateRequest,
     IncidentReport,
     IncidentResult,
@@ -57,12 +58,24 @@ async def retrieve_documents(request: RetrieveRequest) -> list[ChunkResult]:
         return await services.retrieve(request, search_index(db, model), PostgresAuditLog(db))
 
 
+def lease_caps() -> dict[str, int]:
+    return {"read": settings.access_read_seconds, "write": settings.access_write_seconds}
+
+
 @activity.defn(name=Activities.GENERATE)
 async def generate_answer(request: GenerateRequest) -> ModelTurn:
     async with model_session() as model:
         turn = await services.generate(request, model, settings.answer_min_score)
-    await services.record_harness(turn, activity.info().workflow_id, PostgresAuditLog(await pool()))
+    db = await pool()
+    turn = await services.settle(turn, request, PostgresDirectory(db), PostgresResources(db), lease_caps())
+    await services.record_harness(turn, activity.info().workflow_id, PostgresAuditLog(db))
     return turn
+
+
+@activity.defn(name=Activities.ANSWER_CLARIFICATION)
+async def answer_clarification(reply: ClarificationReply) -> ModelTurn:
+    db = await pool()
+    return await services.answer_clarification(reply, PostgresDirectory(db), PostgresResources(db), lease_caps())
 
 
 tracer = trace.get_tracer("antara.tools")
@@ -117,7 +130,7 @@ def live_connectors() -> dict[str, AccessConnector]:
 
 
 def tool_unit_of_work(db: AsyncConnectionPool) -> PostgresToolUnitOfWork:
-    return PostgresToolUnitOfWork(db, {"read": settings.access_read_seconds, "write": settings.access_write_seconds})
+    return PostgresToolUnitOfWork(db, lease_caps())
 
 
 @activity.defn(name=Activities.OPEN_APPROVAL)

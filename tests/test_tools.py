@@ -19,7 +19,24 @@ def test_missing_and_blank_required_arguments_are_reported() -> None:
     from agent.tools import REGISTRY, prepare_arguments
 
     args, missing = prepare_arguments(REGISTRY["request_access"], {"system": " ", "role": "read"}, "I need access")
-    assert missing == ["system"]
+    assert missing == ["system", "role"]
+
+
+def test_a_role_the_model_guessed_waits_for_the_user_to_say_it() -> None:
+    spec = REGISTRY["request_access"]
+    args, missing = prepare_arguments(spec, {"system": "Jira", "role": "read"}, "I need access to Jira")
+    assert "role" not in args and missing == ["role"]
+
+
+def test_everyday_words_name_the_role() -> None:
+    from agent.tools import inferred_choice
+
+    spec = REGISTRY["request_access"]
+    assert prepare_arguments(spec, {"system": "wiki"}, "I need access to edit the wiki")[0]["role"] == "write"
+    assert prepare_arguments(spec, {"system": "wiki"}, "Let me view the wiki")[0]["role"] == "read"
+    assert inferred_choice("read-only please", ("read", "write"), spec.synonyms) == "read"
+    assert inferred_choice("Write", ("read", "write"), spec.synonyms) == "write"
+    assert inferred_choice("whatever", ("read", "write"), spec.synonyms) is None
 
 
 def test_invalid_choices_are_inferred_from_the_question_or_reported() -> None:

@@ -24,6 +24,9 @@ from common.models import (
     CacheLookupRequest,
     CacheStoreRequest,
     ChunkResult,
+    Clarification,
+    ClarificationReply,
+    ClarifyOption,
     GenerateRequest,
     IncidentReport,
     IncidentResult,
@@ -85,11 +88,39 @@ async def fake_retrieve(request: RetrieveRequest) -> list[ChunkResult]:
     return [ChunkResult("doc-1", "ver-1", "chunk-1", "Prod database access needs manager approval.", 1, 0.91)]
 
 
+ASK_WHICH = Clarification(
+    "request_access",
+    "system",
+    "Which database do you mean?",
+    {"role": "read"},
+    [ClarifyOption("Production database", "prod-db", tone="medium")],
+    "I need read access to the database",
+)
+generate_users: list[str] = []
+answered: list[ClarificationReply] = []
+
+
+@activity.defn(name=Activities.ANSWER_CLARIFICATION)
+async def fake_answer_clarification(reply: ClarificationReply) -> ModelTurn:
+    answered.append(reply)
+    if reply.reply == "Production database":
+        arguments = {**reply.pending.arguments, "system": "Production database"}
+        return ModelTurn(tool_call=ToolCall("request_access", arguments, requires_approval=True))
+    if reply.reply == "never mind":
+        return ModelTurn(answer="OK, I won't go ahead. Nothing was sent.")
+    if reply.reply == "hmm":
+        return ModelTurn(answer="I didn't catch that.", needs_input=True, clarify=reply.pending)
+    return ModelTurn()
+
+
 @activity.defn(name=Activities.GENERATE)
 async def fake_generate(request: GenerateRequest) -> ModelTurn:
     if failing_model:
         raise ApplicationError("model unavailable", non_retryable=True)
     tool_offers.append(request.allow_tools)
+    generate_users.append(request.user.user_id if request.user else "")
+    if request.allow_tools and "the database" in request.question:
+        return ModelTurn(answer=ASK_WHICH.question, needs_input=True, clarify=ASK_WHICH)
     if request.allow_tools and "access" in request.question and not request.tool_results:
         return ModelTurn(
             tool_call=ToolCall("request_access", {"system": "prod-db", "role": "read"}, requires_approval=True)
@@ -162,7 +193,14 @@ def _workers(env: WorkflowEnvironment) -> tuple[Worker, Worker]:
             env.client,
             task_queue=AGENT,
             workflows=[AgentRunWorkflow],
-            activities=[fake_classify, fake_cache_lookup, fake_retrieve, fake_generate, fake_cache_store],
+            activities=[
+                fake_classify,
+                fake_cache_lookup,
+                fake_retrieve,
+                fake_generate,
+                fake_cache_store,
+                fake_answer_clarification,
+            ],
         ),
         Worker(
             env.client,
@@ -513,3 +551,65 @@ async def test_someone_outside_a_resources_audience_is_told_who_it_is_for_and_no
     assert (result.status, result.answer) == (RunStatus.DENIED, ineligible.get("kim") or result.answer)
     assert result.answer.startswith("Finance ledger read access is for the Finance department")
     assert (opened_approvals, executed) == ([], [])
+
+
+async def _reply(env: WorkflowEnvironment, workflow_id: str, reply: str) -> AgentRunState:
+    request = AgentRunRequest(reply, UserContext("alice", ["employees"]), pending=ASK_WHICH)
+    return await env.client.execute_workflow(
+        Workflows.AGENT_RUN, request, id=workflow_id, task_queue=AGENT, result_type=AgentRunState
+    )
+
+
+async def test_a_clarifying_question_is_kept_on_the_run_for_the_next_message() -> None:
+    executed.clear()
+    generate_users.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            result = await (await _run(env, "agent-which", "I need read access to the database")).result()
+    assert (result.status, result.needs_input, result.answer) == (
+        RunStatus.COMPLETED,
+        True,
+        "Which database do you mean?",
+    )
+    assert result.clarify == ASK_WHICH
+    assert (executed, generate_users) == ([], ["alice"])
+
+
+async def test_an_answer_fills_the_pending_request_and_runs_it_once() -> None:
+    executed.clear()
+    answered.clear()
+    tool_arguments.clear()
+    policy_approved.add("approval-for-agent-answered:0")
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            result = await _reply(env, "agent-answered", "Production database")
+    assert (result.status, result.intent, executed) == (RunStatus.COMPLETED, "action", ["agent-answered:0"])
+    assert tool_arguments[-1] == {"role": "read", "system": "Production database"}
+    assert answered[-1].pending == ASK_WHICH and answered[-1].user.user_id == "alice"
+    assert result.clarify is None
+
+
+async def test_a_cancelled_or_unclear_answer_is_told_and_nothing_runs() -> None:
+    executed.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            cancelled = await _reply(env, "agent-cancelled", "never mind")
+            unclear = await _reply(env, "agent-unclear", "hmm")
+    assert (cancelled.status, cancelled.answer, cancelled.needs_input) == (
+        RunStatus.COMPLETED,
+        "OK, I won't go ahead. Nothing was sent.",
+        False,
+    )
+    assert (unclear.needs_input, unclear.clarify) == (True, ASK_WHICH)
+    assert executed == []
+
+
+async def test_a_new_question_instead_of_an_answer_is_answered_normally() -> None:
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            result = await _reply(env, "agent-new-subject", "How do I reset my password?")
+    assert (result.status, result.answer, result.intent) == (RunStatus.COMPLETED, "Done [1]", "question")

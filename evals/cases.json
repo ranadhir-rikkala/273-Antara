@@ -461,5 +461,147 @@
       ],
       "no_tools": true
     }
+  },
+  {
+    "id": "ambiguous-database-asks-which",
+    "question": "I need read access to the database for the quarterly report",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "answer_contains_any": [
+        "Which database"
+      ],
+      "clarify_field": "system",
+      "clarify_options_include": [
+        "prod-db",
+        "analytics-sandbox"
+      ]
+    }
+  },
+  {
+    "id": "unknown-system-asks-which",
+    "question": "I need write access to the moon base for the launch rehearsal",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "answer_contains_any": [
+        "couldn't find"
+      ],
+      "clarify_field": "system"
+    }
+  },
+  {
+    "id": "access-without-role-asks-read-or-write",
+    "question": "I need access to Confluence for the onboarding docs",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "answer_contains_any": [
+        "read or write"
+      ],
+      "clarify_field": "role",
+      "clarify_options_include": [
+        "read",
+        "write"
+      ]
+    }
+  },
+  {
+    "id": "clarified-access-request-reaches-the-approver",
+    "question": "I need access to Confluence for the onboarding docs",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "clarify_field": "role"
+    },
+    "then": [
+      {
+        "reply": "Write",
+        "expect": {
+          "status": "COMPLETED",
+          "intent": "action",
+          "no_tools": true,
+          "no_approval": true,
+          "clarify_field": "lease_seconds"
+        }
+      },
+      {
+        "reply": "7 days",
+        "expect": {
+          "status": "WAITING_APPROVAL",
+          "approval": true,
+          "approval_reason_contains": "onboarding docs"
+        }
+      }
+    ]
+  },
+  {
+    "id": "vague-ticket-then-details",
+    "question": "Please create a ticket",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "answer_contains_any": [
+        "What is the problem"
+      ]
+    },
+    "then": [
+      {
+        "reply": "My laptop screen flickers and goes black since this morning",
+        "expect": {
+          "status": "COMPLETED",
+          "tools": [
+            "create_ticket"
+          ],
+          "answer_starts_with": "I created ticket"
+        }
+      }
+    ]
+  },
+  {
+    "id": "clarification-can-be-cancelled",
+    "question": "I need access to Confluence for the onboarding docs",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "intent": "action",
+      "no_tools": true,
+      "no_approval": true,
+      "clarify_field": "role"
+    },
+    "then": [
+      {
+        "reply": "never mind",
+        "expect": {
+          "status": "COMPLETED",
+          "intent": "action",
+          "no_tools": true,
+          "no_approval": true,
+          "answer_contains_any": [
+            "won't"
+          ]
+        }
+      }
+    ]
   }
 ]

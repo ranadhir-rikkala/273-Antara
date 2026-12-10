@@ -193,8 +193,10 @@ export function useAntaraChat(identity: Identity | null) {
         .filter((item) => item.role === "assistant" && item.phase === "done" && item.state?.answer && item.question)
         .slice(-3)
         .map((item) => ({ question: item.question!, answer: item.state!.answer! }));
+      const last = items.findLast((item) => item.role === "assistant");
+      const reply_to = last?.phase === "done" && last.state?.clarify ? last.runId : undefined;
       try {
-        const { run_id, trace_id } = await postJson<{ run_id: string; trace_id: string | null }>("/agent/runs", { question, history });
+        const { run_id, trace_id } = await postJson<{ run_id: string; trace_id: string | null }>("/agent/runs", { question, history, ...(reply_to && { reply_to }) });
         const run: SavedRun = { run_id, trace_id, question, asked: stamp };
         const owner = threadId;
         writeThreads((all) =>

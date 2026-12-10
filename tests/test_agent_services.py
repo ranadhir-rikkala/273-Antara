@@ -113,10 +113,10 @@ async def test_questions_get_a_tool_free_completion() -> None:
 async def test_actions_offer_only_the_named_tools_and_parse_the_call() -> None:
     call = {"tool_calls": [{"function": {"name": "request_access", "arguments": '{"system": "vpn", "role": "read"}'}}]}
     model = FakeModel(tool_message=call)
-    turn = await services.generate(GenerateRequest("I need vpn access", [], tool_names=["request_access"]), model)
+    turn = await services.generate(GenerateRequest("I need vpn read access", [], tool_names=["request_access"]), model)
     assert model.offered_tools == [["request_access"]]
     assert turn.tool_call == ToolCall(
-        "request_access", {"system": "vpn", "role": "read", "reason": "I need vpn access"}, requires_approval=True
+        "request_access", {"system": "vpn", "role": "read", "reason": "I need vpn read access"}, requires_approval=True
     )
 
 

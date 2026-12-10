@@ -9,6 +9,7 @@ CONTRACTS = {"common.models", "common.names", "common.queues"}
 LOGIC = [
     "agent/ports.py",
     "agent/services.py",
+    "agent/clarify.py",
     "agent/guard.py",
     "agent/routing.py",
     "agent/memory.py",

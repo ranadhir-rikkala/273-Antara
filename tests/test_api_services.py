@@ -286,6 +286,17 @@ def test_a_run_is_readable_only_by_the_person_who_asked() -> None:
     assert services.may_read_run(ALICE, AgentRunState(status="COMPLETED")) is False
 
 
+def test_only_the_asker_can_answer_a_runs_question() -> None:
+    from common.models import AgentRunState, Clarification
+
+    question = Clarification("request_access", "role", "Read or write?", {"system": "Jira"})
+    asked = AgentRunState(status="COMPLETED", requester_id="alice", clarify=question)
+    assert services.pending_clarification(ALICE, asked) == question
+    assert services.pending_clarification(BOB, asked) is None
+    assert services.pending_clarification(ALICE, AgentRunState(status="COMPLETED", requester_id="alice")) is None
+    assert services.pending_clarification(ALICE, None) is None
+
+
 def test_a_trace_summary_lists_services_and_called_hosts_and_flags_any_outside_the_cluster() -> None:
     spans = [
         {"service": "agent", "start": 20, "kind": "client", "url": "http://gateway:8080/v1/chat"},
