@@ -73,6 +73,7 @@ include = [
     "agent/guard.py",
     "agent/routing.py",
     "agent/chain.py",
+    "agent/approvals.py",
     "ingest/dispatch.py",
     "api/admission.py",
     "api/surfaces.py",

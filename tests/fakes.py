@@ -9,7 +9,9 @@ from typing import Any
 
 from api.alerts.models import Alert, Contact, Event, Signal
 from common.models import (
+    ApprovalChain,
     ApprovalRoute,
+    ApprovalStep,
     ApprovalSummary,
     BirthrightPolicy,
     CachedAnswer,
@@ -23,6 +25,7 @@ from common.models import (
     Resource,
     RoleChange,
     ScimGroup,
+    StepPlan,
     ToolCall,
 )
 from ingest.services import CorruptDocumentError
@@ -1191,3 +1194,98 @@ class FakeLifecycleStarter:
     ) -> dict[str, Any]:
         self.started.append((kind, after.user_id, source))
         return {"event_id": f"evt-{len(self.started)}"}
+
+
+class FakeApprovalChains:
+    def __init__(self) -> None:
+        self.chains: dict[str, ApprovalChain] = {}
+        self.step_rows: dict[str, list[ApprovalStep]] = {}
+        self.events: list[tuple[str, int | None, str, str, str | None, str]] = []
+        self.sla: dict[tuple[str, int], int] = {}
+        self.lose_race = False
+
+    async def create(self, chain: ApprovalChain, plans: Sequence[StepPlan]) -> None:
+        if chain.request_id in self.chains:
+            return
+        self.chains[chain.request_id] = chain
+        self.step_rows[chain.request_id] = [
+            ApprovalStep(
+                chain.request_id, index, len(plans), plan.kind, plan.approver_id, plan.approver_group, plan.reason
+            )
+            for index, plan in enumerate(plans, start=1)
+        ]
+        self.events.append((chain.request_id, None, "requested", chain.requester_id, None, ""))
+
+    async def get(self, request_id: str) -> ApprovalChain | None:
+        return self.chains.get(request_id)
+
+    async def steps(self, request_id: str) -> list[ApprovalStep]:
+        return copy.deepcopy(self.step_rows.get(request_id, []))
+
+    def _step(self, request_id: str, position: int) -> ApprovalStep:
+        return self.step_rows[request_id][position - 1]
+
+    async def activate(
+        self,
+        request_id: str,
+        position: int,
+        approver_id: str | None,
+        approver_group: str,
+        reason: str,
+        delegated_from: str | None,
+        sla_seconds: int,
+    ) -> bool:
+        step = self._step(request_id, position)
+        if self.lose_race or step.status != "WAITING":
+            return False
+        step.status, step.approver_id, step.approver_group, step.reason = "PENDING", approver_id, approver_group, reason
+        step.delegated_from = delegated_from
+        self.sla[(request_id, position)] = sla_seconds
+        return True
+
+    async def escalate(
+        self, request_id: str, position: int, level: int, escalated_to: str | None, sla_seconds: int
+    ) -> bool:
+        step = self._step(request_id, position)
+        if self.lose_race or step.status != "PENDING" or step.escalation_level >= level:
+            return False
+        step.escalation_level, step.escalated_to = level, escalated_to or step.escalated_to
+        self.sla[(request_id, position)] = sla_seconds
+        return True
+
+    async def expire(self, request_id: str) -> bool:
+        changed = False
+        for step in self.step_rows.get(request_id, []):
+            if step.status in ("WAITING", "PENDING"):
+                step.status, changed = "EXPIRED", True
+        return changed
+
+    async def event(
+        self, request_id: str, position: int | None, kind: str, actor_id: str, target: str | None, note: str
+    ) -> None:
+        self.events.append((request_id, position, kind, actor_id, target, note))
+
+    def decide(self, request_id: str, position: int, user_id: str, approved: bool) -> None:
+        step = self._step(request_id, position)
+        step.status, step.decided_by = ("APPROVED" if approved else "DENIED"), user_id
+
+
+class FakeDelegations:
+    def __init__(self, active: dict[str, str] | None = None) -> None:
+        self.active = dict(active or {})
+
+    async def active_for(self, user_id: str) -> str | None:
+        return self.active.get(user_id)
+
+
+NORTHWIND = (
+    DirectoryEntry("maya", "Maya Chen", "CEO", "Executive", None, ["employees", "managers"]),
+    DirectoryEntry("dave", "Dave Okafor", "CISO", "Security", "maya", ["employees", "managers", "security-leads"]),
+    DirectoryEntry("priya", "Priya Nair", "Security engineer", "Security", "dave", ["employees", "security-leads"]),
+    DirectoryEntry("ravi", "Ravi Menon", "VP Engineering", "Engineering", "maya", ["employees", "managers"]),
+    DirectoryEntry("carol", "Carol Smith", "Engineering manager", "Engineering", "ravi", ["employees", "managers"]),
+    DirectoryEntry("jun", "Jun Park", "Engineering manager", "Engineering", "ravi", ["employees", "managers"]),
+    DirectoryEntry("alice", "Alice Wong", "Backend engineer", "Engineering", "carol", ["employees"]),
+    DirectoryEntry("erin", "Erin Walsh", "SRE", "Engineering", "carol", ["employees", "operators"]),
+    DirectoryEntry("helen", "Helen Brooks", "Head of People", "People", "maya", ["employees", "managers"]),
+)
