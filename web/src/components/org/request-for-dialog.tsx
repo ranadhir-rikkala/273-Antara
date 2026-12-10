@@ -1,10 +1,11 @@
 import { SearchIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ErrorText, StatusBadge, type Tone } from "@/components/page";
+import { ErrorText, Hint, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api, postJson } from "@/lib/api";
+import { lengthHint, MIN_REASON } from "@/lib/hints";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { DirectoryView, Person } from "./model";
@@ -22,6 +23,7 @@ export function RequestForDialog({ person, directory, onClose }: { person: Perso
   const [chosen, setChosen] = useState<Resource | null>(null);
   const [role, setRole] = useState<Role>("read");
   const [reason, setReason] = useState("");
+  const reasonGap = lengthHint(reason, MIN_REASON);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -115,8 +117,10 @@ export function RequestForDialog({ person, directory, onClose }: { person: Perso
                 ))}
               </div>
             )}
-            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder={`Why does ${first} need it? The approver reads this.`} aria-label="Reason" />
+            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder={`Why does ${first} need it? The approver reads this.`} aria-label="Reason" aria-describedby="request-for-reason-hint" />
+            <Hint id="request-for-reason-hint" className="-mt-2">{reasonGap}</Hint>
             <ErrorText>{problem}</ErrorText>
+            <Hint>{chosen ? null : "Pick a resource above"}</Hint>
           </div>
         )}
         <DialogFooter>
@@ -129,7 +133,7 @@ export function RequestForDialog({ person, directory, onClose }: { person: Perso
               <Button variant="ghost" className="rounded-full" onClick={onClose}>
                 Cancel
               </Button>
-              <Button className="rounded-full" disabled={busy || !chosen || reason.trim().length < 10} onClick={submit}>
+              <Button className="rounded-full" disabled={busy || !chosen || !!reasonGap} onClick={submit}>
                 Send request
               </Button>
             </>

@@ -1,12 +1,13 @@
 import { AppWindowIcon, BoxesIcon, CloudIcon, DatabaseIcon, FolderIcon, KeyRoundIcon, NetworkIcon, PlugZapIcon, SearchIcon, ServerIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { RiskMark } from "@/components/num";
-import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge } from "@/components/page";
+import { Empty, ErrorText, Hint, Metric, MetricStrip, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, postJson } from "@/lib/api";
+import { lengthHint, MIN_REASON } from "@/lib/hints";
 import { leaseText } from "@/lib/antara";
 import { slaHours } from "@/lib/approvals";
 import { usePolled, useSession } from "@/lib/session";
@@ -159,6 +160,7 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
   const choices = resource.durations?.[role] ?? [];
   const [lease, setLease] = useState<number | null>(defaultLease(choices));
   const [reason, setReason] = useState("");
+  const reasonGap = lengthHint(reason, MIN_REASON);
   const pick = (next: Role) => {
     setRole(next);
     const options = resource.durations?.[next] ?? [];
@@ -232,7 +234,8 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
                 <span className="text-faint text-xs">The approver may shorten it. It is removed automatically when it ends.</span>
               </div>
             )}
-            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder="Why do you need it? Your approver reads this." aria-label="Reason" />
+            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} rows={3} placeholder="Why do you need it? Your approver reads this." aria-label="Reason" aria-describedby="catalog-reason-hint" />
+            <Hint id="catalog-reason-hint" className="-mt-2">{reasonGap}</Hint>
             <ErrorText>{problem}</ErrorText>
             {waiting && <a className="text-primary text-xs font-medium underline" href="#requests" onClick={onClose}>Open My requests</a>}
           </div>
@@ -243,7 +246,7 @@ function AskDialog({ resource, onClose }: { resource: CatalogResource; onClose: 
           ) : (
             <>
               <Button variant="ghost" className="rounded-full" onClick={onClose}>Cancel</Button>
-              <Button className="rounded-full" disabled={busy || reason.trim().length < 10} onClick={submit}>Send request</Button>
+              <Button className="rounded-full" disabled={busy || !!reasonGap} onClick={submit}>Send request</Button>
             </>
           )}
         </DialogFooter>
