@@ -10,6 +10,7 @@ from agent.triage import classify_by_rules
 from agent.workflows import (
     AccessLeaseWorkflow,
     AgentRunWorkflow,
+    ApprovalChainWorkflow,
     IncidentReportWorkflow,
     RevokeAccessWorkflow,
     VerifyAccessWorkflow,
@@ -33,6 +34,8 @@ from common.models import (
     ModelTurn,
     RetrieveRequest,
     RunStatus,
+    StepRef,
+    StepTicket,
     ToolCall,
     ToolRequest,
     ToolResult,
@@ -177,6 +180,39 @@ async def fake_escalate_approval(approval_id: str) -> None:
     escalations.append(approval_id)
 
 
+SLA = 120
+chain_lengths: dict[str, int] = {}
+activations: dict[str, int] = {}
+step_escalations: list[tuple[str, int]] = []
+
+
+@activity.defn(name=Activities.OPEN_APPROVAL_CHAIN)
+async def fake_open_approval_chain(request: ApprovalOpenRequest) -> str:
+    opened_approvals.append(request.approval_key)
+    return f"approval-for-{request.approval_key}"
+
+
+@activity.defn(name=Activities.ACTIVATE_STEP)
+async def fake_activate_step(request_id: str) -> StepTicket | None:
+    total = chain_lengths.get(request_id, 1)
+    activations[request_id] = activations.get(request_id, 0) + 1
+    position = activations[request_id]
+    return StepTicket(position, total, SLA) if position <= total else None
+
+
+@activity.defn(name=Activities.ESCALATE_STEP)
+async def fake_escalate_step(ref: StepRef) -> StepTicket:
+    earlier = [entry for entry in step_escalations if entry == (ref.request_id, ref.position)]
+    step_escalations.append((ref.request_id, ref.position))
+    escalations.append(ref.request_id)
+    return StepTicket(ref.position, chain_lengths.get(ref.request_id, 1), 0 if earlier else SLA)
+
+
+@activity.defn(name=Activities.EXPIRE_CHAIN)
+async def fake_expire_chain(request_id: str) -> None:
+    expirations.append(request_id)
+
+
 async def _run(env: WorkflowEnvironment, workflow_id: str, question: str, user: UserContext | None = None):
     return await env.client.start_workflow(
         Workflows.AGENT_RUN,
@@ -187,11 +223,12 @@ async def _run(env: WorkflowEnvironment, workflow_id: str, question: str, user: 
     )
 
 
-def _workers(env: WorkflowEnvironment) -> tuple[Worker, Worker]:
+def _workers(env: WorkflowEnvironment, cached: int = 1000) -> tuple[Worker, Worker]:
     return (
         Worker(
             env.client,
             task_queue=AGENT,
+            max_cached_workflows=cached,
             workflows=[AgentRunWorkflow],
             activities=[
                 fake_classify,
@@ -205,8 +242,13 @@ def _workers(env: WorkflowEnvironment) -> tuple[Worker, Worker]:
         Worker(
             env.client,
             task_queue=TOOLS,
-            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow],
+            max_cached_workflows=cached,
+            workflows=[IncidentReportWorkflow, AccessLeaseWorkflow, ApprovalChainWorkflow],
             activities=[
+                fake_open_approval_chain,
+                fake_activate_step,
+                fake_escalate_step,
+                fake_expire_chain,
                 fake_revoke_access,
                 fake_execute_tool,
                 fake_check_eligibility,
@@ -613,3 +655,97 @@ async def test_a_new_question_instead_of_an_answer_is_answered_normally() -> Non
         async with agent_worker, tools_worker:
             result = await _reply(env, "agent-new-subject", "How do I reset my password?")
     assert (result.status, result.answer, result.intent) == (RunStatus.COMPLETED, "Done [1]", "question")
+
+
+async def test_a_two_step_request_waits_for_both_approvers_and_names_them() -> None:
+    executed.clear()
+    tool_arguments.clear()
+    chain_lengths["approval-for-agent-two-step:0"] = 2
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            handle = await _run(env, "agent-two-step", "I need access to payroll please")
+            week = ApprovalDecision(approved=True, approver_id="carol", lease_seconds=7 * 86400)
+            await handle.signal(Signals.APPROVAL, week)
+            await env.sleep(timedelta(seconds=30))
+            assert executed == []
+            assert (await handle.query(Queries.STATE, result_type=AgentRunState)).status == RunStatus.WAITING_APPROVAL
+            day = ApprovalDecision(approved=True, approver_id="helen", lease_seconds=86400)
+            await handle.signal(Signals.APPROVAL, day)
+            result = await handle.result()
+    assert result.status == RunStatus.COMPLETED
+    assert "after carol and helen approved it" in result.answer
+    assert executed == ["agent-two-step:0"]
+    assert tool_arguments[-1]["lease_seconds"] == 86400
+    assert activations["approval-for-agent-two-step:0"] == 3
+
+
+async def test_a_denial_at_the_first_step_ends_the_chain_without_the_tool() -> None:
+    executed.clear()
+    chain_lengths["approval-for-agent-deny-first:0"] = 2
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            handle = await _run(env, "agent-deny-first", "I need access to payroll please")
+            await handle.signal(Signals.APPROVAL, ApprovalDecision(approved=False, approver_id="carol"))
+            result = await handle.result()
+    assert (result.status, executed) == (RunStatus.DENIED, [])
+    assert activations["approval-for-agent-deny-first:0"] == 1
+
+
+async def test_an_overdue_step_escalates_on_a_durable_timer_then_to_security_leads_then_expires() -> None:
+    expirations.clear()
+    step_escalations.clear()
+    executed.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env)
+        async with agent_worker, tools_worker:
+            started = await env.get_current_time()
+            handle = await _run(env, "agent-ladder", "I need access to prod-db please")
+            await env.sleep(timedelta(seconds=SLA - 10))
+            assert step_escalations == []
+            await env.sleep(timedelta(seconds=20))
+            assert step_escalations == [("approval-for-agent-ladder:0", 1)]
+            assert (await handle.query(Queries.STATE, result_type=AgentRunState)).status == RunStatus.ESCALATED
+            await env.sleep(timedelta(seconds=SLA))
+            assert step_escalations == [("approval-for-agent-ladder:0", 1)] * 2
+            result = await handle.result()
+            elapsed = await env.get_current_time() - started
+    assert step_escalations == [("approval-for-agent-ladder:0", 1)] * 2
+    assert (result.status, result.escalated, executed) == (RunStatus.EXPIRED, True, [])
+    assert expirations == ["approval-for-agent-ladder:0"]
+    assert elapsed >= timedelta(hours=24)
+
+
+async def test_an_approval_sent_while_every_worker_is_down_is_delivered_when_one_returns() -> None:
+    executed.clear()
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent_worker, tools_worker = _workers(env, cached=0)
+        async with agent_worker, tools_worker:
+            handle = await _run(env, "agent-downtime", "I need access to prod-db please")
+            await env.sleep(timedelta(seconds=5))
+            assert (await handle.query(Queries.STATE, result_type=AgentRunState)).status == RunStatus.WAITING_APPROVAL
+        await handle.signal(Signals.APPROVAL, ApprovalDecision(approved=True, approver_id="carol"))
+        agent_worker, tools_worker = _workers(env, cached=0)
+        async with agent_worker, tools_worker:
+            result = await handle.result()
+    assert (result.status, executed) == (RunStatus.COMPLETED, ["agent-downtime:0"])
+
+
+async def test_a_role_change_chain_runs_on_its_own_workflow() -> None:
+    chain_lengths["chg-7"] = 2
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        _, tools_worker = _workers(env)
+        async with tools_worker:
+            handle = await env.client.start_workflow(
+                Workflows.APPROVAL_CHAIN, "chg-7", id="role-change-chg-7", task_queue=TOOLS, result_type=str
+            )
+            await handle.signal(Signals.APPROVAL, ApprovalDecision(approved=True, approver_id="carol"))
+            await handle.signal(Signals.APPROVAL, ApprovalDecision(approved=True, approver_id="priya"))
+            approved = await handle.result()
+            denied_handle = await env.client.start_workflow(
+                Workflows.APPROVAL_CHAIN, "chg-8", id="role-change-chg-8", task_queue=TOOLS, result_type=str
+            )
+            await denied_handle.signal(Signals.APPROVAL, ApprovalDecision(approved=False, approver_id="carol"))
+            denied = await denied_handle.result()
+    assert (approved, denied) == ("approved", "denied")

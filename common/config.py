@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     lifecycle_principal_template: str = "persona-{user_id}@antara-273-gke.iam.gserviceaccount.com"
     scim_token: str = ""
     scim_group_roles: dict[str, str] = {}
+    approval_step_sla_seconds: int = 120
 
     cache_similarity: float = 0.95
     cache_ttl_hours: int = 7 * 24

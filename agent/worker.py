@@ -4,16 +4,20 @@ from datetime import timedelta
 from temporalio.worker import Worker
 
 from agent.activities import (
+    activate_approval_step,
     answer_clarification,
     apply_policy,
     check_eligibility,
     classify_request,
     escalate_approval,
+    escalate_approval_step,
     execute_tool,
     expire_approval,
+    expire_approval_chain,
     generate_answer,
     lookup_cached_answer,
     open_approval,
+    open_approval_chain,
     report_incident,
     retrieve_documents,
     revoke_access,
@@ -23,6 +27,7 @@ from agent.activities import (
 from agent.workflows import (
     AccessLeaseWorkflow,
     AgentRunWorkflow,
+    ApprovalChainWorkflow,
     IncidentReportWorkflow,
     RevokeAccessWorkflow,
     VerifyAccessWorkflow,
@@ -49,6 +54,7 @@ async def main() -> None:
                 JoinerWorkflow,
                 MoverWorkflow,
                 LeaverWorkflow,
+                ApprovalChainWorkflow,
             ],
             activities=[
                 revoke_access,
@@ -61,6 +67,10 @@ async def main() -> None:
                 verify_access,
                 check_eligibility,
                 *LIFECYCLE_ACTIVITIES,
+                open_approval_chain,
+                activate_approval_step,
+                escalate_approval_step,
+                expire_approval_chain,
             ],
             max_concurrent_activities=settings.max_concurrent_activities,
             graceful_shutdown_timeout=timedelta(seconds=25),
