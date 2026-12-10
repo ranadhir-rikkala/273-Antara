@@ -457,6 +457,19 @@ async def test_my_requests_describe_each_access_request_by_where_it_stands() -> 
     assert items["a-PENDING"]["updated_at"] == (NOW - timedelta(hours=2)).isoformat()
 
 
+async def test_an_access_request_names_its_resource_and_role_so_the_catalog_can_mark_it() -> None:
+    rows = [access("PENDING", resource_id="prod-db"), access("GRANTED", approval_id="a-live")]
+    items = {item["id"]: item for item in await services.requests_for(ALICE, RequestLog([], rows), IncidentFeed(), NOW)}
+    waiting = items["a-PENDING"]
+    assert (waiting["system"], waiting["role"], waiting["resource_id"], waiting["pending"]) == (
+        "production database",
+        "read",
+        "prod-db",
+        True,
+    )
+    assert (items["a-live"]["resource_id"], items["a-live"]["pending"]) == (None, False)
+
+
 async def test_a_denied_request_shows_the_approver_s_note() -> None:
     row = access("DENIED", decided_by="carol", decided_at=NOW, decision_note="Use the reporting replica")
     item = (await services.requests_for(ALICE, RequestLog([], [row]), IncidentFeed(), NOW))[-1]

@@ -36,20 +36,22 @@ async def test_access_requests_come_with_the_grant_they_produced(db) -> None:
             "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, reason, status, decided_by, "
             "decided_at) VALUES "
             "('k1', 'run-1', 'alice', 'prod db', 'read', 'Q4', 'GRANTED', 'carol', now()), "
-            "('k2', 'run-2', 'alice', 'jira', 'write', '', 'PENDING', NULL, NULL), "
+            "('k2', 'run-2', 'alice', 'Jira', 'write', '', 'PENDING', NULL, NULL), "
             "('k3', 'run-3', 'bob', 'jira', 'read', '', 'PENDING', NULL, NULL)"
         )
         await conn.execute(
             "INSERT INTO access_grants (run_id, requester_id, system, role, expires_at) "
             "VALUES ('run-1', 'alice', 'prod db', 'read', now() + interval '14 days')"
         )
+        await conn.execute("UPDATE approvals SET resource_id = 'jira' WHERE approval_key = 'k2'")
     rows = await PostgresRequestLog(db).access_of("alice", 5)
-    assert {row["system"] for row in rows} == {"prod db", "jira"}
+    assert {row["system"] for row in rows} == {"prod db", "Jira"}
     granted = next(row for row in rows if row["system"] == "prod db")
     assert (granted["status"], granted["decided_by"], granted["reason"]) == ("GRANTED", "carol", "Q4")
     assert granted["expires_at"] > granted["decided_at"] and granted["revoked_at"] is None
     assert granted["decision_note"] is None
-    pending = next(row for row in rows if row["system"] == "jira")
+    pending = next(row for row in rows if row["system"] == "Jira")
+    assert (pending["resource_id"], granted["resource_id"]) == ("jira", None)
     assert pending["expires_at"] is None and pending["escalated"] is False and pending["decided_at"] is None
 
 

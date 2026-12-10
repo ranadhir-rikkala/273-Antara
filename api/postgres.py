@@ -387,7 +387,8 @@ class PostgresRequestLog:
             rows = await (
                 await conn.execute(
                     "SELECT a.approval_id::text, a.system, a.role, a.reason, a.status, a.escalated, a.decided_by, "
-                    "a.created_at, a.decided_at, g.expires_at, g.revoked_at, a.decision_note, a.requested_seconds "
+                    "a.created_at, a.decided_at, g.expires_at, g.revoked_at, a.decision_note, a.requested_seconds, "
+                    "a.resource_id "
                     "FROM approvals a "
                     "LEFT JOIN access_grants g ON g.run_id = a.run_id AND g.requester_id = a.requester_id "
                     "WHERE a.requester_id = %s ORDER BY a.created_at DESC LIMIT %s",
@@ -408,6 +409,7 @@ class PostgresRequestLog:
             "revoked_at",
             "decision_note",
             "requested_seconds",
+            "resource_id",
         )
         items = [dict(zip(keys, row, strict=True)) for row in rows]
         async with self._pool.connection() as conn:
