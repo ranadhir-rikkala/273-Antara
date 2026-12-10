@@ -1,15 +1,17 @@
 import { ActionBarPrimitive, AuiIf, MessagePrimitive, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
-import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, ShieldIcon, UserRoundIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ClockIcon, CopyIcon, ExternalLinkIcon, FileTextIcon, KeyRoundIcon, ShieldIcon, UserRoundIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type FC } from "react";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { StatusBadge, type Tone } from "@/components/page";
-import { usePreview } from "@/components/preview";
+import { requestTone, usePreview } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ApiError, api, postJson } from "@/lib/api";
 import { HELD, citedDocuments, duration, harnessChecks, readable, snippet, sleep, type Check, type Clarify, type RunState } from "@/lib/antara";
+import { format } from "@/lib/numerals";
 import { useSession } from "@/lib/session";
+import { requestCard, type RequestCardParts } from "@/lib/surface";
 import { cn } from "@/lib/utils";
 import type { ChatItem } from "./use-antara-chat";
 
@@ -260,32 +262,12 @@ const Receipt: FC<{ item: ChatItem; state: RunState }> = ({ item, state }) => {
   );
 };
 
-declare global {
-  interface Window {
-    antaraA2ui?: { render: (container: HTMLElement, messages: unknown) => void };
-  }
-}
-
-let a2uiLoading: Promise<void> | null = null;
-function loadA2ui() {
-  a2uiLoading ??= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "/a2ui/a2ui.js";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("A2UI renderer did not load"));
-    document.head.append(script);
-  });
-  return a2uiLoading;
-}
-
-/** The access-request card the harness builds as an A2UI surface (api/surfaces.py). */
 const RequestCard: FC<{ runId: string; status: string }> = ({ runId, status }) => {
-  const box = useRef<HTMLDivElement>(null);
+  const [card, setCard] = useState<RequestCardParts | null>(null);
   useEffect(() => {
     let live = true;
-    loadA2ui()
-      .then(() => api(`/agent/runs/${runId}/surface`))
-      .then((messages) => live && box.current && window.antaraA2ui?.render(box.current, messages))
+    api(`/agent/runs/${runId}/surface`)
+      .then((messages) => live && setCard(requestCard(messages)))
       .catch((failure) => {
         if (!(failure instanceof ApiError && failure.status === 404)) console.warn("request card not rendered:", failure.message);
       });
@@ -293,7 +275,40 @@ const RequestCard: FC<{ runId: string; status: string }> = ({ runId, status }) =
       live = false;
     };
   }, [runId, status]);
-  return <div ref={box} className="request-card bg-card/60 overflow-hidden rounded-2xl border p-1 empty:hidden" />;
+  if (!card) return null;
+  const lease = card.seconds ? format(card.seconds, "duration") : null;
+  return (
+    <section aria-label={card.kind} className="request-card bg-card shadow-raised grid gap-2.5 rounded-2xl border px-4 py-3.5">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="bg-primary/10 text-primary flex size-7 shrink-0 items-center justify-center rounded-lg" aria-hidden>
+          <KeyRoundIcon className="size-3.5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="text-faint block text-[11px] font-medium tracking-[0.08em] uppercase">{card.kind}</span>
+          <span className="block text-sm font-medium">{card.title}</span>
+        </span>
+        {lease && (
+          <span className="text-muted-foreground bg-muted inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs" title={`Asked for ${lease}`}>
+            <ClockIcon className="size-3" /> for <span className="num text-foreground font-medium" data-kind="duration">{lease}</span>
+          </span>
+        )}
+        <StatusBadge tone={requestTone(card.status)}>{card.status}</StatusBadge>
+      </header>
+      {card.facts.length > 0 && (
+        <dl className="border-border/70 grid gap-1 border-t pt-2.5 text-xs">
+          {card.facts.map((fact) => (
+            <div key={fact.text} className="flex gap-2">
+              {fact.label && <dt className="text-faint w-28 shrink-0">{fact.label}</dt>}
+              <dd className="text-muted-foreground min-w-0">{fact.text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <a href="#requests" className="text-primary justify-self-start text-xs font-medium hover:underline">
+        Follow it in My requests
+      </a>
+    </section>
+  );
 };
 
 const Handoff: FC<{ item: ChatItem; state: RunState }> = ({ item, state }) => {

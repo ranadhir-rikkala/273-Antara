@@ -100,7 +100,9 @@ class Inbox(Protocol):
 
 
 class AuditTrail(Protocol):
-    async def trail(self, prefixes: Sequence[str], since: datetime, limit: int) -> list[Row]: ...
+    async def trail(
+        self, prefixes: Sequence[str], since: datetime, limit: int, actor: str | None = None
+    ) -> list[Row]: ...
 
 
 class Usage(Protocol):

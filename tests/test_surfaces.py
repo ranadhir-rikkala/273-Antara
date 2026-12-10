@@ -37,3 +37,22 @@ def test_the_card_for_a_run_is_found_by_its_approval() -> None:
     assert find_request([ACTIVE], "a1") is ACTIVE
     assert find_request([ACTIVE], "a2") is None
     assert find_request([ACTIVE], None) is None
+
+
+def _duration(seconds: int) -> dict[str, object]:
+    components = request_surface({**ACTIVE, "requested_seconds": seconds})[0]["createSurface"]["components"]
+    return {component["id"]: component for component in components}["duration"]
+
+
+def test_an_access_card_says_how_long_the_access_was_asked_for() -> None:
+    week = request_surface({**ACTIVE, "requested_seconds": 7 * 86400})[0]["createSurface"]["components"]
+    assert week[1]["children"][:4] == ["kind", "title", "status", "duration"]
+    assert _duration(7 * 86400) == {
+        "id": "duration",
+        "component": "Text",
+        "text": "For 7 days",
+        "variant": "caption",
+        "seconds": 604800,
+    }
+    assert _duration(4 * 3600)["text"] == "For 4 hours"
+    assert _duration(86400)["text"] == "For 1 day"

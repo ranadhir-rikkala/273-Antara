@@ -121,19 +121,23 @@ async def usage(
 @router.get("/audit")
 async def audit(
     days: int = Query(default=30, ge=1, le=365),
+    actor: str | None = Query(default=None, max_length=100),
+    kind: str | None = Query(default=None, max_length=30),
     user: UserContext = Depends(current_user),
     ops: GovernanceOperations = Depends(operations),
 ) -> list[dict[str, Any]]:
-    return await answered(ops.trail(user, days))
+    return await answered(ops.trail(user, days, actor, kind))
 
 
 @router.get("/audit.csv")
 async def audit_csv(
     days: int = Query(default=30, ge=1, le=365),
+    actor: str | None = Query(default=None, max_length=100),
+    kind: str | None = Query(default=None, max_length=30),
     user: UserContext = Depends(current_user),
     ops: GovernanceOperations = Depends(operations),
 ) -> Response:
-    rows = await answered(ops.trail(user, days))
+    rows = await answered(ops.trail(user, days, actor, kind))
     headers = {"Content-Disposition": f'attachment; filename="antara-governance-audit-{days}d.csv"'}
     return Response(inbox.trail_csv(rows), media_type="text/csv", headers=headers)
 

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -87,6 +87,13 @@ async def _revoke(revokes: list[PlannedRevoke]) -> dict[str, str]:
     return {revoke.label: outcome for revoke, outcome in zip(revokes, outcomes, strict=True)}
 
 
+async def _wait_until(moment: str) -> None:
+    if moment:
+        wait = datetime.fromisoformat(moment) - workflow.now()
+        if wait > timedelta(0):
+            await workflow.sleep(wait)
+
+
 async def _finish(request: LifecycleRequest, plan: LifecyclePlan, granted: dict, removed: dict, started) -> dict:
     seconds = (workflow.now() - started).total_seconds()
     result = LifecycleResult(request, plan, granted, removed, seconds)
@@ -97,6 +104,7 @@ async def _finish(request: LifecycleRequest, plan: LifecyclePlan, granted: dict,
 class JoinerWorkflow:
     @workflow.run
     async def run(self, request: LifecycleRequest) -> dict:
+        await _wait_until(request.effective_at)
         started = workflow.now()
         plan = await _step(Activities.PLAN_LIFECYCLE, request, result_type=LifecyclePlan)
         granted = await _grant(plan)
@@ -126,6 +134,7 @@ class MoverWorkflow:
 class LeaverWorkflow:
     @workflow.run
     async def run(self, request: LifecycleRequest) -> dict:
+        await _wait_until(request.effective_at)
         started = workflow.now()
         await _step(Activities.DISABLE_ACCOUNT, request, result_type=bool)
         plan = await _step(Activities.PLAN_LIFECYCLE, request, result_type=LifecyclePlan)

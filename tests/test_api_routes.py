@@ -21,6 +21,7 @@ from tests.fakes import (
 
 ALICE = {"X-User-Id": "alice", "X-User-Groups": "employees"}
 BOB = {"X-User-Id": "bob", "X-User-Groups": "contractors"}
+SAM = {"X-User-Id": "sam", "X-User-Groups": "service-desk,employees"}
 DAVE = {"X-User-Id": "dave", "X-User-Groups": "security-leads,employees"}
 DOCUMENTS = {
     "secret": {
@@ -138,16 +139,20 @@ async def test_uploads_refuse_other_groups_and_oversized_files(client: httpx.Asy
         "/documents", headers=BOB, files={"file": ("x.md", b"x", "text/markdown")}, data={"groups": "security-leads"}
     )
     assert poison.status_code == 403
+    reader = await client.post(
+        "/documents", headers=ALICE, files={"file": ("x.md", b"x", "text/markdown")}, data={"groups": "employees"}
+    )
+    assert reader.status_code == 403
     big = await client.post(
         "/documents",
-        headers=ALICE,
+        headers=SAM,
         files={"file": ("big.txt", b"a" * (5 * 1024 * 1024 + 1), "text/plain")},
         data={"groups": "employees"},
     )
     assert big.status_code == 413
     assert temporal.started == []
     ok = await client.post(
-        "/documents", headers=ALICE, files={"file": ("ok.md", b"ok", "text/markdown")}, data={"groups": "employees"}
+        "/documents", headers=SAM, files={"file": ("ok.md", b"ok", "text/markdown")}, data={"groups": "employees"}
     )
     assert ok.status_code == 202 and temporal.started == [ok.json()["workflow_id"]]
 
@@ -402,9 +407,6 @@ class DeskFake:
     async def handoff(self, run_id: str, requester_id: str, title: str, description: str, priority: str) -> str:
         self.events.append(f"handoff {run_id} {requester_id}")
         return "abcdef12-0000"
-
-
-SAM = {"X-User-Id": "sam", "X-User-Groups": "service-desk,employees"}
 
 
 async def test_the_desk_routes_are_for_the_service_desk_only(client: httpx.AsyncClient) -> None:

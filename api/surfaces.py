@@ -13,12 +13,21 @@ def _text(component_id: str, text: str, variant: str) -> dict[str, Any]:
     return {"id": component_id, "component": "Text", "text": text, "variant": variant}
 
 
+def _spoken(seconds: int) -> str:
+    size, unit = (86400, "day") if seconds >= 86400 else (3600, "hour")
+    count = max(1, round(seconds / size))
+    return f"{count} {unit}{'' if count == 1 else 's'}"
+
+
 def request_surface(item: dict[str, Any]) -> list[dict[str, Any]]:
     lines = [
         _text("kind", KIND_NAMES.get(item["kind"], item["kind"]), "caption"),
         _text("title", item["title"], "body"),
         _text("status", item["status"], "body"),
     ]
+    if item.get("requested_seconds"):
+        seconds = int(item["requested_seconds"])
+        lines.append({**_text("duration", f"For {_spoken(seconds)}", "caption"), "seconds": seconds})
     if item.get("detail"):
         lines.append(_text("detail", f"Reason: {item['detail']}", "caption"))
     if item.get("note"):

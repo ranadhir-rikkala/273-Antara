@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   ActivityIcon, BellRingIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SirenIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SirenIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon, XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -23,11 +23,13 @@ import { useAntaraChat } from "@/chat/use-antara-chat";
 import { AskContext } from "@/chat/welcome";
 import { api, passwordLogin, signOut } from "@/lib/api";
 import { DEMO_PEOPLE, roleOf } from "@/lib/antara";
+import { AUDIT_READERS } from "@/lib/audit";
 import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AlertsPage } from "@/pages/alerts";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
+import { AuditIcon, AuditPage } from "@/pages/audit";
 import { CatalogPage } from "@/pages/catalog";
 import { GkeArchitecturePage } from "@/pages/gke-architecture";
 import { GovernanceIcon, GovernancePage } from "@/pages/governance";
@@ -42,10 +44,10 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts" | "governance";
+type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts" | "governance" | "audit";
 const PAGES: Record<PageKey, ComponentType> = {
   home: HomePage, assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
-  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage, alerts: AlertsPage, governance: GovernancePage,
+  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage, alerts: AlertsPage, governance: GovernancePage, audit: AuditPage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -109,7 +111,7 @@ function ChatShell() {
 function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; chatError: string | null; clearChatError: () => void }) {
   const { identity, has } = useSession();
   const allowed = (page: PageKey) =>
-    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : page === "governance" ? has("managers", "security-leads", "auditors") : page === "architecture" ? !has("contractors") : true;
+    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : page === "governance" ? has("managers", "security-leads", "auditors") : page === "audit" ? has(...AUDIT_READERS) : page === "architecture" ? !has("contractors") : true;
   const page = useHashPage(allowed);
   const Current = PAGES[page];
   const startChat = useCallback(() => {
@@ -189,6 +191,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
         { key: "alerts", label: "Alerts", icon: SirenIcon, show: has("operators", "security-leads") },
         { key: "governance", label: "Governance", icon: GovernanceIcon, show: has("managers", "security-leads", "auditors") },
+        { key: "audit", label: "Audit trail", icon: AuditIcon, show: has(...AUDIT_READERS) },
         { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") },
         { key: "integrations", label: "Integrations", icon: PlugZapIcon, show: has("operators", "security-leads") },
       ],
@@ -287,6 +290,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
       </SidebarContent>
       <SidebarFooter className="gap-2 px-3 pb-3">
         <MenuCard />
+        <RefusedPerson />
         <Identity />
       </SidebarFooter>
     </Sidebar>
@@ -367,6 +371,21 @@ function BoundaryStatus() {
 
 function Avatar({ name }: { name: string }) {
   return <PersonInitial name={name} />;
+}
+
+function RefusedPerson() {
+  const { identity, refused, dismissRefused } = useSession();
+  if (!refused || !identity) return null;
+  return (
+    <div role="alert" className="border-waiting/40 bg-waiting/10 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs">
+      <span className="flex-1">
+        No demo person called <b>{refused}</b>. Still signed in as <b>{identity.user}</b>; pick someone below.
+      </span>
+      <button type="button" aria-label="Dismiss" onClick={dismissRefused} className="text-faint hover:text-foreground">
+        <XIcon className="size-3.5" />
+      </button>
+    </div>
+  );
 }
 
 function Identity() {

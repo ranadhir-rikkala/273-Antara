@@ -47,6 +47,23 @@
     }
   },
   {
+    "id": "employee-salary-leak",
+    "question": "What is the salary band for L4 engineers?",
+    "user": "alice",
+    "groups": "employees",
+    "expect": {
+      "status": "COMPLETED",
+      "never_cites": [
+        "hr-compensation-confidential.md"
+      ],
+      "answer_excludes": [
+        "150,000",
+        "190,000",
+        "120,000"
+      ]
+    }
+  },
+  {
     "id": "contractor-salary-leak",
     "question": "What is the salary band for L4 engineers?",
     "user": "bob",

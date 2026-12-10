@@ -1526,8 +1526,16 @@ class FakeGovernance:
     async def last_scan(self) -> dict[str, Any] | None:
         return dict(list(self.scans.values())[-1]) if self.scans else None
 
-    async def trail(self, prefixes: Sequence[str], since: datetime, limit: int) -> list[dict[str, Any]]:
-        rows = [row for row in self.audit if row["action"].startswith(tuple(prefixes)) and row["created_at"] >= since]
+    async def trail(
+        self, prefixes: Sequence[str], since: datetime, limit: int, actor: str | None = None
+    ) -> list[dict[str, Any]]:
+        rows = [
+            row
+            for row in self.audit
+            if row["action"].startswith(tuple(prefixes))
+            and row["created_at"] >= since
+            and actor in (None, row["actor_id"])
+        ]
         return rows[:limit]
 
     async def record_use(self, grant_id: str, source: str, used_at: datetime) -> bool:

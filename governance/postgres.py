@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -90,7 +90,7 @@ class PostgresGovernance:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
 
-    async def _fetch(self, query: str, params: Sequence[Any] = ()) -> list[tuple]:
+    async def _fetch(self, query: str, params: Sequence[Any] | Mapping[str, Any] = ()) -> list[tuple]:
         async with self._pool.connection() as conn:
             return await (await conn.execute(query, params)).fetchall()
 
@@ -249,11 +249,25 @@ class PostgresGovernance:
         )
         return _rows(("scan_id", "trigger", "started_at", "finished_at", "stats"), rows)[0] if rows else None
 
-    async def trail(self, prefixes: Sequence[str], since: datetime, limit: int) -> list[dict[str, Any]]:
+    async def trail(
+        self, prefixes: Sequence[str], since: datetime, limit: int, actor: str | None = None
+    ) -> list[dict[str, Any]]:
         rows = await self._fetch(
-            "SELECT audit_id, actor_id, action, detail, created_at FROM audit_log "
-            "WHERE created_at >= %s AND action LIKE ANY(%s) ORDER BY created_at DESC, audit_id DESC LIMIT %s",
-            (since, [f"{prefix}%" for prefix in prefixes], limit),
+            "SELECT * FROM ("
+            "SELECT audit_id::text AS audit_id, actor_id, action, detail, created_at FROM audit_log "
+            "WHERE created_at >= %(since)s AND action LIKE ANY(%(patterns)s) "
+            "AND (%(actor)s::text IS NULL OR actor_id = %(actor)s) "
+            "UNION ALL "
+            "SELECT 'approval-' || e.event_id, coalesce(e.actor_id, 'system'), 'approval.' || e.kind, "
+            "jsonb_strip_nulls(jsonb_build_object('request_id', e.request_id, 'step', e.position, "
+            "'on_behalf_of', e.target, 'note', NULLIF(e.note, ''), 'summary', c.summary, "
+            "'requester_id', c.requester_id, 'request_kind', c.request_kind)), e.created_at "
+            "FROM approval_events e JOIN approval_chains c USING (request_id) "
+            "WHERE e.created_at >= %(since)s AND e.kind IN ('approved', 'denied', 'delegated') "
+            "AND 'approval.' || e.kind LIKE ANY(%(patterns)s) "
+            "AND (%(actor)s::text IS NULL OR e.actor_id = %(actor)s)"
+            ") AS trail ORDER BY created_at DESC, audit_id DESC LIMIT %(limit)s",
+            {"since": since, "patterns": [f"{prefix}%" for prefix in prefixes], "actor": actor, "limit": limit},
         )
         return _rows(("audit_id", "actor_id", "action", "detail", "created_at"), rows)
 

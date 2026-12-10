@@ -23,13 +23,17 @@ def test_the_request_suggestions_take_their_action_paths() -> None:
     assert [classify_by_rules(q) for q in requests] == [Intent.ACTION, Intent.ACTION, Intent.INCIDENT, Intent.INCIDENT]
 
 
-def test_there_are_fifteen_suggestions_and_twenty_one_browse_questions() -> None:
-    assert len(CHIPS) == 15
+def test_there_are_fourteen_suggestions_and_twenty_one_browse_questions() -> None:
+    assert len(CHIPS) == 14
     assert sum(len(qs) for qs in GROUPS.values()) == 21
 
 
 def test_browse_questions_are_grouped_by_area() -> None:
     assert list(GROUPS) == ["IT support", "Security & compliance", "Engineering & operations", "Requests & incidents"]
+
+
+def test_no_suggestion_asks_for_restricted_pay_data() -> None:
+    assert not [q for q in QUESTIONS if "salary" in q.lower() or "pay band" in q.lower()]
 
 
 def test_the_demo_has_one_person_per_role() -> None:

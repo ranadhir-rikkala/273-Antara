@@ -3,7 +3,7 @@ import { ActionList, BarList, ChartCard, COLORS, TimeChart, timeTable } from "@/
 import { ago } from "@/components/insights/format";
 import { useInsight, values, type Access, type Activity, type Approvals } from "@/components/insights/data";
 import { Num, TimeLeft } from "@/components/num";
-import { APPROVAL_SLA_SECONDS } from "@/pages/approvals";
+import { useApprovalSla } from "@/pages/approvals";
 import { Band, busy, Clear, Kpi, Loading, Pane, Strip } from "./frame";
 
 export function AuditHome() {
@@ -11,9 +11,10 @@ export function AuditHome() {
   const { data: activity } = useInsight<Activity>("activity", "30d", `&tz=${offset}`);
   const { data: approvals } = useInsight<Approvals>("approvals", "30d");
   const { data: access } = useInsight<Access>("access", "30d");
-  if (!activity || !approvals || !access) return <Loading />;
+  const sla = useApprovalSla();
+  if (!activity || !approvals || !access || !sla) return <Loading />;
   const a = approvals.tiles;
-  const slow = approvals.pending.filter((row) => row.waiting_seconds > APPROVAL_SLA_SECONDS);
+  const slow = approvals.pending.filter((row) => row.waiting_seconds > sla);
   const gaps = [
     ...access.overdue.map((row) => ({
       key: row.grant_id,
@@ -28,7 +29,7 @@ export function AuditHome() {
       tone: "warn" as const,
       title: `${row.requester_id} asked for ${row.role} on ${row.system}`,
       detail: row.escalated ? "Escalated, still undecided past the approval SLA" : "Still undecided past the approval SLA",
-      when: <TimeLeft seconds={APPROVAL_SLA_SECONDS - row.waiting_seconds} late="over SLA" />,
+      when: <TimeLeft seconds={sla - row.waiting_seconds} late="over SLA" />,
       href: "#insights",
     })),
   ];

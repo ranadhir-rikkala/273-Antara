@@ -1,32 +1,15 @@
 import catalog from "../../../api/static/suggestions.json";
+import type { DemoPerson } from "./roles";
 
 // Domain helpers shared by the pages: roles, document titles, citations and the guardrail receipt.
 // Ported from the original helpdesk page so the wording and rules stay the same.
 
 export const GROUPS = ["employees", "executives", "security-leads", "people-ops", "managers", "operators", "service-desk", "auditors", "contractors"];
-export const UPLOAD_GROUPS = ["employees", "contractors", "service-desk", "security-leads", "managers", "operators"];
+export const UPLOAD_GROUPS = ["employees", "contractors", "managers", "executives", "people-ops", "service-desk", "security-leads", "operators", "auditors"];
 export const PUBLISHERS = ["security-leads", "operators"];
-export const ROLE_NAMES: Record<string, string> = {
-  employees: "User",
-  "security-leads": "Security lead",
-  managers: "Manager",
-  operators: "SRE",
-  contractors: "Contractor",
-  "service-desk": "Service desk",
-  "people-ops": "People ops",
-  executives: "Executive",
-  auditors: "Auditor",
-};
+export { ROLE_NAMES, audience, audienceKind, authorOf, canUpload, roleOf, type AudienceKind } from "./roles";
 
-const ROLE_ORDER = ["executives", "security-leads", "people-ops", "operators", "managers", "service-desk", "auditors", "contractors", "employees"];
-
-/** The one role name to show for a set of groups: the most senior one. */
-export function roleOf(groups: string[]): string {
-  const top = ROLE_ORDER.find((group) => groups.includes(group));
-  return top ? ROLE_NAMES[top] : groups.join(", ");
-}
-
-export const DEMO_PEOPLE: { user: string; groups: string[]; role: string; can: string }[] = catalog.people;
+export const DEMO_PEOPLE: DemoPerson[] = catalog.people;
 
 export const TERMINAL = new Set(["COMPLETED", "DENIED", "FAILED", "EXPIRED"]);
 export const HELD = new Set(["WAITING_APPROVAL", "ESCALATED"]);
@@ -62,10 +45,6 @@ export function readable(title: string) {
     .join(" ");
 }
 
-export function audience(groups: string[]) {
-  if (groups.includes("contractors") && groups.includes("employees")) return "everyone";
-  return GROUPS.filter((group) => groups.includes(group)).map((group) => ROLE_NAMES[group]).join(", ");
-}
 
 export type CitedDocument = { document_id: string; marks: number[]; text: string; score: number; strong: boolean };
 

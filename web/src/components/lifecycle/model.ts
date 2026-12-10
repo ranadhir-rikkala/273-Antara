@@ -22,6 +22,8 @@ export type Plan = {
   disable: boolean;
   overlap_seconds: number;
   notes: string[];
+  effective_at?: string;
+  ends_at?: string;
 };
 
 export type Step = { key: string; title: string; detail: Record<string, unknown>; created_at: string | null };
@@ -44,7 +46,7 @@ export type Policy = { policy_id: string; resource_id: string; role: string; dep
 
 export type LifecycleView = { events: LifecycleEvent[]; policies: Policy[]; departments: string[]; can_onboard: boolean; manageable: string[] };
 
-export type Ask = { kind: Kind; user_id: string; display_name: string; title: string; department: string; manager_id: string; group: string; reason: string };
+export { type Ask, missing, moment, todayUtc } from "./ask";
 
 export const KIND_LABEL: Record<Kind, string> = { joiner: "Onboarded", mover: "Moved", leaver: "Offboarded" };
 export const KIND_VERB: Record<Kind, string> = { joiner: "Onboard", mover: "Move", leaver: "Offboard" };

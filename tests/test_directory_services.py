@@ -50,6 +50,22 @@ async def test_a_manager_can_ask_to_promote_a_direct_report() -> None:
     )
 
 
+@pytest.mark.parametrize("role", ["security-leads", "executives", "auditors"])
+async def test_a_manager_cannot_give_a_report_a_role_only_security_leads_may_grant(role: str) -> None:
+    directory, changes = stores()
+    with pytest.raises(services.RoleChangeForbiddenError, match="security lead"):
+        await services.request_role_change(CAROL, directory, changes, NOTIFIER, "alice", [role], [], REASON)
+    assert await services.request_role_change(DAVE, directory, changes, NOTIFIER, "alice", [role], [], REASON)
+
+
+def test_each_viewer_is_offered_only_the_roles_they_may_grant() -> None:
+    assert "security-leads" not in services.grantable_roles(CAROL)
+    assert services.grantable_roles(CAROL) == [
+        role for role in services.KNOWN_GROUPS if role not in services.SECURITY_LEAD_ONLY
+    ]
+    assert services.grantable_roles(DAVE) == list(services.KNOWN_GROUPS)
+
+
 async def test_a_security_lead_can_ask_for_anyone() -> None:
     directory, changes = stores()
     assert await services.request_role_change(DAVE, directory, changes, NOTIFIER, "erin", [], ["operators"], REASON)
@@ -176,6 +192,8 @@ async def test_the_people_view_shows_what_each_viewer_may_do() -> None:
     assert [change["user_id"] for change in for_carol["changes"]] == ["alice"]
     assert {c["user_id"]: c["can_decide"] for c in for_dave["changes"]} == {"erin": False, "alice": True}
     assert for_dave["roles"] == list(services.KNOWN_GROUPS)
+    assert for_dave["grantable"] == list(services.KNOWN_GROUPS)
+    assert "auditors" not in for_carol["grantable"]
 
 
 async def test_the_security_leads_hear_of_a_request_and_both_people_hear_the_outcome() -> None:

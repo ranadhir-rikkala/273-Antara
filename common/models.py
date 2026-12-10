@@ -449,6 +449,8 @@ class LifecyclePlan:
     disable: bool = False
     overlap_seconds: int = 0
     notes: list[str] = field(default_factory=list)
+    effective_at: str = ""
+    ends_at: str = ""
 
 
 @dataclass
@@ -459,6 +461,7 @@ class LifecycleRequest:
     actor_id: str
     before: DirectoryEntry | None = None
     overlap_seconds: int = 0
+    effective_at: str = ""
 
 
 @dataclass
@@ -487,6 +490,9 @@ class LifecycleAsk:
     manager_id: str = ""
     group: str = "employees"
     reason: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    effective_date: str = ""
 
 
 @dataclass

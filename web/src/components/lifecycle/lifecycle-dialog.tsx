@@ -1,5 +1,5 @@
 import { CheckCircle2Icon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DirectoryView, Person } from "@/components/org/model";
 import { ErrorText } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { postJson } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { type Ask, type Kind, KIND_VERB, type Plan, userIdFor } from "./model";
+import { type Ask, type Kind, KIND_VERB, missing, moment, type Plan, todayUtc, userIdFor } from "./model";
 import { PlanView } from "./plan-view";
 
 type Started = { event_id: string; workflow_id: string; plan: Plan };
@@ -28,7 +28,37 @@ function blank(kind: Kind, person: Person | null, viewer: string, admin: boolean
     manager_id: person ? (person.manager_id ?? "") : admin ? "" : viewer,
     group: "employees",
     reason: "",
+    start_date: kind === "joiner" ? todayUtc() : "",
+    end_date: "",
+    effective_date: "",
   };
+}
+
+function RevokePreview({ plan, names }: { plan: Plan | null; names: Map<string, string> }) {
+  if (!plan) return <p className="text-faint text-xs">Checking what they hold…</p>;
+  const handover = plan.handover_to ? (names.get(plan.handover_to) ?? plan.handover_name) : plan.handover_name;
+  return (
+    <section className="grid gap-1.5" aria-label="Access that will be revoked">
+      <h3 className="text-destructive text-xs font-semibold tracking-wide uppercase">Will be revoked ({plan.revokes.length})</h3>
+      {plan.revokes.length ? (
+        <ul className="grid max-h-40 gap-1 overflow-y-auto pe-1">
+          {plan.revokes.map((revoke) => (
+            <li key={revoke.grant_id} className="bg-card flex items-center justify-between gap-3 rounded-lg border px-3 py-1.5 text-sm">
+              <span>
+                <span className="capitalize">{revoke.role}</span> on {revoke.system}
+              </span>
+              {revoke.live && <span className="text-faint text-xs">real system</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground text-sm">No live grants to revoke.</p>
+      )}
+      <p className="text-muted-foreground text-xs">
+        Sign-in is disabled{plan.cancels ? `, ${plan.cancels} open request${plan.cancels === 1 ? "" : "s"} cancelled` : ""} and their work goes to {handover}.
+      </p>
+    </section>
+  );
 }
 
 export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Kind; person: Person | null; directory: DirectoryView; onClose: () => void }) {
@@ -43,9 +73,25 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
   const names = useMemo(() => new Map(directory.people.map((item) => [item.user_id, item.display_name])), [directory]);
   const departments = useMemo(() => [...new Set(directory.people.map((item) => item.department).filter(Boolean))].sort(), [directory]);
   const managers = useMemo(
-    () => directory.people.filter((item) => item.active && item.user_id !== ask.user_id).sort((a, b) => a.display_name.localeCompare(b.display_name)),
-    [directory, ask.user_id],
+    () =>
+      directory.people
+        .filter((item) => item.active && item.user_id !== ask.user_id && (kind !== "joiner" || item.groups.includes("managers")))
+        .sort((a, b) => a.display_name.localeCompare(b.display_name)),
+    [directory, ask.user_id, kind],
   );
+  const today = todayUtc();
+  const [scheduled, setScheduled] = useState(false);
+  const [revokes, setRevokes] = useState<Plan | null>(null);
+  useEffect(() => {
+    if (kind !== "leaver" || !person) return;
+    let live = true;
+    postJson<{ plan: Plan }>("/lifecycle/preview", { ...blank("leaver", person, "", true), reason: "" })
+      .then((answer) => live && setRevokes(answer.plan))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [kind, person]);
   const subject = ask.display_name || person?.display_name || "the new person";
   const first = subject.split(" ")[0];
 
@@ -81,7 +127,8 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
     }
   };
 
-  const ready = ask.reason.trim().length >= 10 && (kind !== "joiner" || (ask.display_name.trim() && ask.user_id.trim() && ask.department.trim()));
+  const gap = missing(ask) ?? (kind === "leaver" && scheduled && !ask.effective_date ? "Choose the last day" : null);
+  const ready = !gap;
   const title = kind === "joiner" ? "Onboard a new person" : `${KIND_VERB[kind]} ${person?.display_name}`;
   const description = started
     ? "Started. Each step is recorded in the lifecycle timeline as it finishes."
@@ -109,7 +156,9 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                 ? `${first} is in the directory. Birthright access is being granted now.`
                 : kind === "mover"
                   ? `${first}'s move is under way.`
-                  : `${first} is being offboarded. You get a report when every grant is removed.`}
+                  : started.plan.effective_at
+                    ? `${first}'s offboarding is scheduled for ${moment(started.plan.effective_at)}. Nothing changes until then.`
+                    : `${first} is being offboarded. You get a report when every grant is removed.`}
             </p>
             <p className="text-faint font-mono text-xs">{started.workflow_id}</p>
           </div>
@@ -155,7 +204,7 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                       type="button"
                       role="radio"
                       aria-checked={ask.group === group}
-                      onClick={() => set({ group })}
+                      onClick={() => set({ group, end_date: group === "contractors" ? ask.end_date : "" })}
                       className={cn("rounded-xl border px-3 py-2 text-start transition-colors", ask.group === group ? "border-primary/50 bg-accent ring-primary/15 ring-2" : "hover:bg-accent/50")}
                     >
                       <div className="text-sm font-medium">{label}</div>
@@ -163,6 +212,54 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                     </button>
                   ))}
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className={FIELD}>
+                    Start date
+                    <Input type="date" value={ask.start_date} min={today} onChange={(event) => set({ start_date: event.target.value })} />
+                    <span className="text-muted-foreground text-xs font-normal">Access is granted that morning (UTC).</span>
+                  </label>
+                  {ask.group === "contractors" && (
+                    <label className={FIELD}>
+                      End date
+                      <Input type="date" value={ask.end_date} min={ask.start_date || today} required onChange={(event) => set({ end_date: event.target.value })} />
+                      <span className="text-muted-foreground text-xs font-normal">Offboarded automatically at the end of that day.</span>
+                    </label>
+                  )}
+                </div>
+              </>
+            )}
+            {kind === "leaver" && (
+              <>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="When access ends">
+                  {(
+                    [
+                      [false, "Now", "Sign-in and access end at once"],
+                      [true, "On a date", "At the end of their last day (UTC)"],
+                    ] as const
+                  ).map(([later, label, hint]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={scheduled === later}
+                      onClick={() => {
+                        setScheduled(later);
+                        set({ effective_date: later ? ask.effective_date || today : "" });
+                      }}
+                      className={cn("rounded-xl border px-3 py-2 text-start transition-colors", scheduled === later ? "border-primary/50 bg-accent ring-primary/15 ring-2" : "hover:bg-accent/50")}
+                    >
+                      <div className="text-sm font-medium">{label}</div>
+                      <div className="text-muted-foreground text-xs">{hint}</div>
+                    </button>
+                  ))}
+                </div>
+                {scheduled && (
+                  <label className={FIELD}>
+                    Last day
+                    <Input type="date" value={ask.effective_date} min={today} onChange={(event) => set({ effective_date: event.target.value })} />
+                  </label>
+                )}
+                <RevokePreview plan={revokes} names={names} />
               </>
             )}
             {kind !== "leaver" && (
@@ -170,12 +267,18 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                 <div className="grid grid-cols-2 gap-3">
                   <label className={FIELD}>
                     Department
-                    <Input value={ask.department} maxLength={60} list="lifecycle-departments" onChange={(event) => set({ department: event.target.value })} placeholder="Finance" />
-                    <datalist id="lifecycle-departments">
+                    <select className={SELECT} value={ask.department} onChange={(event) => set({ department: event.target.value })}>
+                      {kind === "joiner" && (
+                        <option value="" disabled>
+                          Choose a department
+                        </option>
+                      )}
                       {departments.map((department) => (
-                        <option key={department} value={department} />
+                        <option key={department} value={department}>
+                          {department}
+                        </option>
                       ))}
-                    </datalist>
+                    </select>
                   </label>
                   <label className={FIELD}>
                     Title
@@ -185,7 +288,13 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                 <label className={FIELD}>
                   Manager
                   <select className={SELECT} value={ask.manager_id} onChange={(event) => set({ manager_id: event.target.value })} disabled={kind === "joiner" && !admin}>
-                    <option value="">No manager</option>
+                    {kind === "joiner" ? (
+                      <option value="" disabled>
+                        Choose a manager
+                      </option>
+                    ) : (
+                      <option value="">No manager</option>
+                    )}
                     {managers.map((item) => (
                       <option key={item.user_id} value={item.user_id}>
                         {item.display_name}
@@ -203,7 +312,7 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
                 maxLength={1000}
                 rows={3}
                 onChange={(event) => set({ reason: event.target.value })}
-                placeholder={kind === "joiner" ? "Starts Monday on the finance team" : kind === "mover" ? "Transferring to the analytics team" : "Last day is Friday"}
+                placeholder={kind === "joiner" ? "Hired as a finance analyst" : kind === "mover" ? "Transferring to the analytics team" : "Resigned to join another company"}
               />
               <span className="text-muted-foreground text-xs font-normal">Written to the audit log.</span>
             </label>
@@ -211,6 +320,7 @@ export function LifecycleDialog({ kind, person, directory, onClose }: { kind: Ki
         )}
 
         <ErrorText>{problem}</ErrorText>
+        {!plan && !started && gap && ask.reason.trim().length > 0 && <p className="text-faint text-xs">{gap}</p>}
         <DialogFooter>
           {started ? (
             <Button className="rounded-full" onClick={onClose}>

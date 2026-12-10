@@ -387,6 +387,7 @@ async def preferences_view(user: UserContext, store: PreferenceStore, contacts: 
                 },
             }
             for category in routing.CATEGORIES
+            if routing.relevant(category, user.groups)
         ],
     }
 
@@ -396,7 +397,7 @@ async def update_preferences(
 ) -> dict[str, Any]:
     for key, channel, enabled in changes:
         category = routing.BY_KEY.get(key)
-        if category is None or channel not in PERSONAL_CHANNELS:
+        if category is None or channel not in PERSONAL_CHANNELS or not routing.relevant(category, user.groups):
             raise IntegrationsError(f"There is no setting for {key} by {channel}")
         if routing.locked(category, channel) and not enabled:
             raise IntegrationsError(f"{category.label} always reaches you by {CHANNEL_LABELS[channel]}")

@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const api = process.env.ANTARA_API ?? "http://localhost:8010";
-const proxied = ["/agent", "/documents", "/me", "/desk", "/approvals", "/incidents", "/boundary", "/traces", "/auth", "/ops", "/a2ui", "/healthz", "/ui"];
+const proxied = ["/agent", "/documents", "/me", "/desk", "/approvals", "/incidents", "/boundary", "/traces", "/auth", "/ops", "/healthz", "/ui"];
 
 // The built app is served by the FastAPI service from api/static/app (see api/app.py).
 export default defineConfig({

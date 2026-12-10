@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { Filter } from "@/components/page";
+import { frameView } from "@/lib/org-view";
 import { cn } from "@/lib/utils";
 import type { ActionContext, PersonAction } from "./actions";
 import { HOVER_CARD_W, PersonHoverCard } from "./hover-card";
@@ -34,7 +35,7 @@ type Props = {
 const MIN_K = 0.3;
 const MAX_K = 1.6;
 const PAD = 40;
-const READABLE = 0.72;
+const READABLE = 0.75;
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 
 export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, onOpen, onAction }: Props) {
@@ -54,7 +55,7 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
   const [focusId, setFocusId] = useState<string | null>(null);
   const [department, setDepartment] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const pending = useRef<{ fit?: boolean; frame?: string[]; readable?: string; center?: string; anchor?: { id: string; sx: number; sy: number } }>({});
+  const pending = useRef<{ fit?: boolean; focus?: string[]; frame?: string[]; center?: string; anchor?: { id: string; sx: number; sy: number } }>({});
   const seeded = useRef("");
   const drag = useRef<{ id: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
@@ -74,7 +75,7 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
     }
     setExpanded(open);
     pending.current.fit = true;
-    pending.current.readable = org.byId.has(me) ? me : org.roots[0];
+    pending.current.focus = org.byId.has(me) ? [me] : [];
   }, [org, me]);
 
   useEffect(() => {
@@ -118,10 +119,15 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
       if (node) setView((current) => ({ ...current, x: sx - node.x * current.k, y: sy - node.y * current.k }));
       want.anchor = undefined;
     }
-    if (want.fit && layout.nodes.length) {
-      const next = fitTo(layout.width, layout.height);
-      if (next) setView(next);
+    if (want.fit && layout.nodes.length && viewportRef.current) {
+      const element = viewportRef.current;
+      const focus = [roots[0], ...(want.focus ?? [])]
+        .map((id) => layout.byId.get(id))
+        .filter((node): node is Placed => !!node)
+        .map((node) => ({ left: node.x, top: node.y, right: node.x + CARD_W, bottom: node.y + CARD_H }));
+      setView(frameView(layout, { w: element.clientWidth, h: element.clientHeight }, { pad: PAD, floor: READABLE, ceil: 1 }, focus));
       want.fit = false;
+      want.focus = undefined;
     }
     if (want.frame && viewportRef.current) {
       const nodes = want.frame.map((id) => layout.byId.get(id)).filter((node): node is Placed => !!node);
@@ -138,18 +144,6 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
       want.frame = undefined;
       want.fit = false;
     }
-    if (want.readable && layout.nodes.length) {
-      const fitted = fitTo(layout.width, layout.height);
-      const node = layout.byId.get(want.readable);
-      const element = viewportRef.current;
-      if (fitted && node && element && fitted.k < READABLE) {
-        const k = READABLE;
-        const x = layout.width * k <= element.clientWidth - PAD * 2 ? (element.clientWidth - layout.width * k) / 2 : PAD;
-        const y = Math.min(PAD / 2, Math.max(element.clientHeight - PAD / 2 - layout.height * k, element.clientHeight / 2 - (node.y + CARD_H / 2) * k));
-        setView({ k, x, y });
-      }
-      want.readable = undefined;
-    }
     if (want.center) {
       const node = layout.byId.get(want.center);
       if (node) {
@@ -157,7 +151,7 @@ export function OrgChart({ org, context, actions, teamRoot, onTeamRoot, reveal, 
         want.center = undefined;
       }
     }
-  }, [layout, fitTo, centreOn]);
+  }, [layout, roots, centreOn]);
 
   const showPerson = useCallback(
     (id: string) => {
@@ -721,7 +715,7 @@ function OrgCard({ node, person, reports, team, open, self, found, inChain, dimm
             <span className="truncate text-sm leading-5 font-semibold">{person.display_name}</span>
             {self && <span className="bg-primary text-primary-foreground shrink-0 rounded-full px-1.5 text-[10px] leading-4 font-semibold">You</span>}
           </span>
-          <span className="text-muted-foreground truncate text-xs leading-4">{person.title || "No title"}</span>
+          <span className="text-muted-foreground truncate text-xs leading-4" title={person.title || undefined}>{person.title || "No title"}</span>
           <span className="mt-1 flex min-w-0 items-center gap-1">
             <DepartmentChip department={person.department} className="min-w-0 shrink" />
             {groups.slice(0, 3).map((group) => (
@@ -818,7 +812,7 @@ function SearchBox({ org, inputRef, onPick }: { org: Org; inputRef: RefObject<HT
               <Avatar name={person.display_name} department={person.department} size="sm" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{person.display_name}</span>
-                <span className="text-muted-foreground block truncate text-xs">
+                <span className="text-muted-foreground block truncate text-xs" title={`${person.title} · ${person.department}`}>
                   {person.title} · {person.department}
                 </span>
               </span>

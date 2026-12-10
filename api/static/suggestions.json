@@ -6,7 +6,7 @@
       "groups": [
         "employees"
       ],
-      "role": "User",
+      "role": "Employee",
       "can": "asks questions, files tickets"
     },
     {
@@ -167,14 +167,6 @@
             "security-leads"
           ],
           "q": "Who must approve an export of 5,000 customer records at once?"
-        },
-        {
-          "label": "Engineering pay bands",
-          "groups": [
-            "employees",
-            "managers"
-          ],
-          "q": "What is the salary range for an L4 engineer?"
         }
       ]
     },

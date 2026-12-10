@@ -1,8 +1,8 @@
-import { ArrowRightLeftIcon, BanIcon, CircleMinusIcon, CirclePlusIcon, ClockIcon, InfoIcon, LockIcon, ShieldCheckIcon, UserRoundCheckIcon } from "lucide-react";
+import { ArrowRightLeftIcon, BanIcon, CalendarClockIcon, CircleMinusIcon, CirclePlusIcon, ClockIcon, InfoIcon, LockIcon, ShieldCheckIcon, UserRoundCheckIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { StatusBadge, type Tone } from "@/components/page";
 import { cn } from "@/lib/utils";
-import { duration, type Plan } from "./model";
+import { duration, moment, type Plan } from "./model";
 
 const RISK_TONE: Record<string, Tone> = { low: "good", medium: "warn", high: "bad" };
 
@@ -48,6 +48,17 @@ export function PlanView({ plan, names }: { plan: Plan; names: Map<string, strin
 
   return (
     <div className="grid max-h-[52vh] gap-4 overflow-y-auto pe-1">
+      {(plan.effective_at || plan.ends_at) && (
+        <Group icon={CalendarClockIcon} title="When" tone="note">
+          {plan.effective_at && (
+            <Row
+              label={plan.kind === "joiner" ? `Access starts ${moment(plan.effective_at)}` : `Runs ${moment(plan.effective_at)}`}
+              hint="A durable timer holds the steps below until then; it survives restarts. Nothing changes before it fires."
+            />
+          )}
+          {plan.ends_at && <Row label={`Contract ends ${moment(plan.ends_at)}`} hint={`${first} is offboarded automatically at that moment.`} />}
+        </Group>
+      )}
       {plan.disable && (
         <Group icon={LockIcon} title="Account" tone="remove">
           <Row label={`${first}'s sign-in is disabled first`} hint="Before anything else runs, so no new session can start." />

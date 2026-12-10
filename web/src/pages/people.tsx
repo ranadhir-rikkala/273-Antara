@@ -340,7 +340,9 @@ function PendingChange({ change, names, self }: { change: RoleChange; names: Map
 
 function ChangeRolesDialog({ person, directory, onClose }: { person: Person; directory: DirectoryView; onClose: () => void }) {
   const { refresh } = useSession();
-  const roles = directory.roles;
+  const grantable = directory.grantable ?? directory.roles;
+  const roles = directory.roles.filter((role) => grantable.includes(role) || person.groups.includes(role));
+  const reserved = directory.roles.filter((role) => !roles.includes(role));
   const [chosen, setChosen] = useState(() => new Set(person.groups));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -386,6 +388,9 @@ function ChangeRolesDialog({ person, directory, onClose }: { person: Person; dir
             </label>
           ))}
         </div>
+        {reserved.length > 0 && (
+          <p className="text-muted-foreground text-xs">Only a security lead can make someone {reserved.map((role) => ROLE_NAMES[role] ?? role).join(", ")}.</p>
+        )}
         <Textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} placeholder="Why? This goes in the audit log." aria-label="Reason" />
         <ErrorText>{problem}</ErrorText>
         <DialogFooter>

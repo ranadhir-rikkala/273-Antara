@@ -22,6 +22,9 @@ class Ask(BaseModel):
     manager_id: str = Field(default="", max_length=32)
     group: str = Field(default="employees", max_length=20)
     reason: str = Field(default="", max_length=1000)
+    start_date: str = Field(default="", max_length=10)
+    end_date: str = Field(default="", max_length=10)
+    effective_date: str = Field(default="", max_length=10)
 
 
 async def operations(request: Request) -> LifecycleOperations:

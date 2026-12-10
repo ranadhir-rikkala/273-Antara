@@ -4,7 +4,7 @@
 # Usage: scripts/migrate.sh k3s | lite
 set -e
 cd "$(dirname "$0")/.."
-IN_PLACE="deploy/sql/009_service_desk.sql deploy/sql/010_approval_notes.sql deploy/sql/011_document_versions.sql deploy/sql/012_directory.sql deploy/sql/013_routing.sql deploy/sql/014_northwind.sql deploy/sql/016_channels.sql deploy/sql/017_request_policy.sql deploy/sql/018_kubernetes_workspace.sql deploy/sql/019_alerts.sql deploy/sql/020_lifecycle.sql deploy/sql/021_approval_steps.sql deploy/sql/022_governance.sql deploy/sql/023_approvals_ux.sql deploy/sql/025_alerts_ux.sql"
+IN_PLACE="deploy/sql/009_service_desk.sql deploy/sql/010_approval_notes.sql deploy/sql/011_document_versions.sql deploy/sql/012_directory.sql deploy/sql/013_routing.sql deploy/sql/014_northwind.sql deploy/sql/016_channels.sql deploy/sql/017_request_policy.sql deploy/sql/018_kubernetes_workspace.sql deploy/sql/019_alerts.sql deploy/sql/020_lifecycle.sql deploy/sql/021_approval_steps.sql deploy/sql/022_governance.sql deploy/sql/023_approvals_ux.sql deploy/sql/025_alerts_ux.sql deploy/sql/026_people_ux.sql"
 case "${1:-}" in
   k3s)
     export KUBECONFIG="${KUBECONFIG:-$PWD/deploy/local/.kube/kubeconfig.yaml}"

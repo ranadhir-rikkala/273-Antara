@@ -29,11 +29,11 @@ def test_groups_are_trimmed_and_blanks_dropped() -> None:
 
 async def test_upload_stores_the_file_and_registers_the_document() -> None:
     objects, catalog = FakeObjectStore(), FakeCatalog()
-    request = await services.register_upload(ALICE, "vpn.md", "text/plain", b"VPN", ["employees"], objects, catalog)
+    request = await services.register_upload(CAROL, "vpn.md", "text/plain", b"VPN", ["employees"], objects, catalog)
     assert objects.objects[request.object_key] == b"VPN"
     assert request.object_key.endswith("/vpn.md")
-    assert catalog.uploads[0]["groups"] == ["employees"] and catalog.uploads[0]["owner_id"] == "alice"
-    unnamed = await services.register_upload(ALICE, None, None, b"x", ["employees"], objects, catalog)
+    assert catalog.uploads[0]["groups"] == ["employees"] and catalog.uploads[0]["owner_id"] == "carol"
+    unnamed = await services.register_upload(CAROL, None, None, b"x", ["employees"], objects, catalog)
     assert unnamed.content_type == services.DEFAULT_CONTENT_TYPE
     assert unnamed.object_key.endswith("/document")
 
@@ -103,16 +103,27 @@ def test_contractors_do_not_see_the_infrastructure_but_employees_and_teams_do() 
     assert not services.can_view_architecture(UserContext("nobody", []))
 
 
+async def test_only_the_desk_managers_sres_and_security_leads_add_documents() -> None:
+    objects, catalog = FakeObjectStore(), FakeCatalog()
+    for user in (ALICE, BOB):
+        with pytest.raises(services.ForbiddenError, match="Only the service desk"):
+            await services.register_upload(user, "x.md", "text/plain", b"x", user.groups, objects, catalog)
+    assert objects.objects == {} and catalog.uploads == []
+    assert not services.can_upload(ALICE) and not services.can_upload(BOB)
+    assert services.can_upload(CAROL) and services.can_upload(DAVE) and services.can_upload(ERIN)
+    assert services.can_upload(UserContext("sam", ["service-desk"]))
+
+
 async def test_users_share_documents_only_with_their_own_groups_unless_they_publish_policy() -> None:
     objects, catalog = FakeObjectStore(), FakeCatalog()
     with pytest.raises(services.ForbiddenError, match="only share with your own groups"):
-        await services.register_upload(BOB, "x.md", "text/plain", b"x", ["security-leads"], objects, catalog)
+        await services.register_upload(CAROL, "x.md", "text/plain", b"x", ["security-leads"], objects, catalog)
     with pytest.raises(services.ForbiddenError):
         await services.register_upload(
-            ALICE, "x.md", "text/plain", b"x", ["employees", "contractors"], objects, catalog
+            CAROL, "x.md", "text/plain", b"x", ["employees", "contractors"], objects, catalog
         )
     with pytest.raises(services.ForbiddenError, match="at least one group"):
-        await services.register_upload(ALICE, "x.md", "text/plain", b"x", [], objects, catalog)
+        await services.register_upload(CAROL, "x.md", "text/plain", b"x", [], objects, catalog)
     await services.register_upload(DAVE, "p.md", "text/plain", b"p", ["employees", "contractors"], objects, catalog)
     await services.register_upload(ERIN, "p.md", "text/plain", b"p", ["employees"], objects, catalog)
     assert [upload["owner_id"] for upload in catalog.uploads] == ["dave", "erin"]
@@ -122,7 +133,7 @@ async def test_oversized_uploads_are_refused_before_anything_is_stored() -> None
     objects, catalog = FakeObjectStore(), FakeCatalog()
     with pytest.raises(services.TooLargeError, match="5 MB"):
         await services.register_upload(
-            ALICE, "big.txt", "text/plain", b"a" * (services.MAX_UPLOAD_BYTES + 1), ["employees"], objects, catalog
+            CAROL, "big.txt", "text/plain", b"a" * (services.MAX_UPLOAD_BYTES + 1), ["employees"], objects, catalog
         )
     assert objects.objects == {} and catalog.uploads == []
 

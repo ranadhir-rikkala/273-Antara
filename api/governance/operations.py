@@ -107,8 +107,10 @@ class GovernanceOperations:
     async def record_use(self, user: UserContext, grant_id: str, source: str, used_at: datetime | None) -> None:
         await inbox.record_use(user, grant_id, source, used_at, self._store, datetime.now(UTC))
 
-    async def trail(self, user: UserContext, days: int) -> list[dict[str, Any]]:
-        return await inbox.trail(user, self._store, days, datetime.now(UTC), TRAIL_LIMIT)
+    async def trail(
+        self, user: UserContext, days: int, actor: str | None = None, kind: str | None = None
+    ) -> list[dict[str, Any]]:
+        return await inbox.trail(user, self._store, days, datetime.now(UTC), TRAIL_LIMIT, actor, kind)
 
     async def reviews(self, user: UserContext) -> list[dict[str, Any]]:
         return await reviews.campaigns(user, self._reviews, self._people)
