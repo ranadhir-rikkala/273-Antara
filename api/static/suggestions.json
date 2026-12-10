@@ -6,7 +6,7 @@
       "groups": [
         "employees"
       ],
-      "role": "User",
+      "role": "Employee",
       "can": "asks questions, files tickets"
     },
     {

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DEMO_PEOPLE } from "./antara";
+import { pickPerson } from "./roles";
 import { api, onSignedOut, setHeaderIdentity, startAuth, type AuthConfig, type Identity } from "./api";
 
 type Session = {
@@ -12,6 +13,8 @@ type Session = {
   signInMessage: string | null;
   setSignInMessage: (message: string | null) => void;
   has: (...groups: string[]) => boolean;
+  refused: string | null;
+  dismissRefused: () => void;
 };
 
 const SessionContext = createContext<Session | null>(null);
@@ -24,16 +27,15 @@ function handedOver(): string | null {
   params.delete("as");
   const query = params.toString();
   history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
-  document.cookie = `${PICKED}=${encodeURIComponent(user)}; path=/; max-age=31536000; samesite=lax`;
-  return user;
+  return user.split("|")[0];
 }
 
-function pickedPerson(): Identity {
-  const saved = handedOver() || document.cookie.match(new RegExp(`(?:^|; )${PICKED}=([^;]*)`))?.[1];
-  // Accepts "alice" or the old "alice|employees" form, so existing cookies and scripts keep working.
-  const user = decodeURIComponent(saved || "").split("|")[0];
-  const person = DEMO_PEOPLE.find((item) => item.user === user) || DEMO_PEOPLE[0];
-  return { user: person.user, groups: person.groups };
+function pickedPerson(): { identity: Identity; refused: string | null } {
+  const asked = handedOver();
+  const saved = decodeURIComponent(document.cookie.match(new RegExp(`(?:^|; )${PICKED}=([^;]*)`))?.[1] || "").split("|")[0];
+  const { person, refused } = pickPerson(DEMO_PEOPLE, asked, saved || null);
+  document.cookie = `${PICKED}=${encodeURIComponent(person.user)}; path=/; max-age=31536000; samesite=lax`;
+  return { identity: { user: person.user, groups: person.groups }, refused };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -41,6 +43,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [identity, setIdentityState] = useState<Identity | null>(null);
   const [tick, setTick] = useState(0);
   const [signInMessage, setSignInMessage] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
 
   useEffect(() => {
     onSignedOut((message) => {
@@ -50,9 +53,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     startAuth().then(({ config, identity }) => {
       setConfig(config);
       if (config.mode === "headers") {
-        const person = pickedPerson();
+        const { identity: person, refused } = pickedPerson();
         setHeaderIdentity(person);
         setIdentityState(person);
+        if (refused) setRefused(refused);
       } else {
         setIdentityState(identity);
         if (!identity) setSignInMessage("Sign in with your demo account.");
@@ -72,6 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         document.cookie = `${PICKED}=${encodeURIComponent(next.user)}; path=/; max-age=31536000; samesite=lax`;
       }
       setIdentityState(next);
+      setRefused(null);
       setTick((value) => value + 1);
     },
     [config],
@@ -106,8 +111,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signInMessage,
       setSignInMessage,
       has: (...groups) => groups.some((group) => identity?.groups.includes(group)),
+      refused,
+      dismissRefused: () => setRefused(null),
     }),
-    [config, identity, tick, setIdentity, signInMessage],
+    [config, identity, tick, setIdentity, signInMessage, refused],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

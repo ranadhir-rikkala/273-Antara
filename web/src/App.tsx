@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   ActivityIcon, BellRingIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SirenIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SirenIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon, XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -290,6 +290,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
       </SidebarContent>
       <SidebarFooter className="gap-2 px-3 pb-3">
         <MenuCard />
+        <RefusedPerson />
         <Identity />
       </SidebarFooter>
     </Sidebar>
@@ -370,6 +371,21 @@ function BoundaryStatus() {
 
 function Avatar({ name }: { name: string }) {
   return <PersonInitial name={name} />;
+}
+
+function RefusedPerson() {
+  const { identity, refused, dismissRefused } = useSession();
+  if (!refused || !identity) return null;
+  return (
+    <div role="alert" className="border-waiting/40 bg-waiting/10 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs">
+      <span className="flex-1">
+        No demo person called <b>{refused}</b>. Still signed in as <b>{identity.user}</b>; pick someone below.
+      </span>
+      <button type="button" aria-label="Dismiss" onClick={dismissRefused} className="text-faint hover:text-foreground">
+        <XIcon className="size-3.5" />
+      </button>
+    </div>
+  );
 }
 
 function Identity() {
