@@ -19,6 +19,8 @@ from api.services import SLA
 from common.models import UserContext
 
 VIEWER_GROUPS = frozenset({"managers", "operators", "security-leads", "service-desk"})
+AUDITORS = "auditors"
+AUDIT_PAGES = frozenset({"approvals", "access", "activity"})
 OUTCOMES = {"answered-from-sources": "answered", "refused-ungrounded": "refused", "unsafe-answer-blocked": "blocked"}
 OUTCOME_KEYS = ("answered", "refused", "blocked")
 PRIORITIES = ("high", "medium", "low")
@@ -65,8 +67,8 @@ WINDOWS = {
 }
 
 
-def can_view(user: UserContext) -> bool:
-    return bool(VIEWER_GROUPS.intersection(user.groups))
+def can_view(user: UserContext, page: str = "overview") -> bool:
+    return bool(VIEWER_GROUPS.intersection(user.groups)) or (AUDITORS in user.groups and page in AUDIT_PAGES)
 
 
 def window(name: str) -> Window:

@@ -334,6 +334,23 @@ def test_insights_are_for_managers_operators_security_leads_and_the_service_desk
     assert services.can_view(UserContext(user_id="someone", groups=groups)) is allowed
 
 
+@pytest.mark.parametrize(
+    ("page", "allowed"),
+    [
+        ("approvals", True),
+        ("access", True),
+        ("activity", True),
+        ("overview", False),
+        ("desk", False),
+        ("assistant", False),
+    ],
+)
+def test_auditors_read_the_evidence_pages_only(page, allowed) -> None:
+    auditor = UserContext(user_id="uma", groups=["employees", "auditors"])
+    assert services.can_view(auditor, page) is allowed
+    assert services.can_view(UserContext(user_id="carol", groups=["managers"]), page) is True
+
+
 def test_windows_come_from_an_allowlist_with_a_fixed_bucket_size() -> None:
     assert [(w.name, w.size, w.step) for w in services.WINDOWS.values()] == [
         ("24h", 24, H),
