@@ -3,8 +3,11 @@ import math
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
+from api.alerts.models import Alert, Contact, Event, Signal
 from common.models import (
     ApprovalRoute,
     ApprovalSummary,
@@ -849,3 +852,121 @@ class FakeAccessGrants:
     async def find(self, grant_id: str) -> dict[str, Any] | None:
         row = next((row for row in self.rows if row["grant_id"] == grant_id), None)
         return {**row, "live": row["revoked_at"] is None} if row else None
+
+
+class FakeAlertDesk:
+    def __init__(self, alerts: Sequence[Alert] = (), incidents: dict[str, tuple[str, str]] | None = None) -> None:
+        self.alerts = {alert.alert_id: alert for alert in alerts}
+        self.incidents = dict(incidents or {})
+        self.timeline: list[tuple[int, str, str, str]] = []
+        self.enqueued: list[Delivery] = []
+        self.audited: list[tuple[str, str, dict[str, Any]]] = []
+        self.opened: list[tuple[str, str]] = []
+        self.commits = 0
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator["FakeAlertDesk"]:
+        yield self
+        self.commits += 1
+
+    async def find(self, fingerprint: str) -> Alert | None:
+        return next((alert for alert in self.alerts.values() if alert.fingerprint == fingerprint), None)
+
+    async def get(self, alert_id: int) -> Alert | None:
+        return self.alerts.get(alert_id)
+
+    async def insert(self, signal: Signal, now: datetime) -> Alert:
+        alert = Alert(
+            alert_id=len(self.alerts) + 1,
+            fingerprint=signal.fingerprint,
+            name=signal.name,
+            status=signal.status,
+            severity=signal.severity,
+            starts_at=signal.starts_at,
+            fired_at=now,
+            last_seen_at=now,
+            ends_at=signal.ends_at,
+            rule_id=signal.rule_id,
+            summary=signal.summary,
+            description=signal.description,
+            system=signal.system,
+            source_url=signal.source_url,
+            labels=dict(signal.labels),
+        )
+        self.alerts[alert.alert_id] = alert
+        return alert
+
+    async def save(self, alert: Alert) -> None:
+        self.alerts[alert.alert_id] = alert
+
+    async def event(self, alert_id: int, kind: str, actor: str, detail: str) -> None:
+        self.timeline.append((alert_id, kind, actor, detail))
+
+    async def enqueue(self, deliveries: Sequence[Delivery]) -> int:
+        self.enqueued += deliveries
+        return len(deliveries)
+
+    async def incident_is_open(self, incident_id: str) -> bool:
+        return self.incidents.get(incident_id, ("", "RESOLVED"))[1] == "OPEN"
+
+    async def open_incident_for(self, system: str) -> str | None:
+        return next((key for key, (sys, status) in self.incidents.items() if sys == system and status == "OPEN"), None)
+
+    async def open_incident(self, title: str, system: str) -> str:
+        key = f"inc-{len(self.incidents) + 1}"
+        self.incidents[key] = (system, "OPEN")
+        self.opened.append((title, system))
+        return key
+
+    async def audit(self, actor: str, action: str, detail: dict[str, Any]) -> None:
+        self.audited.append((actor, action, detail))
+
+    async def recent(self, since: datetime, limit: int) -> list[Alert]:
+        shown = [alert for alert in self.alerts.values() if alert.status == "firing" or alert.last_seen_at >= since]
+        return sorted(shown, key=lambda alert: alert.last_seen_at, reverse=True)[:limit]
+
+    async def alert(self, alert_id: int) -> Alert | None:
+        return self.alerts.get(alert_id)
+
+    async def events(self, alert_id: int) -> list[Event]:
+        return [
+            Event(kind, actor, detail, datetime(2026, 12, 9, 10, index, tzinfo=UTC))
+            for index, (key, kind, actor, detail) in enumerate(self.timeline)
+            if key == alert_id
+        ]
+
+
+class FakeOnCallBook:
+    def __init__(self, contacts: Sequence[Contact] = ()) -> None:
+        self.book = {contact.contact_id: contact for contact in contacts}
+        self.enqueued: list[Delivery] = []
+        self.added_by: list[str] = []
+
+    async def contacts(self) -> list[Contact]:
+        return sorted(self.book.values(), key=lambda contact: contact.contact_id)
+
+    async def add(self, channel: str, target: str, label: str, min_severity: str, actor: str) -> Contact | None:
+        if any(contact.channel == channel and contact.target == target for contact in self.book.values()):
+            return None
+        contact = Contact(max(self.book, default=0) + 1, channel, target, label, min_severity)
+        self.book[contact.contact_id] = contact
+        self.added_by.append(actor)
+        return contact
+
+    async def change(self, contact_id: int, min_severity: str | None, enabled: bool | None) -> Contact | None:
+        contact = self.book.get(contact_id)
+        if contact is None:
+            return None
+        if min_severity is not None:
+            contact = replace(contact, min_severity=min_severity)
+        if enabled is not None:
+            contact = replace(contact, enabled=enabled)
+        self.book[contact_id] = contact
+        return contact
+
+    async def remove(self, contact_id: int) -> bool:
+        return self.book.pop(contact_id, None) is not None
+
+    async def enqueue(self, deliveries: Sequence[Delivery]) -> int:
+        self.enqueued += deliveries
+        return len(deliveries)
