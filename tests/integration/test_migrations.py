@@ -150,3 +150,22 @@ async def test_rerunning_migrations_isolates_what_test_accounts_left_behind(db: 
     assert cached == (0,)
     assert approvals == [("alice", None, True), ("eval-alice", "eval-manager", False)]
     assert steps == [("q-alice", "carol", 2), ("q-eval-alice", "eval-manager", 0)]
+
+
+async def test_rerunning_migrations_makes_the_databases_and_bastion_real_and_labels_the_rest_simulated(
+    db: AsyncConnectionPool,
+) -> None:
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        query = "SELECT resource_id, connector, locator, description FROM resources"
+        rows = await (await conn.execute(query)).fetchall()
+    found = {row[0]: row[1:] for row in rows}
+    assert found["prod-db"][:2] == ("bigquery", "antara-273-gke/prod_db/customers")
+    assert found["payroll-db"][:2] == ("bigquery", "antara-273-gke/payroll_db/salaries")
+    assert found["vm-bastion"][:2] == ("compute", "antara-273-gke/us-central1-a/bastion-01")
+    simulated = {key: value for key, value in found.items() if value[0] == "simulated"}
+    assert set(simulated) == {"aws-sandbox", "confluence", "crm", "gcp-antara-prod", "github", "jenkins", "jira", "vpn"}
+    assert all(value[2].count("Simulated:") == 1 for value in simulated.values())
+    assert not any("Simulated:" in value[2] for key, value in found.items() if key not in simulated)
+    assert all(len(value[1].split("/")) == 3 for value in found.values() if value[0] in ("bigquery", "compute"))
