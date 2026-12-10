@@ -5,9 +5,11 @@ from common.models import DirectoryEntry, LifecycleAsk, Resource, UserContext
 Row = dict[str, Any]
 
 
-class Operations(Protocol):
+class People(Protocol):
     async def people(self) -> list[DirectoryEntry]: ...
 
+
+class Operations(People, Protocol):
     async def resources(self) -> list[Resource]: ...
 
     async def person_access(self, actor: UserContext, person_id: str) -> Row: ...
