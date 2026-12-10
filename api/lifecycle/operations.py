@@ -1,4 +1,5 @@
 from contextlib import suppress
+from datetime import UTC, datetime
 from typing import Any
 
 from psycopg_pool import AsyncConnectionPool
@@ -55,6 +56,7 @@ class LifecycleOperations:
             self._approvals,
             settings.lifecycle_principal_template,
             settings.lifecycle_overlap_seconds,
+            datetime.now(UTC).date(),
         )
 
     async def preview(self, actor: UserContext, ask: LifecycleAsk) -> dict[str, Any]:
@@ -64,9 +66,21 @@ class LifecycleOperations:
     async def start(self, actor: UserContext, ask: LifecycleAsk) -> dict[str, Any]:
         before, after, plan = await self._prepare(actor, ask)
         request = await services.commit(
-            ask, actor, before, after, self._people, self._events, self._audit, settings.lifecycle_overlap_seconds
+            ask,
+            actor,
+            before,
+            after,
+            self._people,
+            self._events,
+            self._audit,
+            settings.lifecycle_overlap_seconds,
+            plan.effective_at,
         )
-        return {**await self.launch(request), "plan": services.describe(plan)}
+        started = await self.launch(request)
+        ending = await services.schedule_contract_end(after, actor, plan.ends_at, self._events, self._audit)
+        if ending is not None:
+            await self.launch(ending)
+        return {**started, "plan": services.describe(plan)}
 
     async def begin(
         self, kind: str, before: DirectoryEntry | None, after: DirectoryEntry, actor_id: str, source: str

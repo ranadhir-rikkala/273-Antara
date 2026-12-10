@@ -1,6 +1,7 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from agent import routing
@@ -53,6 +54,8 @@ PERSON_NOTICE = "access"
 TEAM_NOTICE = "role"
 GRANTED, PENDING, REMOVED = "COMPLETED", "PENDING", ("REVOKED", "ENDED")
 COMPLETED, PARTIAL = "COMPLETED", "PARTIAL"
+SCHEDULE_DAYS = 365
+CONTRACT_ENDS = "The contract ends"
 
 
 class LifecycleError(Exception):
@@ -268,6 +271,42 @@ def _check_manager(user_id: str, manager_id: str | None, people: Mapping[str, Di
         raise LifecycleError("Someone cannot report to themselves or to one of their own reports")
 
 
+def effective_at(day: str, today: date, *, end_of_day: bool) -> str:
+    if not day:
+        return ""
+    try:
+        chosen = date.fromisoformat(day)
+    except ValueError as error:
+        raise LifecycleError("Give the date as YYYY-MM-DD") from error
+    if chosen < today:
+        raise LifecycleError("The date is in the past")
+    if chosen > today + timedelta(days=SCHEDULE_DAYS):
+        raise LifecycleError(f"Choose a date within {SCHEDULE_DAYS} days")
+    if chosen == today and not end_of_day:
+        return ""
+    moment = chosen + timedelta(days=1) if end_of_day else chosen
+    return datetime.combine(moment, time(), UTC).isoformat()
+
+
+def joiner_dates(group: str, start_date: str, end_date: str, today: date) -> tuple[str, str]:
+    starts = effective_at(start_date, today, end_of_day=False)
+    if group != "contractors":
+        if end_date:
+            raise LifecycleError("Only a contractor has an end date")
+        return starts, ""
+    if not end_date:
+        raise LifecycleError("A contractor needs an end date")
+    ends = effective_at(end_date, today, end_of_day=True)
+    if date.fromisoformat(end_date) < date.fromisoformat(start_date or today.isoformat()):
+        raise LifecycleError("The end date must come after the start date")
+    return starts, ends
+
+
+def when(moment: str) -> str:
+    stamp = datetime.fromisoformat(moment)
+    return f"{stamp.day} {stamp:%b %Y, %H:%M} UTC"
+
+
 def _check_reason(reason: str) -> str:
     if len(reason.strip()) < MIN_REASON:
         raise LifecycleError("Give a reason of at least a few words; it goes in the audit log")
@@ -295,7 +334,11 @@ async def new_person(
     directory = _directory(await people.all())
     if user_id in directory:
         raise LifecycleError(f"{user_id} is already in the directory")
+    if not manager_id:
+        raise LifecycleError("Choose who the new person reports to")
     _check_manager(user_id, manager_id, directory)
+    if department.strip() and department.strip() not in {person.department for person in directory.values()}:
+        raise LifecycleError("Choose a department from the directory")
     return DirectoryEntry(
         user_id,
         _text(display_name, "name"),
@@ -374,11 +417,16 @@ async def begin(
     events: Events,
     audit: AuditLog,
     overlap_seconds: int,
+    starts_at: str = "",
 ) -> LifecycleRequest:
-    summary = {"before": asdict(before) if before else None, "after": asdict(after)}
+    summary = {"before": asdict(before) if before else None, "after": asdict(after), "effective_at": starts_at}
     event_id = await events.open(after.user_id, kind, actor_id, source, reason, summary)
     await audit.record(actor_id, f"lifecycle.{kind}-started", {"event_id": event_id, "user_id": after.user_id})
-    return LifecycleRequest(event_id, kind, after.user_id, actor_id, before, overlap_seconds if kind == MOVER else 0)
+    if starts_at:
+        what = "access starts" if kind == JOINER else "sign-in and access end"
+        await events.step(event_id, "scheduled", f"Scheduled: {what} {when(starts_at)}", {"at": starts_at})
+    overlap = overlap_seconds if kind == MOVER else 0
+    return LifecycleRequest(event_id, kind, after.user_id, actor_id, before, overlap, starts_at)
 
 
 async def onboard(
@@ -388,10 +436,20 @@ async def onboard(
     store: PeopleStore,
     events: Events,
     audit: AuditLog,
+    starts_at: str = "",
 ) -> LifecycleRequest:
     if not await store.add(entry):
         raise LifecycleError(f"{entry.user_id} is already in the directory")
-    return await begin(JOINER, None, entry, actor.user_id, "people", reason.strip(), events, audit, 0)
+    return await begin(JOINER, None, entry, actor.user_id, "people", reason.strip(), events, audit, 0, starts_at)
+
+
+async def schedule_contract_end(
+    entry: DirectoryEntry, actor: UserContext, ends_at: str, events: Events, audit: AuditLog
+) -> LifecycleRequest | None:
+    if not ends_at:
+        return None
+    after = replace(entry, active=False)
+    return await begin(LEAVER, entry, after, actor.user_id, "people", CONTRACT_ENDS, events, audit, 0, ends_at)
 
 
 async def move(
@@ -416,11 +474,13 @@ async def offboard(
     store: PeopleStore,
     events: Events,
     audit: AuditLog,
+    ends_at: str = "",
 ) -> LifecycleRequest:
     reason = _check_reason(reason)
-    await store.deactivate(person.user_id)
+    if not ends_at:
+        await store.deactivate(person.user_id)
     after = replace(person, active=False)
-    return await begin(LEAVER, person, after, actor.user_id, "people", reason, events, audit, 0)
+    return await begin(LEAVER, person, after, actor.user_id, "people", reason, events, audit, 0, ends_at)
 
 
 async def _person(people: People, user_id: str) -> DirectoryEntry:
@@ -738,6 +798,7 @@ async def prepare(
     approvals: Approvals,
     principal_template: str,
     overlap_seconds: int,
+    today: date,
 ) -> tuple[DirectoryEntry | None, DirectoryEntry, LifecyclePlan]:
     if ask.kind == JOINER:
         entry = await new_person(
@@ -751,7 +812,9 @@ async def prepare(
             ask.group,
             principal_template,
         )
-        return None, entry, await plan_joiner(entry, policies, resources, grants)
+        starts, ends = joiner_dates(ask.group, ask.start_date, ask.end_date, today)
+        planned = await plan_joiner(entry, policies, resources, grants)
+        return None, entry, replace(planned, effective_at=starts, ends_at=ends)
     if ask.kind == MOVER:
         before, after = await moved_person(
             actor, people, ask.user_id, ask.department, ask.title, ask.manager_id or None
@@ -760,7 +823,9 @@ async def prepare(
         return before, after, planned
     if ask.kind == LEAVER:
         person = await leaving_person(actor, people, ask.user_id)
-        return person, replace(person, active=False), await plan_leaver(person, people, grants, approvals, resources)
+        ends = effective_at(ask.effective_date, today, end_of_day=True)
+        planned = await plan_leaver(person, people, grants, approvals, resources)
+        return person, replace(person, active=False), replace(planned, effective_at=ends)
     raise LifecycleError("Choose onboard, move or offboard")
 
 
@@ -773,9 +838,10 @@ async def commit(
     events: Events,
     audit: AuditLog,
     overlap_seconds: int,
+    starts_at: str = "",
 ) -> LifecycleRequest:
     if before is None:
-        return await onboard(after, actor, ask.reason, store, events, audit)
+        return await onboard(after, actor, ask.reason, store, events, audit, starts_at)
     if ask.kind == MOVER:
         return await move(before, after, actor, ask.reason, store, events, audit, overlap_seconds)
-    return await offboard(before, actor, ask.reason, store, events, audit)
+    return await offboard(before, actor, ask.reason, store, events, audit, starts_at)

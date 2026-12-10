@@ -57,11 +57,15 @@ async def test_the_lifecycle_overview_and_timeline_need_a_signed_in_person(clien
 
 
 async def test_previews_and_starts_pass_the_ask_through_and_explain_refusals(client: httpx.AsyncClient) -> None:
-    body = {"kind": "leaver", "user_id": "leo", "reason": "Last day is Friday"}
+    body = {"kind": "leaver", "user_id": "leo", "reason": "Last day is Friday", "effective_date": "2026-12-11"}
     assert (await client.post("/lifecycle/preview", json=body, headers=HELEN)).json()["plan"] == {"kind": "leaver"}
     started = await client.post("/lifecycle/events", json=body, headers=HELEN)
     assert (started.status_code, started.json()["workflow_id"]) == (202, "lifecycle-evt-1")
-    assert client.ops.calls[-1] == ("start", "helen", LifecycleAsk("leaver", "leo", reason="Last day is Friday"))
+    assert client.ops.calls[-1] == (
+        "start",
+        "helen",
+        LifecycleAsk("leaver", "leo", reason="Last day is Friday", effective_date="2026-12-11"),
+    )
     missing = await client.post("/lifecycle/preview", json={**body, "user_id": "nobody"}, headers=HELEN)
     assert missing.status_code == 404
     assert (await client.post("/lifecycle/events", json={**body, "user_id": "maya"}, headers=HELEN)).status_code == 403

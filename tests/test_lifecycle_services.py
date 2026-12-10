@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from api.lifecycle import services
@@ -218,9 +220,77 @@ async def test_a_new_person_is_validated_before_anything_is_written() -> None:
     for problem in problems:
         with pytest.raises(services.LifecycleError):
             await services.new_person(HELEN, store, *problem)
-    assert (
+    with pytest.raises(services.LifecycleError, match="reports to"):
         await services.new_person(HELEN, store, "nina", "Nina", "", "Finance", None, "contractors", "")
-    ).manager_id is None
+    with pytest.raises(services.LifecycleError, match="department from the directory"):
+        await services.new_person(HELEN, store, "nina", "Nina", "", "Finanse", "fiona", "employees", "")
+
+
+TODAY = date(2026, 12, 10)
+
+
+def test_a_chosen_day_becomes_a_moment_in_utc() -> None:
+    assert services.effective_at("", TODAY, end_of_day=True) == ""
+    assert services.effective_at("2026-12-11", TODAY, end_of_day=True) == "2026-12-12T00:00:00+00:00"
+    assert services.effective_at("2026-12-10", TODAY, end_of_day=True) == "2026-12-11T00:00:00+00:00"
+    assert services.effective_at("2026-12-10", TODAY, end_of_day=False) == ""
+    assert services.effective_at("2026-12-14", TODAY, end_of_day=False) == "2026-12-14T00:00:00+00:00"
+    for day, problem in [("Friday", "YYYY-MM-DD"), ("2026-12-09", "past"), ("2028-01-01", "within")]:
+        with pytest.raises(services.LifecycleError, match=problem):
+            services.effective_at(day, TODAY, end_of_day=True)
+
+
+def test_a_joiner_starts_on_a_day_and_only_a_contractor_has_an_end_day() -> None:
+    assert services.joiner_dates("employees", "", "", TODAY) == ("", "")
+    assert services.joiner_dates("employees", "2026-12-14", "", TODAY) == ("2026-12-14T00:00:00+00:00", "")
+    assert services.joiner_dates("contractors", "", "2027-03-31", TODAY) == ("", "2027-04-01T00:00:00+00:00")
+    problems = [
+        ("employees", "", "2027-03-31", "Only a contractor"),
+        ("contractors", "", "", "needs an end date"),
+        ("contractors", "2027-01-05", "2027-01-04", "after the start"),
+    ]
+    for group, start, end, problem in problems:
+        with pytest.raises(services.LifecycleError, match=problem):
+            services.joiner_dates(group, start, end, TODAY)
+
+
+def test_a_moment_reads_as_a_day_and_time_in_utc() -> None:
+    assert services.when("2026-12-12T00:00:00+00:00") == "12 Dec 2026, 00:00 UTC"
+
+
+async def test_a_scheduled_offboarding_keeps_the_account_until_the_effective_time() -> None:
+    w = world()
+    moment = "2026-12-12T00:00:00+00:00"
+    left = await services.offboard(PEOPLE[6], CAROL, "Last day is Friday", w["store"], w["events"], w["audit"], moment)
+    assert (left.kind, left.effective_at, w["store"].entries["leo"].active) == ("leaver", moment, True)
+    assert w["events"].events[left.event_id]["summary"]["effective_at"] == moment
+    assert (
+        w["events"].steps[left.event_id]["scheduled"]["title"]
+        == "Scheduled: sign-in and access end 12 Dec 2026, 00:00 UTC"
+    )
+
+
+async def test_a_joiner_who_starts_later_gets_access_on_their_first_day() -> None:
+    w = world()
+    nina = DirectoryEntry("nina", "Nina Shah", "Analyst", "Finance", "fiona", ["employees"])
+    moment = "2026-12-14T00:00:00+00:00"
+    joined = await services.onboard(nina, HELEN, "Starts Monday", w["store"], w["events"], w["audit"], moment)
+    assert joined.effective_at == moment
+    assert w["events"].steps[joined.event_id]["scheduled"]["title"] == "Scheduled: access starts 14 Dec 2026, 00:00 UTC"
+
+
+async def test_a_contractor_is_offboarded_on_the_day_their_contract_ends() -> None:
+    w = world()
+    sam = DirectoryEntry("sam", "Sam Lee", "Designer", "Engineering", "carol", ["contractors"])
+    assert await services.schedule_contract_end(sam, CAROL, "", w["events"], w["audit"]) is None
+    moment = "2027-04-01T00:00:00+00:00"
+    ending = await services.schedule_contract_end(sam, CAROL, moment, w["events"], w["audit"])
+    assert (ending.kind, ending.user_id, ending.effective_at, ending.before.active) == ("leaver", "sam", moment, True)
+    event = w["events"].events[ending.event_id]
+    assert (event["reason"], w["events"].steps[ending.event_id]["scheduled"]["title"]) == (
+        "The contract ends",
+        "Scheduled: sign-in and access end 1 Apr 2027, 00:00 UTC",
+    )
 
 
 async def test_a_move_is_validated_and_changes_only_what_was_asked() -> None:
@@ -234,6 +304,8 @@ async def test_a_move_is_validated_and_changes_only_what_was_asked() -> None:
     )
     _, retitled = await services.moved_person(HELEN, store, "alice", "", "Staff engineer", None)
     assert (retitled.department, retitled.title) == ("Engineering", "Staff engineer")
+    _, top = await services.moved_person(HELEN, store, "maya", "", "Chief executive", None)
+    assert (top.title, top.manager_id) == ("Chief executive", None)
     with pytest.raises(services.LifecycleError, match="Nothing changes"):
         await services.moved_person(HELEN, store, "alice", "Engineering", "", "carol")
     with pytest.raises(services.LifecycleError, match="themselves"):
@@ -524,9 +596,11 @@ async def test_a_timeline_is_for_the_person_their_managers_and_admins() -> None:
 
 async def _prepared(ask, actor=HELEN):
     w = world(grants=[grant("g-1", "leo", "Eng artifacts")])
-    args = (w["store"], w["policies"], w["resources"], w["grants"], w["approvals"], "persona-{user_id}@x", 120)
+    args = (w["store"], w["policies"], w["resources"], w["grants"], w["approvals"], "persona-{user_id}@x", 120, TODAY)
     before, after, plan = await services.prepare(ask, actor, *args)
-    request = await services.commit(ask, actor, before, after, w["store"], w["events"], w["audit"], 120)
+    request = await services.commit(
+        ask, actor, before, after, w["store"], w["events"], w["audit"], 120, plan.effective_at
+    )
     return before, after, plan, request, w
 
 
@@ -547,3 +621,23 @@ async def test_an_ask_is_prepared_and_committed_for_each_kind() -> None:
     )
     with pytest.raises(services.LifecycleError, match="Choose"):
         await _prepared(LifecycleAsk("promote", "leo"))
+
+
+async def test_an_ask_carries_its_dates_into_the_plan_and_the_request() -> None:
+    join = LifecycleAsk(
+        "joiner", "sam", "Sam Lee", "", "Engineering", "carol", "contractors", "", "2026-12-14", "2027-03-31"
+    )
+    _, after, plan, started, w = await _prepared(join)
+    assert (plan.effective_at, plan.ends_at, started.effective_at, after.active) == (
+        "2026-12-14T00:00:00+00:00",
+        "2027-04-01T00:00:00+00:00",
+        "2026-12-14T00:00:00+00:00",
+        True,
+    )
+    leave = LifecycleAsk("leaver", "leo", reason="Last day is Friday", effective_date="2026-12-11")
+    _, _, plan, started, w = await _prepared(leave)
+    assert (plan.effective_at, started.effective_at, w["store"].entries["leo"].active) == (
+        "2026-12-12T00:00:00+00:00",
+        "2026-12-12T00:00:00+00:00",
+        True,
+    )
