@@ -5,6 +5,7 @@ import { usePreview } from "@/components/preview";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { DATE_TIME, PUBLISHERS, ROLE_NAMES, UPLOAD_GROUPS, audience, audienceFilters, audienceKind, authorOf, canUpload, readable, type AudienceKind } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
@@ -77,7 +78,20 @@ export function DocumentsPage() {
       </div>
       <ErrorText>{error || problem}</ErrorText>
       <div id="docs">
-        {docs && !docs.length ? (
+        {!docs && !error ? (
+          <List className="doclist">
+            {[0, 1, 2, 3, 4, 5].map((row) => (
+              <li key={row} aria-hidden className="flex items-center gap-4 px-5 py-3.5">
+                <Skeleton className="size-4 shrink-0 rounded" />
+                <div className="grid min-w-0 flex-1 gap-2">
+                  <Skeleton className="h-4" style={{ width: `${44 + ((row * 17) % 30)}%` }} />
+                  <Skeleton className="h-3 w-56 max-w-full" />
+                </div>
+              </li>
+            ))}
+            <li className="sr-only" role="status">Loading documents</li>
+          </List>
+        ) : docs && !docs.length ? (
           <div className="empty"><Empty title="No documents you can read">{uploader ? "Upload one, and it is searchable once indexing finishes." : "Ask the service desk to add the guide you need."}</Empty></div>
         ) : (
           <List className="doclist">
