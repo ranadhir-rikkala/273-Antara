@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, leaseText } from "@/lib/antara";
-import { holderNow, leaseBody, leaseChoices, peerLine, slaHours, type Peers } from "@/lib/approvals";
+import { holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, peerLine, slaHours, type Peers } from "@/lib/approvals";
 import { remaining } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ export type Approval = {
   lasts_seconds?: number | null;
   cap_seconds?: number | null;
   requested_seconds?: number | null;
+  lease_choices?: number[] | null;
   requester?: { name: string; title?: string | null; department?: string | null } | null;
   holds?: { role: string; expires_at?: string | null }[];
   peers?: Peers | null;
@@ -143,7 +144,7 @@ function StepBadge({ step, total }: { step?: number | null; total?: number | nul
 
 function ApprovalCard({ item }: { item: Approval }) {
   const { refresh } = useSession();
-  const choices = leaseChoices(item.lasts_seconds);
+  const choices = leaseChoices(item.lasts_seconds, item.lease_choices);
   const [lease, setLease] = useState(String(item.lasts_seconds || ""));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -208,14 +209,13 @@ function ApprovalCard({ item }: { item: Approval }) {
         />
         {choices.length > 1 && (
           <Select value={lease} onValueChange={setLease}>
-            <SelectTrigger className="lease h-9 w-40 rounded-full" aria-label="Approve for">
+            <SelectTrigger className="lease h-9 w-auto min-w-40 rounded-full" aria-label="Approve for">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {choices.map((value) => (
                 <SelectItem key={value} value={String(value)}>
-                  for {leaseText(value)}
-                  {value === item.lasts_seconds ? " (as asked)" : ""}
+                  {leaseOption(value, item.lasts_seconds, item.requested_seconds)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -255,7 +255,7 @@ type Fact = { key: string; icon: LucideIcon; text: string; strong?: boolean };
 
 function requesterFacts(item: Approval): Fact[] {
   const facts: Fact[] = [];
-  if (item.lasts_seconds) facts.push({ key: "lease", icon: TimerIcon, text: `${item.requested_seconds ? "Asked for" : "Lasts"} ${leaseText(item.lasts_seconds)}`, strong: true });
+  if (item.lasts_seconds) facts.push({ key: "lease", icon: TimerIcon, text: leaseAsked(item.lasts_seconds, item.requested_seconds), strong: true });
   const who = [item.requester?.title, item.requester?.department].filter(Boolean).join(" · ");
   if (who) facts.push({ key: "who", icon: BriefcaseIcon, text: who });
   if (item.holds) {

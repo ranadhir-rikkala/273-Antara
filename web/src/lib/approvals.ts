@@ -1,8 +1,8 @@
 const HOUR = 3600;
 const DAY = 86400;
-const SHORTER = [HOUR, DAY, 7 * DAY, 14 * DAY];
+export const LEASE_STEPS = [HOUR, DAY, 7 * DAY, 30 * DAY];
 const GROUPS: Record<string, string> = { "security-leads": "Security leads", managers: "Managers" };
-const OUTCOMES: Record<string, string> = { approved: "Approved", denied: "Denied", expired: "Expired" };
+const OUTCOMES: Record<string, string> = { approved: "Approved", denied: "Denied", expired: "Expired", escalated: "Escalated", withdrawn: "Withdrawn" };
 
 export type HeldStep = {
   approver_id?: string | null;
@@ -15,9 +15,25 @@ export type HeldStep = {
 
 export type Peers = { department: string; size: number; read: number; write: number };
 
-export function leaseChoices(asked: number | null | undefined): number[] {
+export function leaseChoices(asked: number | null | undefined, offered?: number[] | null): number[] {
   if (!asked || asked < HOUR) return [];
-  return [...new Set([...SHORTER.filter((seconds) => seconds < asked), asked])];
+  if (offered?.length) return offered;
+  return [...new Set([...LEASE_STEPS.filter((seconds) => seconds < asked), asked])];
+}
+
+function spoken(seconds: number): string {
+  if (seconds % DAY === 0) return `${seconds / DAY} ${seconds === DAY ? "day" : "days"}`;
+  const hours = Math.round(seconds / HOUR);
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
+
+export function leaseOption(seconds: number, lasts: number | null | undefined, requested: number | null | undefined): string {
+  if (seconds !== lasts) return `for ${spoken(seconds)}`;
+  return `for ${spoken(seconds)} (${requested ? "as asked" : "no duration given"})`;
+}
+
+export function leaseAsked(lasts: number, requested: number | null | undefined): string {
+  return requested ? `Asked for ${spoken(lasts)}` : `No duration given · up to ${spoken(lasts)}`;
 }
 
 export function leaseBody(seconds: number): { days: number } | { hours: number } {
@@ -34,6 +50,13 @@ export function holderNow(step: HeldStep): string {
 
 export function noticeOutcome(notice: { outcome?: string | null }): string | null {
   return notice.outcome ? OUTCOMES[notice.outcome] || null : null;
+}
+
+export function noticeFoot(notice: { outcome?: string | null; outcome_detail?: string | null }): string {
+  if (!notice.outcome) return "";
+  if (notice.outcome === "escalated") return `escalated to ${notice.outcome_detail || "someone else"}, nothing left for you to do`;
+  if (notice.outcome_detail) return `${notice.outcome} by ${notice.outcome_detail}`;
+  return `${notice.outcome}, nothing left to do`;
 }
 
 export function peerLine(peers: Peers | null | undefined, role: string): string | null {

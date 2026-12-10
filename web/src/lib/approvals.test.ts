@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { approvalCounts, holderNow, leaseBody, leaseChoices, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
+import { approvalCounts, holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, noticeFoot, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
 
 const HOUR = 3600;
 const DAY = 86400;
@@ -9,7 +9,22 @@ describe("an approver may shorten a lease but never lengthen it", () => {
   test("the choices stop at what was asked for and include it", () => {
     assert.deepEqual(leaseChoices(7 * DAY), [HOUR, DAY, 7 * DAY]);
     assert.deepEqual(leaseChoices(10 * DAY), [HOUR, DAY, 7 * DAY, 10 * DAY]);
-    assert.deepEqual(leaseChoices(30 * DAY), [HOUR, DAY, 7 * DAY, 14 * DAY, 30 * DAY]);
+    assert.deepEqual(leaseChoices(30 * DAY), [HOUR, DAY, 7 * DAY, 30 * DAY]);
+  });
+
+  test("the server's list wins, so approver and requester share one set of durations", () => {
+    assert.deepEqual(leaseChoices(30 * DAY, [HOUR, DAY, 7 * DAY, 30 * DAY]), [HOUR, DAY, 7 * DAY, 30 * DAY]);
+  });
+
+  test("the option the request lasts says whether the requester asked for it", () => {
+    assert.equal(leaseOption(7 * DAY, 7 * DAY, 7 * DAY), "for 7 days (as asked)");
+    assert.equal(leaseOption(30 * DAY, 30 * DAY, null), "for 30 days (no duration given)");
+    assert.equal(leaseOption(DAY, 7 * DAY, 7 * DAY), "for 1 day");
+  });
+
+  test("an old request with no duration says so instead of claiming one was asked", () => {
+    assert.equal(leaseAsked(7 * DAY, 7 * DAY), "Asked for 7 days");
+    assert.equal(leaseAsked(30 * DAY, null), "No duration given · up to 30 days");
   });
 
   test("a lease shorter than an hour cannot be shortened", () => {
@@ -51,6 +66,15 @@ describe("the bell", () => {
     assert.equal(noticeOutcome({ outcome: "expired" }), "Expired");
     assert.equal(noticeOutcome({ outcome: null }), null);
     assert.equal(noticeOutcome({}), null);
+    assert.equal(noticeOutcome({ outcome: "escalated" }), "Escalated");
+    assert.equal(noticeOutcome({ outcome: "withdrawn" }), "Withdrawn");
+  });
+
+  test("the approver reads who decided or where the ask went", () => {
+    assert.equal(noticeFoot({ outcome: "escalated", outcome_detail: "Dave Okafor" }), "escalated to Dave Okafor, nothing left for you to do");
+    assert.equal(noticeFoot({ outcome: "approved", outcome_detail: "Dave Okafor" }), "approved by Dave Okafor");
+    assert.equal(noticeFoot({ outcome: "expired" }), "expired, nothing left to do");
+    assert.equal(noticeFoot({ outcome: null }), "");
   });
 });
 
