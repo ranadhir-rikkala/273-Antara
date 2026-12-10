@@ -584,7 +584,7 @@ export function StatTile({
   );
 }
 
-export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: string; href?: string };
+export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: ReactNode; href?: string };
 
 const ACTION_WORDS: Record<Tone, string> = { bad: "Urgent", warn: "Needs a look", good: "Fine", "": "Coming up" };
 

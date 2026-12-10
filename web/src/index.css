@@ -247,9 +247,9 @@
 .num[data-tone="warn"] { --num-ink: var(--num-warn); }
 .num[data-tone="bad"] { --num-ink: var(--num-bad); }
 .num[data-plain] { --num-ink: inherit; }
-.num-scope[data-tone="good"] .num { --num-ink: var(--num-good); }
-.num-scope[data-tone="warn"] .num { --num-ink: var(--num-warn); }
-.num-scope[data-tone="bad"] .num { --num-ink: var(--num-bad); }
+.num-scope[data-tone="good"] .num:not([data-plain]) { --num-ink: var(--num-good); }
+.num-scope[data-tone="warn"] .num:not([data-plain]) { --num-ink: var(--num-warn); }
+.num-scope[data-tone="bad"] .num:not([data-plain]) { --num-ink: var(--num-bad); }
 .num-unit { color: var(--muted-foreground); font-weight: 450; font-size: 0.72em; letter-spacing: 0; }
 .num-unit[data-at="end"] { margin-inline-start: 0.14em; }
 .num-unit[data-at="start"] { margin-inline-end: 0.06em; }
