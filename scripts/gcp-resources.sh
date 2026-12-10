@@ -9,6 +9,9 @@ ZONE="${ZONE:-us-central1-a}"
 export KUBECONFIG="${KUBECONFIG:-$PWD/deploy/gke/.kubeconfig}"
 PERSONAS="maya uma dave priya tom sam kim ravi carol jun alice erin omar leo bob li noah zoe fiona grace frank owen nina helen ivan sofia mike rita paul quinn"
 GRANTOR="antara-grantor@$PROJECT.iam.gserviceaccount.com"
+ROLE_ID="antaraAccessGrantor"
+ROLE="projects/$PROJECT/roles/$ROLE_ID"
+ROLE_PERMISSIONS="storage.buckets.get,storage.buckets.getIamPolicy,storage.buckets.setIamPolicy,bigquery.datasets.get,bigquery.datasets.update,pubsub.topics.get,pubsub.topics.getIamPolicy,pubsub.topics.setIamPolicy,compute.instances.get,compute.instances.getIamPolicy,compute.instances.setIamPolicy"
 FINANCE_BUCKET="gs://$PROJECT-finance-reports"
 ENG_BUCKET="gs://$PROJECT-eng-artifacts"
 VM="build-runner-01"
@@ -35,8 +38,20 @@ bucket() {
       --public-access-prevention --default-storage-class STANDARD --quiet >/dev/null
   gcloud storage buckets update "$url" --update-labels "$LABELS" --quiet >/dev/null
   printf '%s\n' "$body" | gcloud storage cp - "$url/$sample" --quiet >/dev/null
-  gcloud storage buckets add-iam-policy-binding "$url" --member "serviceAccount:$GRANTOR" --role roles/storage.admin \
+  gcloud storage buckets add-iam-policy-binding "$url" --member "serviceAccount:$GRANTOR" --role "$ROLE" \
     --quiet >/dev/null
+  gcloud storage buckets remove-iam-policy-binding "$url" --member "serviceAccount:$GRANTOR" \
+    --role roles/storage.admin --quiet >/dev/null 2>&1 || true
+}
+
+grantor_role() {
+  if exists gcloud iam roles describe "$ROLE_ID" --project "$PROJECT"; then
+    gcloud iam roles update "$ROLE_ID" --project "$PROJECT" --permissions "$ROLE_PERMISSIONS" --stage GA --quiet >/dev/null
+  else
+    gcloud iam roles create "$ROLE_ID" --project "$PROJECT" --title "Antara access grantor" \
+      --description "Read and change IAM policies on the resources Antara grants, nothing else" \
+      --permissions "$ROLE_PERMISSIONS" --stage GA --quiet >/dev/null
+  fi
 }
 
 dataset() {
@@ -48,8 +63,8 @@ dataset() {
   local spec
   spec="$(mktemp)"
   bq --project_id "$PROJECT" show --format=json "$PROJECT:$name" 2>/dev/null |
-    python3 -c "import json,sys; d=json.load(sys.stdin); e={'role':'OWNER','userByEmail':'$GRANTOR'};
-a=d.setdefault('access',[]); a.append(e) if e not in a else None; json.dump({'access':a},sys.stdout)" >"$spec"
+    python3 -c "import json,sys; d=json.load(sys.stdin); e={'role':'$ROLE','userByEmail':'$GRANTOR'};
+a=[x for x in d.setdefault('access',[]) if x.get('userByEmail')!='$GRANTOR']+[e]; json.dump({'access':a},sys.stdout)" >"$spec"
   bq --project_id "$PROJECT" update --source "$spec" "$PROJECT:$name" >/dev/null 2>&1
   rm -f "$spec"
 }
@@ -58,6 +73,7 @@ up() {
   gcloud services enable pubsub.googleapis.com bigquery.googleapis.com storage.googleapis.com compute.googleapis.com \
     iam.googleapis.com iamcredentials.googleapis.com oslogin.googleapis.com --project "$PROJECT" --quiet
   service_account antara-grantor "Antara access grantor"
+  grantor_role
   for persona in $PERSONAS; do
     service_account "persona-$persona" "Northwind Ledger: $persona"
     gcloud iam service-accounts add-iam-policy-binding "persona-$persona@$PROJECT.iam.gserviceaccount.com" \
@@ -81,7 +97,9 @@ up() {
   exists gcloud pubsub topics describe "$TOPIC" --project "$PROJECT" ||
     gcloud pubsub topics create "$TOPIC" --project "$PROJECT" --labels "$LABELS" --quiet >/dev/null
   gcloud pubsub topics add-iam-policy-binding "$TOPIC" --project "$PROJECT" --member "serviceAccount:$GRANTOR" \
-    --role roles/pubsub.admin --quiet >/dev/null
+    --role "$ROLE" --quiet >/dev/null
+  gcloud pubsub topics remove-iam-policy-binding "$TOPIC" --project "$PROJECT" --member "serviceAccount:$GRANTOR" \
+    --role roles/pubsub.admin --quiet >/dev/null 2>&1 || true
   say "topic: $TOPIC"
 
   exists gcloud compute instances describe "$VM" --zone "$ZONE" --project "$PROJECT" ||
@@ -90,7 +108,9 @@ up() {
       --no-service-account --no-scopes --shielded-secure-boot --metadata enable-oslogin=TRUE --labels "$LABELS" \
       --quiet >/dev/null
   gcloud compute instances add-iam-policy-binding "$VM" --zone "$ZONE" --project "$PROJECT" \
-    --member "serviceAccount:$GRANTOR" --role roles/compute.instanceAdmin.v1 --quiet >/dev/null
+    --member "serviceAccount:$GRANTOR" --role "$ROLE" --quiet >/dev/null
+  gcloud compute instances remove-iam-policy-binding "$VM" --zone "$ZONE" --project "$PROJECT" \
+    --member "serviceAccount:$GRANTOR" --role roles/compute.instanceAdmin.v1 --quiet >/dev/null 2>&1 || true
   say "vm: $VM (e2-micro, no public IP, OS Login)"
 
   if ! exists kubectl -n antara get secret antara-grantor; then
