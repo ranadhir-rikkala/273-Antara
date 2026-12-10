@@ -273,7 +273,7 @@ function FindingRow({ item, onOpen, onAct }: { item: Recommendation; onOpen: () 
   const [label, tone] = STATUS[item.status] ?? [item.status, ""];
   const live = item.status === "OPEN";
   return (
-    <li className="relative flex items-start gap-4 px-5 py-4">
+    <li className="relative flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:gap-4">
       <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", live ? SEVERITY_BAR[item.severity] : "bg-signal/40")} aria-hidden />
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 space-y-1.5 text-start">
         <div className="flex flex-wrap items-center gap-2">
