@@ -1,6 +1,7 @@
 import { AppWindowIcon, BoxesIcon, CloudIcon, DatabaseIcon, FolderIcon, KeyRoundIcon, NetworkIcon, PlugZapIcon, SearchIcon, ServerIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { RiskMark } from "@/components/num";
+import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,6 @@ const KINDS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "file-share", label: "File shares", icon: FolderIcon },
 ];
 const KIND_ICON = Object.fromEntries(KINDS.map((kind) => [kind.key, kind.icon])) as Record<string, LucideIcon>;
-const RISK_TONE: Record<CatalogResource["risk"], Tone> = { low: "good", medium: "warn", high: "bad" };
 const CONNECTOR: Record<string, string> = { kubernetes: "Live · Kubernetes RBAC", simulated: "Simulated grant" };
 
 export function CatalogPage() {
@@ -66,7 +66,7 @@ export function CatalogPage() {
       <MetricStrip>
         <Metric icon={KeyRoundIcon} label="Resources" value={resources.length} hint="you can ask for" />
         <Metric icon={ZapIcon} label="Pre-approved for read" value={resources.filter((resource) => resource.auto_approve_read).length} hint="granted at once by policy" tone="good" />
-        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="a security lead approves" tone="bad" />
+        <Metric icon={ShieldAlertIcon} label="High risk" value={resources.filter((resource) => resource.risk === "high").length} hint="a security lead approves" />
         <Metric icon={PlugZapIcon} label="Live connectors" value={resources.filter((resource) => resource.connector !== "simulated").length} hint="grant for real, then revoke" />
       </MetricStrip>
 
@@ -112,7 +112,7 @@ function ResourceCard({ resource, canRequest, onAsk }: { resource: CatalogResour
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <StatusBadge tone={RISK_TONE[resource.risk]}>{resource.risk} risk</StatusBadge>
+        <span className="bg-muted/70 inline-flex h-6 items-center rounded-full border px-2.5"><RiskMark level={resource.risk} /></span>
         <StatusBadge tone={resource.connector === "simulated" ? "" : "good"}>{CONNECTOR[resource.connector] ?? resource.connector}</StatusBadge>
       </div>
       <dl className="mt-3 grid gap-1 text-xs">

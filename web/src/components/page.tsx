@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import { Num } from "@/components/num";
 import { cn } from "@/lib/utils";
 
 // Shared page chrome. Pages sit on the paper sheet; the title leads, everything else stays quiet so content leads.
@@ -100,7 +101,9 @@ export function Metric({ icon: Icon, label, value, hint, tone = "" }: { icon?: C
         {Icon && <Icon className={cn("size-3.5", tone === "warn" ? "text-waiting" : tone === "bad" ? "text-destructive" : tone === "good" ? "text-signal" : "text-primary")} />}
         {label}
       </div>
-      <div className={cn("text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums", tone === "warn" && "text-waiting", tone === "bad" && "text-destructive")}>{value}</div>
+      <div className="num-scope text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums" data-tone={tone || undefined}>
+        {typeof value === "number" ? <Num value={value} /> : value}
+      </div>
       {hint && <div className="text-faint text-xs">{hint}</div>}
     </div>
   );
