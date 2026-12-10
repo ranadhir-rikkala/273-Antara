@@ -156,7 +156,20 @@ function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; ch
 
 function TopBar() {
   const { toggleSidebar, open, isMobile } = useSidebar();
-  if (open && !isMobile) return null;
+  if (isMobile) {
+    return (
+      <header className="border-border/70 flex h-12 shrink-0 items-center gap-2 border-b px-2">
+        <Button variant="ghost" size="icon" className="text-muted-foreground size-8" onClick={toggleSidebar} aria-label="Show sidebar">
+          <PanelLeftIcon />
+        </Button>
+        <a href="#assistant" aria-label="Antara home" className="flex items-center gap-2 rounded-lg pe-2">
+          <BoundaryMark className="size-6 rounded-[8px]" />
+          <span className="font-wordmark text-[12px] font-[700] tracking-[0.14em]">ANTARA</span>
+        </a>
+      </header>
+    );
+  }
+  if (open) return null;
   return (
     <Button variant="ghost" size="icon" className="text-muted-foreground absolute top-3 left-3 z-20 size-8" onClick={toggleSidebar} aria-label="Show sidebar">
       <PanelLeftIcon />

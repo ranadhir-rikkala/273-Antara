@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 // Shared page chrome. Pages sit on the paper sheet; the title leads, everything else stays quiet so content leads.
 
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("mx-auto w-full max-w-5xl px-5 pt-10 pb-16 md:px-10", className)}>{children}</div>;
+  return <div className={cn("mx-auto w-full max-w-5xl px-5 pt-6 pb-16 md:px-10 md:pt-10", className)}>{children}</div>;
 }
 
 export function PageHeader({ title, eyebrow, children }: { title: string; eyebrow?: string; children?: ReactNode }) {
