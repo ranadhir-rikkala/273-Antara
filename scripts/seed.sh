@@ -11,7 +11,7 @@ AUTH_TOKEN="Authorization: Bearer ${ANTARA_SERVICE_TOKEN:-}"
 audience() {
   case "$1" in
     open-vulnerabilities-embargoed.md | secrets-management.md) echo "security-leads,operators" ;;
-    hr-compensation-confidential.md) echo "employees,managers" ;;
+    hr-compensation-confidential.md) echo "managers,people-ops,executives" ;;
     reorg-plan-2027-managers-only.md) echo "managers" ;;
     incident-ir-2041-forensics-security-leads-only.md) echo "security-leads" ;;
     service-desk-bridge-pins-service-desk-only.md) echo "service-desk" ;;

@@ -57,3 +57,37 @@ async def test_rerunning_migrations_clears_alerts_raised_by_finished_job_pods(db
         events = await (await conn.execute("SELECT kind, actor FROM alert_events")).fetchall()
     assert rows == {"fp-job": "resolved", "fp-api": "firing"}
     assert events == [("resolved", "antara")]
+
+
+async def test_pay_bands_are_readable_only_by_managers_people_ops_and_executives(db: AsyncConnectionPool) -> None:
+    document = "00000000-0000-0000-0000-0000000000a1"
+    version = "00000000-0000-0000-0000-0000000000a2"
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO documents (document_id, owner_id, title) "
+            "VALUES (%s, 'seed', 'hr-compensation-confidential.md')",
+            (document,),
+        )
+        await conn.execute(
+            "INSERT INTO document_versions (version_id, document_id, version_number, status, object_key, content_type) "
+            "VALUES (%s, %s, 1, 'READY', 'originals/pay', 'text/markdown')",
+            (version, document),
+        )
+        await conn.execute(
+            "INSERT INTO document_acl (document_id, group_name) VALUES (%s, 'employees'), (%s, 'managers')",
+            (document, document),
+        )
+        await conn.execute(
+            "INSERT INTO answer_cache (question, embedding, groups_key, answer, citations, version_ids) "
+            "VALUES ('L4 band?', array_fill(0.1, ARRAY[768])::vector, 'employees', '150,000', '[]', ARRAY[%s::uuid])",
+            (version,),
+        )
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        groups = await (
+            await conn.execute("SELECT group_name FROM document_acl WHERE document_id = %s ORDER BY 1", (document,))
+        ).fetchall()
+        cached = await (await conn.execute("SELECT count(*) FROM answer_cache")).fetchone()
+    assert [row[0] for row in groups] == ["executives", "managers", "people-ops"]
+    assert cached == (0,)
