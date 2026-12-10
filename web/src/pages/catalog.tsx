@@ -1,7 +1,28 @@
-import { AppWindowIcon, BoxesIcon, CloudIcon, DatabaseIcon, FolderIcon, KeyRoundIcon, NetworkIcon, PlugZapIcon, SearchIcon, ServerIcon, ShieldAlertIcon, ZapIcon, type LucideIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  BoxesIcon,
+  CloudIcon,
+  DatabaseIcon,
+  FolderIcon,
+  HourglassIcon,
+  KeyRoundIcon,
+  Loader2Icon,
+  NetworkIcon,
+  PlugZapIcon,
+  SearchIcon,
+  ServerIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
+  ShieldXIcon,
+  UnplugIcon,
+  ZapIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { useMyGrants } from "@/components/home/me";
 import { RiskMark } from "@/components/num";
-import { Empty, ErrorText, Metric, MetricStrip, Page, PageHeader, StatusBadge } from "@/components/page";
+import { Empty, ErrorText, Filter, Metric, MetricStrip, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,11 +30,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError, postJson } from "@/lib/api";
 import { leaseText } from "@/lib/antara";
 import { slaHours } from "@/lib/approvals";
+import { askLabel, endsIn, endsSoon, holdingsOf, isMine, platformOf, proofOf, type HeldGrant, type Holding, type Proof, type Role } from "@/lib/catalog";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useApprovalSla } from "@/pages/approvals";
-
-type Role = "read" | "write";
+import { useRequests } from "@/pages/requests";
 
 export type CatalogResource = {
   resource_id: string;
@@ -54,26 +75,57 @@ const KINDS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "file-share", label: "File shares", icon: FolderIcon },
 ];
 const KIND_ICON = Object.fromEntries(KINDS.map((kind) => [kind.key, kind.icon])) as Record<string, LucideIcon>;
-const CONNECTOR: Record<string, string> = { kubernetes: "Live · Kubernetes RBAC", simulated: "Simulated grant" };
+const GOOGLE_IAM = "Live · Google Cloud IAM";
+const CONNECTOR: Record<string, string> = {
+  gcs: GOOGLE_IAM,
+  bigquery: GOOGLE_IAM,
+  pubsub: GOOGLE_IAM,
+  compute: GOOGLE_IAM,
+  kubernetes: "Live · Kubernetes RBAC",
+  simulated: "No live connector",
+};
+const PROOF_ICON: Record<Proof["state"], LucideIcon> = { none: UnplugIcon, setup: HourglassIcon, unchecked: ShieldIcon, verified: ShieldCheckIcon, missing: ShieldXIcon };
+const PROOF_TONE: Record<Proof["tone"], string> = { good: "text-signal", bad: "text-destructive", "": "text-muted-foreground" };
+
+type Check = { busy?: boolean; error?: string; checked_at?: string; checked_live?: boolean };
 
 export function CatalogPage() {
   const { data, error } = usePolled(() => api<CatalogView>("/catalog"));
   const operator = useSession().has("operators");
   const sla = useApprovalSla();
+  const { data: grants } = useMyGrants();
+  const { data: requests } = useRequests();
   const [kind, setKind] = useState("all");
+  const [view, setView] = useState<"all" | "mine">("all");
   const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<CatalogResource | null>(null);
+  const [checks, setChecks] = useState<Record<string, Check>>({});
   const resources = useMemo(() => data?.resources ?? [], [data]);
+  const held = useMemo(() => holdingsOf(resources, grants, requests), [resources, grants, requests]);
+  const mine = resources.filter((resource) => isMine(held[resource.resource_id])).length;
   const shown = resources.filter((resource) => {
     const text = `${resource.name} ${resource.description} ${resource.aliases.join(" ")}`.toLowerCase();
-    return (kind === "all" || resource.kind === kind) && text.includes(query.trim().toLowerCase());
+    const inView = view === "all" || isMine(held[resource.resource_id]);
+    return inView && (kind === "all" || resource.kind === kind) && text.includes(query.trim().toLowerCase());
   });
+
+  const verify = async (grant: HeldGrant) => {
+    const id = grant.grant_id;
+    setChecks((current) => ({ ...current, [id]: { ...current[id], busy: true, error: undefined } }));
+    try {
+      const result = await postJson<{ live: boolean; checked_at: string }>(`/catalog/grants/${encodeURIComponent(id)}/verify`);
+      setChecks((current) => ({ ...current, [id]: { checked_at: result.checked_at, checked_live: result.live } }));
+    } catch (failure) {
+      setChecks((current) => ({ ...current, [id]: { ...current[id], busy: false, error: (failure as Error).message } }));
+    }
+  };
   const kinds = KINDS.filter((item) => resources.some((resource) => resource.kind === item.key));
 
   return (
     <Page className="max-w-6xl">
       <PageHeader eyebrow="Workspace" title="Access catalog">
         <StatusBadge tone="good">Policy-routed</StatusBadge>
+        <Filter value={view} onChange={setView} options={[["all", "All resources"], ["mine", `My access · ${mine}`]]} />
       </PageHeader>
       <p className="text-muted-foreground -mt-4 mb-7 max-w-3xl text-sm leading-relaxed">
         Ask for access to cloud projects, virtual machines, the cluster, databases and apps. Each card says who approves read and write for you, worked out
@@ -104,11 +156,26 @@ export function CatalogPage() {
       </div>
 
       {data && !shown.length ? (
-        <Empty title="Nothing matches">Try another word or kind.</Empty>
+        view === "mine" && !mine ? (
+          <Empty title="You hold no access yet" icon={KeyRoundIcon}>
+            Request access to a resource and it shows here while it waits for approval, then with its end date once it is granted.
+          </Empty>
+        ) : (
+          <Empty title="Nothing matches">Try another word or kind.</Empty>
+        )
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((resource) => (
-            <ResourceCard key={resource.resource_id} resource={resource} canRequest={!!data?.can_request} showConnector={operator} onAsk={() => setAsking(resource)} />
+            <ResourceCard
+              key={resource.resource_id}
+              resource={resource}
+              holding={held[resource.resource_id]}
+              checks={checks}
+              onVerify={verify}
+              canRequest={!!data?.can_request}
+              showConnector={operator}
+              onAsk={() => setAsking(resource)}
+            />
           ))}
         </div>
       )}
@@ -117,10 +184,22 @@ export function CatalogPage() {
   );
 }
 
-function ResourceCard({ resource, canRequest, showConnector, onAsk }: { resource: CatalogResource; canRequest: boolean; showConnector: boolean; onAsk: () => void }) {
+type CardProps = {
+  resource: CatalogResource;
+  holding: Holding | undefined;
+  checks: Record<string, Check>;
+  onVerify: (grant: HeldGrant) => void;
+  canRequest: boolean;
+  showConnector: boolean;
+  onAsk: () => void;
+};
+
+function ResourceCard({ resource, holding, checks, onVerify, canRequest, showConnector, onAsk }: CardProps) {
   const Icon = KIND_ICON[resource.kind] ?? KeyRoundIcon;
+  const has = !!holding?.grants.length;
+  const waiting = !!holding?.pending.length;
   return (
-    <article className="bg-card hover:shadow-raised flex flex-col rounded-2xl border p-4 transition-shadow">
+    <article className={cn("bg-card hover:shadow-raised flex flex-col rounded-2xl border p-4 transition-shadow", has && "border-signal/30")} aria-label={resource.name}>
       <div className="flex items-start gap-3">
         <span className="bg-accent text-primary flex size-9 shrink-0 items-center justify-center rounded-xl">
           <Icon className="size-4" />
@@ -131,6 +210,8 @@ function ResourceCard({ resource, canRequest, showConnector, onAsk }: { resource
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
+        {has && <StatusBadge tone="good">You have access</StatusBadge>}
+        {waiting && <StatusBadge tone="warn">Pending</StatusBadge>}
         <span className="bg-muted/70 inline-flex h-6 items-center rounded-full border px-2.5"><RiskMark level={resource.risk} /></span>
         {(showConnector || resource.connector !== "simulated") && (
           <StatusBadge tone={resource.connector === "simulated" ? "" : "good"}>{CONNECTOR[resource.connector] ?? resource.connector}</StatusBadge>
@@ -144,12 +225,73 @@ function ResourceCard({ resource, canRequest, showConnector, onAsk }: { resource
           </div>
         ))}
       </dl>
+      {(has || waiting) && holding && <YourAccess resource={resource} holding={holding} checks={checks} onVerify={onVerify} />}
       <div className="mt-auto pt-4">
         <Button size="sm" variant="outline" className="text-primary hover:bg-accent hover:text-primary w-full rounded-full" disabled={!canRequest} onClick={onAsk} title={canRequest ? undefined : "Contractors ask their sponsor or the service desk"}>
-          Request access
+          {askLabel(rolesFor(resource), holding)}
         </Button>
       </div>
     </article>
+  );
+}
+
+function YourAccess({ resource, holding, checks, onVerify }: { resource: CatalogResource; holding: Holding; checks: Record<string, Check>; onVerify: (grant: HeldGrant) => void }) {
+  return (
+    <section aria-label={`Your access to ${resource.name}`} className="bg-accent/40 border-primary/15 mt-3 grid gap-2.5 rounded-xl border px-3 py-2.5">
+      <p className="text-faint text-[11px] font-medium tracking-[0.08em] uppercase">Your access</p>
+      {holding.grants.map((grant) => {
+        const check = checks[grant.grant_id];
+        const seen = check?.checked_at ? { ...grant, checked_at: check.checked_at, checked_live: check.checked_live } : grant;
+        return (
+          <div key={grant.grant_id} className="grid gap-1">
+            <p className="text-xs">
+              <span className="font-medium capitalize">{grant.role}</span>
+              <span className="text-faint"> · </span>
+              <span className={cn(endsSoon(grant.expires_at) ? "text-waiting font-medium" : "text-muted-foreground")}>{endsIn(grant.expires_at)}</span>
+            </p>
+            <ProofLine resource={resource} grant={seen} check={check} onVerify={() => onVerify(grant)} />
+          </div>
+        );
+      })}
+      {holding.pending.map((ask) => (
+        <p key={ask.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
+          <span className="min-w-0">
+            <span className="font-medium capitalize">{ask.role}</span>
+            <span className="text-faint"> · </span>
+            <span className="text-waiting">{ask.status}</span>
+          </span>
+          <a href="#requests" className="text-primary font-medium underline-offset-2 hover:underline">
+            Follow it<span className="sr-only"> in My requests</span>
+          </a>
+        </p>
+      ))}
+    </section>
+  );
+}
+
+function ProofLine({ resource, grant, check, onVerify }: { resource: CatalogResource; grant: HeldGrant; check: Check | undefined; onVerify: () => void }) {
+  const proof = proofOf(resource.connector, grant);
+  const platform = platformOf(resource.connector);
+  const busy = !!check?.busy;
+  const ProofIcon = busy ? Loader2Icon : PROOF_ICON[proof.state];
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-start justify-between gap-2">
+        <span className={cn("flex min-w-0 flex-1 items-start gap-1.5 py-1 text-xs leading-snug", busy ? "text-muted-foreground" : PROOF_TONE[proof.tone])} aria-live="polite">
+          <ProofIcon className={cn("mt-px size-3.5 shrink-0", busy && "animate-spin")} aria-hidden />
+          <span>
+            {busy && platform ? `Checking ${platform.on} ${platform.name}…` : proof.text}
+            {!busy && proof.when && <span className="text-muted-foreground block"><span className="sr-only">, </span>{proof.when}</span>}
+          </span>
+        </span>
+        {proof.action && (
+          <Button size="xs" variant="ghost" className="text-primary hover:bg-accent hover:text-primary shrink-0 rounded-full" disabled={busy} onClick={onVerify} aria-label={`${proof.action} for ${grant.role} access to ${resource.name}`}>
+            {proof.action}
+          </Button>
+        )}
+      </div>
+      {check?.error && <p role="alert" className="text-destructive text-xs">{check.error}</p>}
+    </div>
   );
 }
 
