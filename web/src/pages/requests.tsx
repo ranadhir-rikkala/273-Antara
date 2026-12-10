@@ -1,5 +1,5 @@
 import { ChevronRightIcon, KeyRoundIcon, SirenIcon, TicketIcon } from "lucide-react";
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { ApprovalStepper, currentStep, SlaCountdown } from "@/components/approval-timeline";
 import { TimeLeft } from "@/components/num";
 import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
@@ -24,8 +24,18 @@ function detailLabel(item: RequestItem, label: string, user: string): string {
   return item.detail_by === user ? "Your latest reply" : `Latest reply from ${item.detail_by}`;
 }
 
-export function useRequests() {
-  return usePolled(() => api<RequestItem[]>("/me/requests"));
+type Polled = { data: RequestItem[] | null; error: string | null };
+const RequestsContext = createContext<Polled | null>(null);
+
+export function RequestsProvider({ children }: { children: ReactNode }) {
+  const polled = usePolled(() => api<RequestItem[]>("/me/requests"));
+  return <RequestsContext.Provider value={polled}>{children}</RequestsContext.Provider>;
+}
+
+export function useRequests(): Polled {
+  const shared = useContext(RequestsContext);
+  const own = usePolled(shared ? null : () => api<RequestItem[]>("/me/requests"));
+  return shared ?? own;
 }
 
 export function RequestsPage() {
