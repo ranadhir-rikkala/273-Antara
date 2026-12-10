@@ -64,6 +64,7 @@ FRACTION = re.compile(r"(\.\d{6})\d+")
 LABELS = {CRITICAL: "Critical", ERROR: "Error", WARNING: "Warning", INFO: "Info"}
 TONES = {CRITICAL: "urgent", ERROR: "urgent", WARNING: "action", INFO: "info"}
 CHANNEL_NAMES = {EMAIL: "Email", SMS: "SMS"}
+SUBJECT_LABELS = ("k8s.pod.name", "k8s_pod_name", "queue", "activity_type", "kind", "service.name", "service_name")
 
 
 class AlertsError(Exception):
@@ -149,6 +150,14 @@ def _fingerprint(labels: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(labels, sort_keys=True).encode()).hexdigest()[:32]
 
 
+def subject(labels: dict[str, str]) -> str:
+    return next((labels[key] for key in SUBJECT_LABELS if labels.get(key)), "")
+
+
+def _summarized(text: str, about: str) -> str:
+    return f"{about} · {text}"[:TEXT_LIMIT] if about and about not in text else text
+
+
 def _signal(item: dict[str, Any], now: datetime) -> Signal:
     raw = item.get("labels") if isinstance(item.get("labels"), dict) else {}
     labels = {_text(key, LABEL_LENGTH): _text(value, VALUE_LIMIT) for key, value in list(raw.items())[:LABEL_LIMIT]}
@@ -163,7 +172,7 @@ def _signal(item: dict[str, Any], now: datetime) -> Signal:
         starts_at=_moment(item.get("startsAt"), now) or now,
         ends_at=_moment(item.get("endsAt"), None),
         rule_id=_text(raw.get("ruleId"), 64),
-        summary=_text(notes.get("summary"), TEXT_LIMIT) or name,
+        summary=_summarized(_text(notes.get("summary"), TEXT_LIMIT) or name, subject(labels)),
         description=_text(notes.get("description"), TEXT_LIMIT),
         system=_text(raw.get("system"), 64),
         source_url=_text(item.get("generatorURL") or raw.get("ruleSource"), TEXT_LIMIT),
@@ -360,6 +369,7 @@ def as_row(alert: Alert, now: datetime) -> Row:
         if isinstance(value, datetime):
             row[key] = value.isoformat()
     row["silenced"] = silenced(alert, now)
+    row["subject"] = subject(alert.labels)
     return row
 
 

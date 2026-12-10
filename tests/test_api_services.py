@@ -93,6 +93,13 @@ SECRET_DOC = {
 HANDBOOK = {"document_id": "d2", "title": "handbook.md", "owner_id": "alice", "groups": ["employees"], "deleted": False}
 
 
+def test_contractors_do_not_see_the_infrastructure_but_employees_and_teams_do() -> None:
+    assert not services.can_view_architecture(BOB)
+    assert not services.can_view_architecture(UserContext("bo", ["contractors", "employees"]))
+    assert all(services.can_view_architecture(user) for user in (ALICE, CAROL, DAVE, ERIN))
+    assert not services.can_view_architecture(UserContext("nobody", []))
+
+
 async def test_users_share_documents_only_with_their_own_groups_unless_they_publish_policy() -> None:
     objects, catalog = FakeObjectStore(), FakeCatalog()
     with pytest.raises(services.ForbiddenError, match="only share with your own groups"):

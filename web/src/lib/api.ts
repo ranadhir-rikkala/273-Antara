@@ -16,7 +16,6 @@ export type AuthConfig = {
   model?: string;
   deployment?: string;
   peer?: { name: string; url: string } | null;
-  cloud_project?: string;
 };
 
 export type Identity = { user: string; groups: string[] };

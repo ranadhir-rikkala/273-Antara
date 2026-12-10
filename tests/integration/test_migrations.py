@@ -39,3 +39,21 @@ async def test_rerunning_migrations_never_makes_antaras_own_namespace_grantable(
     ids = await resource_ids(db)
     assert "gke-antara" not in ids
     assert "k8s-northwind-apps" in ids
+
+
+async def test_rerunning_migrations_clears_alerts_raised_by_finished_job_pods(db: AsyncConnectionPool) -> None:
+    async with db.connection() as conn:
+        for fingerprint, pod in (("fp-job", "signoz-telemetrystore-migrator-tm7hf"), ("fp-api", "api-7d9f")):
+            await conn.execute(
+                "INSERT INTO alerts (fingerprint, name, severity, summary, system, labels, starts_at) "
+                "VALUES (%s, 'Containers not ready', 'error', 'has not been ready', 'kubernetes', "
+                "jsonb_build_object('k8s.pod.name', %s::text), now())",
+                (fingerprint, pod),
+            )
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        rows = dict(await (await conn.execute("SELECT fingerprint, status FROM alerts")).fetchall())
+        events = await (await conn.execute("SELECT kind, actor FROM alert_events")).fetchall()
+    assert rows == {"fp-job": "resolved", "fp-api": "firing"}
+    assert events == [("resolved", "antara")]

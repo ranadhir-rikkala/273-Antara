@@ -264,8 +264,14 @@ async def auth_config() -> dict[str, object]:
         "model": settings.llm_model,
         "deployment": settings.deployment_name,
         "peer": {"name": settings.peer_name, "url": settings.peer_url.rstrip("/")} if settings.peer_url else None,
-        "cloud_project": settings.cloud_project,
     }
+
+
+@app.get("/architecture")
+async def architecture(user: UserContext = Depends(current_user)) -> dict[str, str]:
+    if not services.can_view_architecture(user):
+        raise HTTPException(status_code=403, detail="The architecture is for staff, not contractors")
+    return {"deployment": settings.deployment_name, "cloud_project": settings.cloud_project}
 
 
 class LoginRequest(BaseModel):

@@ -152,6 +152,38 @@ def test_missing_fields_get_safe_defaults() -> None:
     assert error.severity == "error"
 
 
+def test_a_summary_that_lost_its_subject_names_the_pod_it_is_about() -> None:
+    pod = signoz_alert(
+        labels={"alertname": "Containers not ready", "severity": "error", "k8s.pod.name": "api-7d9f"},
+        annotations={"summary": "has not been ready for five minutes"},
+    )
+    [parsed] = services.parse({"alerts": [pod]}, NOW)
+    assert parsed.summary == "api-7d9f · has not been ready for five minutes"
+    named = signoz_alert(
+        labels={"alertname": "Containers not ready", "k8s.pod.name": "api-7d9f"},
+        annotations={"summary": "api-7d9f has not been ready for five minutes"},
+    )
+    assert services.parse({"alerts": [named]}, NOW)[0].summary == "api-7d9f has not been ready for five minutes"
+    bare = signoz_alert(labels={"alertname": "Service errors", "service_name": "api"}, annotations={})
+    assert services.parse({"alerts": [bare]}, NOW)[0].summary == "api · Service errors"
+
+
+@pytest.mark.parametrize(
+    ("labels", "subject"),
+    [
+        ({"k8s.pod.name": "api-1", "queue": "agent"}, "api-1"),
+        ({"k8s_pod_name": "tools-2"}, "tools-2"),
+        ({"queue": "agent"}, "agent"),
+        ({"activity_type": "open_approval"}, "open_approval"),
+        ({"kind": "chat"}, "chat"),
+        ({"service.name": "gateway"}, "gateway"),
+        ({"severity": "error"}, ""),
+    ],
+)
+def test_the_subject_is_the_pod_queue_step_or_service_an_alert_is_about(labels: dict, subject: str) -> None:
+    assert services.subject(labels) == subject
+
+
 def test_long_fields_and_many_labels_are_cut() -> None:
     labels = {f"k{index}": "v" * 900 for index in range(80)}
     [parsed] = services.parse({"alerts": [{"labels": {**labels, "alertname": "x" * 900}}]}, NOW)
@@ -327,6 +359,7 @@ async def test_the_list_shows_firing_first_and_a_summary_strip() -> None:
     }
     row = view["alerts"][1]
     assert row["silenced"] is True and row["silenced_until"] == "2026-12-09T11:00:00+00:00"
+    assert row["subject"] == ""
     assert view["alerts"][2]["acked_at"] == "2026-12-09T09:35:00+00:00"
     firing = await services.listing(DAVE, FakeAlertDesk(alerts), NOW, "firing")
     assert [row["alert_id"] for row in firing["alerts"]] == [2, 3, 1]
@@ -352,6 +385,8 @@ async def test_the_detail_carries_the_timeline() -> None:
     await desk.event(1, "fired", "signoz", "agent queue has 140 waiting tasks")
     view = await services.detail(ERIN, desk, 1, NOW)
     assert view["alert"]["name"] == "Queue backlog high"
+    pod = FakeAlertDesk([stored(labels={"k8s.pod.name": "api-7d9f"})])
+    assert (await services.detail(ERIN, pod, 1, NOW))["alert"]["subject"] == "api-7d9f"
     assert view["events"] == [
         {
             "kind": "fired",

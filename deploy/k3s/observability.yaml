@@ -208,6 +208,12 @@ data:
         node_conditions_to_report: [Ready, MemoryPressure, DiskPressure]
         allocatable_types_to_report: [cpu, memory]
     processors:
+      k8sattributes:
+        passthrough: false
+        pod_association:
+          - sources: [{from: resource_attribute, name: k8s.pod.uid}]
+        extract:
+          metadata: [k8s.job.name]
       batch: {}
     exporters:
       otlp:
@@ -217,7 +223,7 @@ data:
       pipelines:
         metrics:
           receivers: [k8s_cluster]
-          processors: [batch]
+          processors: [k8sattributes, batch]
           exporters: [otlp]
 ---
 apiVersion: apps/v1
@@ -229,7 +235,7 @@ spec:
   replicas: 1
   selector: {matchLabels: {app: cluster-metrics}}
   template:
-    metadata: {labels: {app: cluster-metrics}}
+    metadata: {labels: {app: cluster-metrics}, annotations: {antara.dev/config: job-names}}
     spec:
       serviceAccountName: antara-cluster-metrics
       tolerations:

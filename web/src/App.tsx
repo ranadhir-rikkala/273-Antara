@@ -109,7 +109,7 @@ function ChatShell() {
 function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; chatError: string | null; clearChatError: () => void }) {
   const { identity, has } = useSession();
   const allowed = (page: PageKey) =>
-    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : page === "governance" ? has("managers", "security-leads", "auditors") : true;
+    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") : page === "integrations" ? has("operators", "security-leads") : page === "governance" ? has("managers", "security-leads", "auditors") : page === "architecture" ? !has("contractors") : true;
   const page = useHashPage(allowed);
   const Current = PAGES[page];
   const startChat = useCallback(() => {
@@ -198,7 +198,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
       items: [
         { key: "people", label: "People & roles", icon: UsersIcon, show: true },
         { key: "notifications", label: "Notification settings", icon: BellRingIcon, show: true },
-        { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
+        { key: "architecture", label: "Architecture", icon: NetworkIcon, show: !has("contractors") },
       ],
     },
   ];

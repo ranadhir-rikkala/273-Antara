@@ -295,14 +295,28 @@ async def test_auth_config_names_this_deployment_and_its_standby_peer(client: ht
     from common.config import settings
 
     config = (await client.get("/auth/config")).json()
-    assert config["deployment"] == "" and config["peer"] is None and config["cloud_project"] == ""
+    assert config["deployment"] == "" and config["peer"] is None
     monkeypatch.setattr(settings, "cloud_project", "antara-273-gke")
     monkeypatch.setattr(settings, "deployment_name", "GKE")
     monkeypatch.setattr(settings, "peer_name", "VM")
     monkeypatch.setattr(settings, "peer_url", "https://vm.example/")
     config = (await client.get("/auth/config")).json()
     assert config["deployment"] == "GKE" and config["peer"] == {"name": "VM", "url": "https://vm.example"}
-    assert config["cloud_project"] == "antara-273-gke"
+    assert "cloud_project" not in config
+
+
+async def test_the_architecture_details_are_for_signed_in_staff_not_contractors(
+    client: httpx.AsyncClient, monkeypatch
+) -> None:
+    from common.config import settings
+
+    monkeypatch.setattr(settings, "cloud_project", "antara-273-gke")
+    monkeypatch.setattr(settings, "deployment_name", "GKE")
+    assert (await client.get("/architecture", headers=BOB)).status_code == 403
+    assert (await client.get("/architecture", headers=ALICE)).json() == {
+        "deployment": "GKE",
+        "cloud_project": "antara-273-gke",
+    }
 
 
 async def test_health_is_readable_from_the_peer_deployment(client: httpx.AsyncClient) -> None:
