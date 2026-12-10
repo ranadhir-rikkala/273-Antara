@@ -41,8 +41,8 @@ class Store(base.Store):
         return self.data.get("synthetic_rows", {"synthetic": 0, "total": 0})
 
 
-def question(run_id: str, when: timedelta, event: str, handed_off: bool) -> dict[str, Any]:
-    return {"run_id": run_id, "at": ago(when), "event": event, "handed_off": handed_off}
+def question(run_id: str, when: timedelta, event: str, handed_off: bool, desk_resolved: bool = False) -> dict[str, Any]:
+    return {"run_id": run_id, "at": ago(when), "event": event, "handed_off": handed_off, "desk_resolved": desk_resolved}
 
 
 def asked(actor: str, when: timedelta, query: str | None) -> dict[str, Any]:
@@ -108,7 +108,7 @@ STAFF = ("alice", "bob", "carol", "dave", "erin", "frank", "leo", "maya", "ravi"
 RUNS = [
     question("r1", H, "answered-from-sources", False),
     question("r2", 2 * D, "answered-from-sources", False),
-    question("r3", 3 * D, "answered-from-sources", True),
+    question("r3", 3 * D, "answered-from-sources", True, True),
     question("r4", 4 * D, "refused-ungrounded", True),
     question("r5", 5 * D, "unsafe-answer-blocked", False),
     question("r6", 25 * D, "refused-ungrounded", False),
@@ -228,9 +228,23 @@ async def test_deflection_is_the_share_of_questions_answered_without_a_ticket() 
     ]
 
 
+async def test_the_desk_step_counts_only_questions_handed_off_in_the_window() -> None:
+    late = northwind(
+        question_runs=[*RUNS, question("r9", 40 * D, "answered-from-sources", True, True)],
+        ticket_lifecycles=[
+            *TICKETS,
+            ticket("leo", "Help with: printer offline", 2 * D, H, True),
+            ticket("ravi", "Help with: an old question", D, H, True),
+        ],
+    )
+    steps = [step["count"] for step in (await month(late))["funnels"]["resolution"]]
+    assert steps == [7, 4, 3, 2, 1]
+    assert steps[-1] <= steps[-2]
+
+
 async def test_ticket_resolution_times_cover_tickets_resolved_in_the_window() -> None:
     tickets = (await month())["resolution"]["tickets"]
-    assert (tickets["opened"], tickets["resolved"], tickets["handoffs_resolved"]) == (3, 3, 1)
+    assert (tickets["opened"], tickets["resolved"]) == (3, 3)
     assert tickets["resolve_seconds"] == {"median": 86400.0, "p90": 846720.0, "count": 3}
 
 

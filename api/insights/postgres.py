@@ -248,14 +248,15 @@ class PostgresInsights:
 
     async def question_runs(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(
-            "SELECT r.run_id, r.at, r.event, EXISTS (SELECT 1 FROM tickets t WHERE t.handoff_run_id = r.run_id) "
+            "SELECT r.run_id, r.at, r.event, EXISTS (SELECT 1 FROM tickets t WHERE t.handoff_run_id = r.run_id), "
+            "EXISTS (SELECT 1 FROM tickets t WHERE t.handoff_run_id = r.run_id AND t.status = 'RESOLVED') "
             "FROM (SELECT DISTINCT ON (coalesce(detail->>'run_id', audit_id::text)) "
             "coalesce(detail->>'run_id', audit_id::text) AS run_id, created_at AS at, substr(action, 9) AS event "
             f"FROM audit_log WHERE action = ANY(%s) AND created_at >= %s AND {ASKED_BY_PERSON} "
             "ORDER BY coalesce(detail->>'run_id', audit_id::text), created_at) r",
             (OUTCOME_ACTIONS, since, PEOPLE),
         )
-        return _named(("run_id", "at", "event", "handed_off"), rows)
+        return _named(("run_id", "at", "event", "handed_off", "desk_resolved"), rows)
 
     async def asks(self, since: datetime) -> list[dict[str, Any]]:
         rows = await self._rows(

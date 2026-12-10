@@ -19,8 +19,8 @@ export type Impact = {
     hours: { tickets: number; approvals: number; provisioning: number }; hours_total: number; money: number;
   };
   resolution: {
-    questions: number; answered: number; ai_resolved: number; handoffs: number; deflection_rate: number | null;
-    tickets: { opened: number; resolved: number; handoffs_resolved: number; resolve_seconds: Spread };
+    questions: number; answered: number; ai_resolved: number; handoffs: number; desk_resolved: number; deflection_rate: number | null;
+    tickets: { opened: number; resolved: number; resolve_seconds: Spread };
   };
   access: {
     requests: number; auto_approved: number; human_approved: number; denied: number; expired: number; granted: number; auto_removed: number;

@@ -307,14 +307,15 @@ async def test_impact_reads_each_question_once_with_whether_it_became_a_ticket(d
     await audit(db, "bob", "agent.retrieve", {"query": "old", "chunk_ids": []}, "2 days")
     await run(
         db,
-        "INSERT INTO tickets (title, description, requester_id, handoff_run_id) VALUES "
-        "('Help with: vpn drops', 'asked', 'alice', 'r2')",
+        "INSERT INTO tickets (title, description, requester_id, handoff_run_id, status) VALUES "
+        "('Help with: vpn drops', 'asked', 'alice', 'r2', 'OPEN'), "
+        "('Help with: answer was fine', 'asked', 'bob', 'r1', 'RESOLVED')",
     )
     insights = PostgresInsights(db)
     runs = sorted(await insights.question_runs(since()), key=lambda row: row["run_id"])
-    assert [(row["run_id"], row["event"], row["handed_off"]) for row in runs] == [
-        ("r1", "answered-from-sources", False),
-        ("r2", "refused-ungrounded", True),
+    assert [(row["run_id"], row["event"], row["handed_off"], row["desk_resolved"]) for row in runs] == [
+        ("r1", "answered-from-sources", True, True),
+        ("r2", "refused-ungrounded", True, False),
     ]
     assert datetime.now(UTC) - runs[0]["at"] > timedelta(minutes=9, seconds=30)
     asks = await insights.asks(since())

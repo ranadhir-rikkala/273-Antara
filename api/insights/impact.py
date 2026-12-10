@@ -133,6 +133,7 @@ def questions(runs: list[Row], period: Period) -> dict[str, Any]:
         "answered": len(answered),
         "ai_resolved": resolved,
         "handoffs": sum(bool(row["handed_off"]) for row in inside),
+        "desk_resolved": sum(bool(row["handed_off"] and row["desk_resolved"]) for row in inside),
         "deflection_rate": ratio(resolved, len(inside)),
     }
 
@@ -159,7 +160,6 @@ def tickets(rows: list[Row], period: Period) -> dict[str, Any]:
     return {
         "opened": len(opened),
         "resolved": len(resolved),
-        "handoffs_resolved": sum(bool(row["handoff"]) and row["resolved_at"] is not None for row in opened),
         "resolve_seconds": spread([(row["resolved_at"] - row["created_at"]).total_seconds() for row in resolved]),
     }
 
@@ -338,14 +338,14 @@ def topics(evidence: Evidence, period: Period) -> list[dict[str, Any]]:
 
 
 def funnels(figures: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    asked, desk, granted = figures["questions"], figures["tickets"], figures["access"]
+    asked, granted = figures["questions"], figures["access"]
     return {
         "resolution": [
             {"key": "questions", "count": asked["questions"]},
             {"key": "answered", "count": asked["answered"]},
             {"key": "ai_resolved", "count": asked["ai_resolved"]},
             {"key": "handoffs", "count": asked["handoffs"]},
-            {"key": "desk_resolved", "count": desk["handoffs_resolved"]},
+            {"key": "desk_resolved", "count": asked["desk_resolved"]},
         ],
         "access": [
             {"key": key, "count": granted[name]}

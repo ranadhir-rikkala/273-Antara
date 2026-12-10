@@ -246,12 +246,14 @@ def test_a_shorter_history_still_settles_everything() -> None:
 
 def evidence(made: history.History) -> impact.Evidence:
     handed = {row["handoff_run_id"] for row in made.tickets if row["handoff_run_id"]}
+    settled = {row["handoff_run_id"] for row in made.tickets if row["handoff_run_id"] and row["status"] == "RESOLVED"}
     runs = [
         {
             "run_id": row["detail"]["run_id"],
             "at": row["created_at"],
             "event": row["action"].removeprefix("harness."),
             "handed_off": row["detail"]["run_id"] in handed,
+            "desk_resolved": row["detail"]["run_id"] in settled,
         }
         for row in questions(made)
     ]
