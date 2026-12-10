@@ -44,6 +44,11 @@ export function PreviewProvider({ children }: { children: ReactNode }) {
   const openDocument = useCallback((id: string) => setTarget({ kind: "document", id }), []);
   const openRequest = useCallback((item: RequestItem) => setTarget({ kind: "request", item }), []);
   const value = useMemo(() => ({ openDocument, openRequest }), [openDocument, openRequest]);
+  useEffect(() => {
+    const close = () => setTarget(null);
+    window.addEventListener("hashchange", close);
+    return () => window.removeEventListener("hashchange", close);
+  }, []);
   return (
     <PreviewContext.Provider value={value}>
       {children}
