@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from agent.routing import match_resource
+from agent import clarify
 from api.access.services import AccessError
 from api.mcp.ports import Operations, Row
 from common.models import DirectoryEntry, Resource, UserContext
@@ -164,9 +164,7 @@ def _plural(count: int, one: str, many: str) -> str:
 
 
 def resolve_person(query: str, people: list[DirectoryEntry]) -> DirectoryEntry:
-    text = query.strip().lower()
-    exact = [entry for entry in people if text in (entry.user_id.lower(), entry.display_name.lower())]
-    found = exact or [entry for entry in people if text in entry.user_id.lower() or text in entry.display_name.lower()]
+    found = clarify.find_people(query, people)
     if not found:
         raise Clarify(f"I could not find {query} in the directory.")
     if len(found) > 1:
@@ -175,17 +173,9 @@ def resolve_person(query: str, people: list[DirectoryEntry]) -> DirectoryEntry:
 
 
 def resolve_resource(query: str, resources: list[Resource]) -> Resource:
-    text = query.strip().lower()
-    exact = next((item for item in resources if item.resource_id == text), None) or match_resource(text, resources)
+    exact, found = clarify.find_resources(query, resources)
     if exact:
         return exact
-    found = [
-        item
-        for item in resources
-        if any(text in alias.lower() for alias in (item.resource_id, item.name, *item.aliases))
-    ]
-    if len(found) == 1:
-        return found[0]
     if found:
         raise Clarify(f"Which {query}? " + ", ".join(item.resource_id for item in found))
     raise Clarify(f"I could not find {query}. Resources: " + ", ".join(item.resource_id for item in resources))
