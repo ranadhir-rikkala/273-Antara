@@ -7,7 +7,7 @@ from api import app as api_app
 from api import auth
 from api.catalog import router as catalog_router
 from api.directory import router as directory_router
-from common.models import AgentRunState
+from common.models import AgentRunState, Clarification
 from tests.fakes import (
     FakeCatalog,
     FakeDirectory,
@@ -52,12 +52,14 @@ class Handle:
 class Temporal:
     def __init__(self) -> None:
         self.started: list[str] = []
+        self.args: list[object] = []
         self.runs = {"agent-dave": AgentRunState(status="COMPLETED", answer="key [redacted]", requester_id="dave")}
 
     async def start_workflow(self, workflow: str, arg: object, id: str, task_queue: str) -> None:
         if id in self.started:
             raise WorkflowAlreadyStartedError(id, workflow)
         self.started.append(id)
+        self.args.append(arg)
 
     def get_workflow_handle(self, run_id: str, result_type: type | None = None) -> Handle:
         return Handle(self.runs.get(run_id))
@@ -108,6 +110,21 @@ async def test_a_run_can_be_read_only_by_the_person_who_asked(client: httpx.Asyn
     assert (await client.get("/agent/runs/agent-dave", headers=BOB)).status_code == 404
     assert (await client.get("/agent/runs/agent-dave", headers=DAVE)).json()["answer"] == "key [redacted]"
     assert (await client.get("/agent/runs/agent-missing", headers=DAVE)).status_code == 404
+
+
+async def test_a_reply_answers_the_question_its_run_asked_only_for_the_asker(
+    client: httpx.AsyncClient, temporal: Temporal
+) -> None:
+    api_app.app.dependency_overrides[api_app.admit_agent] = lambda: None
+    question = Clarification("request_access", "role", "Read or write?", {"system": "Jira"})
+    temporal.runs["agent-asked"] = AgentRunState(status="COMPLETED", requester_id="alice", clarify=question)
+    body = {"question": "Write", "reply_to": "agent-asked"}
+    assert (await client.post("/agent/runs", json=body, headers=ALICE)).status_code == 202
+    assert (await client.post("/agent/runs", json=body, headers=DAVE)).status_code == 202
+    gone = {"question": "Write", "reply_to": "agent-gone"}
+    assert (await client.post("/agent/runs", json=gone, headers=ALICE)).status_code == 202
+    assert (await client.post("/agent/runs", json={"question": "Write"}, headers=ALICE)).status_code == 202
+    assert [arg.pending for arg in temporal.args] == [question, None, None, None]
 
 
 async def test_uploads_refuse_other_groups_and_oversized_files(client: httpx.AsyncClient, temporal: Temporal) -> None:

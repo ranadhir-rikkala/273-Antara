@@ -22,7 +22,7 @@ from api.ports import (
     TicketDesk,
     TraceStore,
 )
-from common.models import AgentRunState, IngestRequest, UserContext, VersionStatus
+from common.models import AgentRunState, Clarification, IngestRequest, UserContext, VersionStatus
 
 APPROVER_GROUP = "managers"
 ESCALATION_GROUP = "security-leads"
@@ -263,6 +263,10 @@ async def authorize_delete(document_id: str, user: UserContext, catalog: Documen
 
 def may_read_run(user: UserContext, state: AgentRunState) -> bool:
     return bool(state.requester_id) and state.requester_id == user.user_id
+
+
+def pending_clarification(user: UserContext, state: AgentRunState | None) -> Clarification | None:
+    return state.clarify if state is not None and may_read_run(user, state) else None
 
 
 def inside_cluster(host: str) -> bool:

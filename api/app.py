@@ -132,6 +132,7 @@ class HistoryTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str
     history: list[HistoryTurn] = Field(default_factory=list, max_length=10)
+    reply_to: str | None = Field(default=None, max_length=100)
 
 
 class ApprovalRequest(BaseModel):
@@ -445,6 +446,15 @@ async def delete_document(
     return {"document_id": document_id, "workflow_id": workflow_id}
 
 
+async def asked_run(client: Client, run_id: str | None) -> AgentRunState | None:
+    if not run_id:
+        return None
+    try:
+        return await read_run_state(client.get_workflow_handle(run_id, result_type=AgentRunState))
+    except (RunNotFoundError, RunUnavailableError):
+        return None
+
+
 @app.post("/agent/runs", status_code=202, dependencies=[Depends(admission), Depends(admit_agent)])
 async def start_run(
     body: AskRequest, user: UserContext = Depends(current_user), client: Client = Depends(temporal)
@@ -460,6 +470,7 @@ async def start_run(
             question=question,
             user=user,
             history=[ConversationTurn(turn.question, turn.answer) for turn in body.history],
+            pending=services.pending_clarification(user, await asked_run(client, body.reply_to)),
         ),
         id=run_id,
         task_queue=AGENT,
