@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, ChartColumnIcon, TableIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChartColumnIcon, TableIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Delta, Num, StatusIcon, type Change } from "@/components/num";
 import { List, type Tone } from "@/components/page";
@@ -584,7 +584,7 @@ export function StatTile({
   );
 }
 
-export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: ReactNode; href?: string };
+export type ActionItem = { key: string; tone: Tone; title: string; detail: string; when?: ReactNode; href?: string; icon?: { icon: LucideIcon; label: string } };
 
 const ACTION_WORDS: Record<Tone, string> = { bad: "Urgent", warn: "Needs a look", good: "Fine", "": "Coming up" };
 
@@ -595,7 +595,11 @@ export function ActionList({ items, empty }: { items: ActionItem[]; empty: strin
       {items.map((item) => {
         const body = (
           <>
-            <StatusIcon tone={TILE_TONE[item.tone]} label={ACTION_WORDS[item.tone]} className="mt-0.5" />
+            {item.icon ? (
+              <item.icon.icon className="text-muted-foreground mt-0.5 size-3.5 shrink-0" role="img" aria-label={item.icon.label} />
+            ) : (
+              <StatusIcon tone={TILE_TONE[item.tone]} label={ACTION_WORDS[item.tone]} className="mt-0.5" />
+            )}
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">{item.title}</span>
               <span className="text-muted-foreground block truncate text-xs">{item.detail}</span>
