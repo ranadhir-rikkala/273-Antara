@@ -12,6 +12,7 @@ LOGIC = [
     "agent/clarify.py",
     "agent/guard.py",
     "agent/routing.py",
+    "agent/chain.py",
     "agent/memory.py",
     "agent/summary.py",
     "agent/tools.py",
