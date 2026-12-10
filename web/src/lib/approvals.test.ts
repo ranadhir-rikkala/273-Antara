@@ -108,7 +108,11 @@ describe("one phrasing for an ask everywhere", () => {
 describe("approver context", () => {
   test("peers are counted out of the department", () => {
     assert.equal(peerLine({ department: "Finance", size: 8, read: 3, write: 0 }, "read"), "3 of 8 others in Finance hold read");
-    assert.equal(peerLine({ department: "Finance", size: 1, read: 0, write: 1 }, "write"), "1 of 1 other in Finance holds write");
+    assert.equal(peerLine({ department: "Finance", size: 8, read: 1, write: 0 }, "read"), "1 of 8 others in Finance holds read");
+    assert.equal(peerLine({ department: "Finance", size: 8, read: 0, write: 0 }, "write"), "None of the 8 others in Finance hold write");
+    assert.equal(peerLine({ department: "Finance", size: 8, read: 8, write: 0 }, "read"), "All 8 others in Finance hold read");
+    assert.equal(peerLine({ department: "Finance", size: 1, read: 0, write: 1 }, "write"), "The one other person in Finance holds write");
+    assert.equal(peerLine({ department: "People", size: 1, read: 0, write: 0 }, "write"), "The one other person in People does not hold write");
     assert.equal(peerLine({ department: "Finance", size: 0, read: 0, write: 0 }, "read"), "Nobody else in Finance");
     assert.equal(peerLine(null, "read"), null);
   });

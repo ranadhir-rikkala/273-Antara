@@ -69,8 +69,11 @@ export function peerLine(peers: Peers | null | undefined, role: string): string 
   if (!peers) return null;
   if (!peers.size) return `Nobody else in ${peers.department}`;
   const held = role === "write" ? peers.write : peers.read;
-  const others = peers.size === 1 ? "other" : "others";
-  return `${held} of ${peers.size} ${others} in ${peers.department} ${held === 1 ? "holds" : "hold"} ${role}`;
+  const where = `in ${peers.department}`;
+  if (peers.size === 1) return `The one other person ${where} ${held ? "holds" : "does not hold"} ${role}`;
+  if (!held) return `None of the ${peers.size} others ${where} hold ${role}`;
+  if (held >= peers.size) return `All ${peers.size} others ${where} hold ${role}`;
+  return `${held} of ${peers.size} others ${where} ${held === 1 ? "holds" : "hold"} ${role}`;
 }
 
 export function slaHours(seconds: number): string {
