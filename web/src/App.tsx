@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
-  ActivityIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
+  ActivityIcon, BellRingIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -29,6 +29,8 @@ import { ArchitecturePage } from "@/pages/architecture";
 import { CatalogPage } from "@/pages/catalog";
 import { GkeArchitecturePage } from "@/pages/gke-architecture";
 import { InsightsIcon, InsightsPage } from "@/pages/insights";
+import { IntegrationsPage } from "@/pages/integrations";
+import { NotificationSettingsPage } from "@/pages/notification-settings";
 import { AssistantPage } from "@/pages/assistant";
 import { DeskPage, useDeskQueue } from "@/pages/desk";
 import { DocumentsPage, useDocuments } from "@/pages/documents";
@@ -36,10 +38,10 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights";
+type PageKey = "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications";
 const PAGES: Record<PageKey, ComponentType> = {
   assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
-  insights: InsightsPage,
+  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -103,7 +105,7 @@ function ChatShell() {
 function Shell({ newChat, chatError, clearChatError }: { newChat: () => void; chatError: string | null; clearChatError: () => void }) {
   const { identity, has } = useSession();
   const allowed = (page: PageKey) =>
-    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk") : true;
+    page === "desk" ? has("service-desk") : page === "approvals" ? has("managers", "security-leads") : page === "operations" ? has("operators") : page === "insights" ? has("managers", "operators", "security-leads", "service-desk") : page === "integrations" ? has("operators", "security-leads") : true;
   const page = useHashPage(allowed);
   const Current = PAGES[page];
   const startChat = useCallback(() => {
@@ -174,7 +176,9 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
     { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
     { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
     { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk") },
+    { key: "integrations", label: "Integrations", icon: PlugZapIcon, show: has("operators", "security-leads") },
     { key: "people", label: "People & roles", icon: UsersIcon, show: true },
+    { key: "notifications", label: "Notification settings", icon: BellRingIcon, show: true },
     { key: "architecture", label: "Architecture", icon: NetworkIcon, show: true },
   ];
 
