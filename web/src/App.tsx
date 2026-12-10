@@ -166,7 +166,8 @@ function TopBar() {
 
 function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void }) {
   const { has } = useSession();
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, setOpenMobile } = useSidebar();
+  const closeOnPhone = () => setOpenMobile(false);
   const { data: requests } = useRequests();
   const { data: queue } = useDeskQueue("open");
   const { data: docs } = useDocuments();
@@ -213,7 +214,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
     <Sidebar collapsible="offcanvas" className="border-none">
       <SidebarHeader className="gap-4 px-3 pt-3.5">
         <div className="flex items-center justify-between">
-          <a href="#assistant" aria-label="Antara home" className="flex items-center gap-2.5 rounded-lg pe-2">
+          <a href="#assistant" aria-label="Antara home" onClick={closeOnPhone} className="flex items-center gap-2.5 rounded-lg pe-2">
             <BoundaryMark />
             <span className="grid leading-none">
               <span className="font-wordmark text-[13px] font-[700] tracking-[0.14em]">ANTARA</span>
@@ -229,7 +230,10 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         </div>
         <button
           type="button"
-          onClick={startChat}
+          onClick={() => {
+            closeOnPhone();
+            startChat();
+          }}
           className="bg-primary text-primary-foreground hover:bg-primary/90 flex h-10 items-center gap-2.5 rounded-xl px-3.5 text-sm font-medium shadow-[0_1px_2px_rgb(30_34_56/0.18)] transition-[background-color,scale] active:scale-[0.98]"
         >
           <MessageSquarePlusIcon className="size-4" />
@@ -258,7 +262,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
                           isActive={page === item.key}
                           className="text-sidebar-foreground hover:bg-foreground/[0.045] hover:text-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&_svg]:text-faint data-active:[&_svg]:text-sidebar-accent-foreground h-9 rounded-lg px-2.5"
                         >
-                          <a href={`#${item.key}`} data-page={item.key} id={item.key === "approvals" ? "nav-approvals" : undefined}>
+                          <a href={`#${item.key}`} data-page={item.key} id={item.key === "approvals" ? "nav-approvals" : undefined} onClick={closeOnPhone}>
                             <item.icon />
                             {item.label}
                           </a>
@@ -283,7 +287,10 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         })}
         <SidebarGroup className="min-h-0 flex-1 py-1.5">
           <SidebarGroupLabel className="text-faint h-7 px-2.5 text-[11px] font-medium tracking-[0.08em] uppercase">Chats</SidebarGroupLabel>
-          <SidebarGroupContent className="min-h-0 overflow-y-auto" onClickCapture={() => page !== "assistant" && (location.hash = "assistant")}>
+          <SidebarGroupContent className="min-h-0 overflow-y-auto" onClickCapture={(event) => {
+              if ((event.target as Element).closest('[data-slot="aui_thread-list-item-trigger"]')) closeOnPhone();
+              if (page !== "assistant") location.hash = "assistant";
+            }}>
             <ThreadListRoot>
               <ThreadListItems />
             </ThreadListRoot>
