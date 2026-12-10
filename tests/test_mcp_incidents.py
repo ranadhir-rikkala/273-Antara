@@ -115,7 +115,7 @@ async def test_a_report_joins_the_matching_incident_and_says_so() -> None:
     pending = await call("report_incident", {"text": "VPN will not connect"}, ALICE, ops)
     assert text(pending) == "Your report is being filed; list_incidents shows it in a moment."
     blank = await call("report_incident", {"text": " "}, ALICE, ops)
-    assert text(blank) == "Before I do that I need: text (what to say)."
+    assert text(blank) == "Before I do that I need: text (what happened)."
 
 
 async def test_operators_read_and_update_incidents_by_reference() -> None:

@@ -495,9 +495,11 @@ def _problem(text: str) -> dict[str, Any]:
 
 
 async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> dict[str, Any]:
-    missing = [key for key in BY_NAME[name].required if not text_of(arguments, key)]
+    tool = BY_NAME[name]
+    missing = [key for key in tool.required if not text_of(arguments, key)]
     if missing:
-        return _problem("Before I do that I need: " + ", ".join(f"{key} ({NEEDS[key]})" for key in missing) + ".")
+        needs = ", ".join(f"{key} ({tool.hints.get(key) or NEEDS[key]})" for key in missing)
+        return _problem(f"Before I do that I need: {needs}.")
     try:
         text, data = await HANDLERS[name](arguments, actor, ops)
     except REFUSALS as problem:

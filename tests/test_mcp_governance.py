@@ -232,3 +232,13 @@ async def test_the_audit_trail_is_for_security_leads_and_auditors() -> None:
     ops.store.audit = ops.store.audit[:1] * 60
     many = await call("search_audit", {}, DAVE, ops)
     assert ", newest 50 shown:" in text(many) and len(text(many).split("\n")) == 51
+
+
+async def test_missing_details_are_asked_for_in_the_words_of_each_tool() -> None:
+    ops = await oversight()
+    decision = await call("decide_recommendation", {"recommendation": "rec-1"}, DAVE, ops)
+    assert text(decision) == "Before I do that I need: decision (accept or dismiss)."
+    certify = await call("decide_review_item", {"review": "rev-1", "items": "all"}, DAVE, ops)
+    assert text(certify) == "Before I do that I need: decision (keep, revoke or read)."
+    named = await call("start_access_review", {}, DAVE, ops)
+    assert text(named) == "Before I do that I need: name (the review's name)."

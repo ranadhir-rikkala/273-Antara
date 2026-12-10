@@ -43,6 +43,7 @@ TOOLS = (
         ("recommendation", "decision"),
         read_only=False,
         destructive=True,
+        hints={"decision": "accept or dismiss"},
     ),
     McpTool(
         "list_drift",
@@ -95,6 +96,7 @@ TOOLS = (
         ("review", "items", "decision"),
         read_only=False,
         destructive=True,
+        hints={"decision": "keep, revoke or read"},
     ),
     McpTool(
         "start_access_review",
@@ -107,6 +109,7 @@ TOOLS = (
         },
         ("name",),
         read_only=False,
+        hints={"name": "the review's name"},
     ),
     McpTool(
         "search_audit",

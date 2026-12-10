@@ -24,6 +24,7 @@ class McpTool:
     required: tuple[str, ...] = ()
     read_only: bool = True
     destructive: bool = False
+    hints: dict[str, str] = field(default_factory=dict)
 
     def describe(self) -> dict[str, Any]:
         return {

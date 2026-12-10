@@ -96,6 +96,7 @@ TOOLS = (
         {"text": described("What is broken and what you see")},
         ("text",),
         read_only=False,
+        hints={"text": "what happened"},
     ),
     McpTool(
         "get_incident",
