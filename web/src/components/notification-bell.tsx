@@ -3,10 +3,17 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, postJson } from "@/lib/api";
 import { waitedFor } from "@/lib/antara";
+import { noticeOutcome } from "@/lib/approvals";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export type Notice = { notification_id: number; kind: string; title: string; body: string; link: string; read: boolean; created_at: string };
+export type Notice = { notification_id: number; kind: string; title: string; body: string; link: string; read: boolean; created_at: string; outcome?: string | null };
+
+const OUTCOME_LOOK: Record<string, string> = {
+  Approved: "text-signal border-signal/30 bg-signal/[0.06]",
+  Denied: "text-destructive border-destructive/25 bg-destructive/[0.05]",
+  Expired: "text-muted-foreground border-border bg-muted",
+};
 type Bell = { items: Notice[]; unread: number };
 
 export function NotificationBell() {
@@ -51,16 +58,23 @@ export function NotificationBell() {
           <p className="text-faint px-2 py-6 text-center text-sm">Nothing yet. Approvals and role changes show up here.</p>
         ) : (
           <div className="max-h-[26rem] overflow-y-auto">
-            {items.slice(0, 20).map((notice) => (
-              <DropdownMenuItem key={notice.notification_id} onSelect={() => follow(notice)} className="flex flex-col items-start gap-0.5 py-2">
-                <span className="flex w-full items-start gap-2">
-                  <i className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", notice.read ? "bg-transparent" : "bg-waiting")} aria-hidden />
-                  <span className={cn("text-sm leading-snug", !notice.read && "font-medium")}>{notice.title}</span>
-                </span>
-                {notice.body && <span className="text-muted-foreground line-clamp-2 ps-3.5 text-xs">{notice.body}</span>}
-                <span className="text-faint ps-3.5 text-[11px]">{waitedFor(notice.created_at)} ago</span>
-              </DropdownMenuItem>
-            ))}
+            {items.slice(0, 20).map((notice) => {
+              const outcome = noticeOutcome(notice);
+              const fresh = !notice.read && !outcome;
+              return (
+                <DropdownMenuItem key={notice.notification_id} onSelect={() => follow(notice)} className={cn("flex flex-col items-start gap-0.5 py-2", outcome && "decided opacity-70")}>
+                  <span className="flex w-full items-start gap-2">
+                    <i className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", fresh ? "bg-waiting" : "bg-transparent")} aria-hidden />
+                    <span className={cn("flex-1 text-sm leading-snug", fresh && "font-medium", outcome && "text-muted-foreground")}>{notice.title}</span>
+                    {outcome && <span className={cn("shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium", OUTCOME_LOOK[outcome])}>{outcome}</span>}
+                  </span>
+                  {notice.body && <span className="text-muted-foreground line-clamp-2 ps-3.5 text-xs">{notice.body}</span>}
+                  <span className="text-faint ps-3.5 text-[11px]">
+                    {waitedFor(notice.created_at)} ago{outcome ? ` · ${outcome.toLowerCase()}, nothing left to do` : ""}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
           </div>
         )}
       </DropdownMenuContent>
