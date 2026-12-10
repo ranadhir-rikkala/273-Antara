@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -242,3 +243,32 @@ async def test_a_leaver_is_locked_out_first_then_every_grant_is_revoked_in_paral
     assert [call[0] for call in calls] == ["disable", "plan", "cancel", "progress-removed", "hand-over", "finish"]
     assert denied.status == "DENIED"
     assert results[0].removed == {"read on Wiki": "REVOKED", "read on Old": "ENDED", "read on Ledger": "FAILED"}
+
+
+async def test_a_scheduled_leaver_waits_on_a_durable_timer_until_the_effective_time() -> None:
+    reset()
+    plans["leaver"] = LifecyclePlan("leaver", "nina", "Nina", revokes=[revoke("g-1", "Wiki")])
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent, tools = workers(env)
+        async with agent, tools:
+            began = await env.get_current_time()
+            later = replace(request("leaver"), effective_at=(began + timedelta(days=3)).isoformat())
+            await env.client.execute_workflow(Workflows.LEAVER, later, id="lifecycle-evt-5", task_queue=TOOLS)
+            ended = await env.get_current_time()
+    assert ended - began >= timedelta(days=3)
+    assert [call[0] for call in calls] == ["disable", "plan", "cancel", "progress-removed", "hand-over", "finish"]
+    assert results[0].seconds < 3600
+
+
+async def test_a_leaver_whose_effective_time_has_passed_runs_at_once() -> None:
+    reset()
+    plans["leaver"] = LifecyclePlan("leaver", "nina", "Nina")
+    async with await WorkflowEnvironment.start_time_skipping() as env:
+        agent, tools = workers(env)
+        async with agent, tools:
+            began = await env.get_current_time()
+            past = replace(request("leaver"), effective_at=(began - timedelta(days=1)).isoformat())
+            await env.client.execute_workflow(Workflows.LEAVER, past, id="lifecycle-evt-6", task_queue=TOOLS)
+            ended = await env.get_current_time()
+    assert ended - began < timedelta(hours=1)
+    assert calls[0][0] == "disable"

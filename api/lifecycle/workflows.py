@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -126,6 +126,10 @@ class MoverWorkflow:
 class LeaverWorkflow:
     @workflow.run
     async def run(self, request: LifecycleRequest) -> dict:
+        if request.effective_at:
+            wait = datetime.fromisoformat(request.effective_at) - workflow.now()
+            if wait > timedelta(0):
+                await workflow.sleep(wait)
         started = workflow.now()
         await _step(Activities.DISABLE_ACCOUNT, request, result_type=bool)
         plan = await _step(Activities.PLAN_LIFECYCLE, request, result_type=LifecyclePlan)

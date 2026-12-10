@@ -459,6 +459,7 @@ class LifecycleRequest:
     actor_id: str
     before: DirectoryEntry | None = None
     overlap_seconds: int = 0
+    effective_at: str = ""
 
 
 @dataclass
