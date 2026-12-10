@@ -498,6 +498,16 @@ async def test_a_cached_answer_records_what_the_harness_did_when_it_was_first_an
     assert [action for _, action, _ in audit.entries] == ["harness.secrets-redacted", "harness.answered-from-sources"]
 
 
+async def test_harness_events_name_who_asked_so_insights_can_leave_out_test_accounts() -> None:
+    audit = FakeAudit()
+    await services.record_harness(ModelTurn(answer="Restart the dock."), "agent-3", audit, "warm-alice")
+    await services.record_cached_harness(CachedAnswer("Restart the dock.", []), "agent-4", audit, "alice")
+    assert [detail for _, _, detail in audit.entries] == [
+        {"run_id": "agent-3", "user": "warm-alice"},
+        {"run_id": "agent-4", "user": "alice"},
+    ]
+
+
 def test_an_answer_with_no_words_is_hollow() -> None:
     assert services.is_hollow("[1]")
     assert services.is_hollow(" [1][2]. ")

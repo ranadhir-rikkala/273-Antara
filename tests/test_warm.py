@@ -33,13 +33,14 @@ async def test_gives_up_when_the_api_never_answers() -> None:
 WARM = json.loads((Path(__file__).resolve().parent.parent / "api" / "static" / "warm-questions.json").read_text())
 
 
-def test_each_demo_question_is_warmed_as_its_own_person() -> None:
+def test_each_demo_question_is_warmed_with_its_persons_groups_under_a_warm_account() -> None:
     samples = Samples(json.loads(CATALOG.read_text()), WARM["questions"])
     jobs = plan(samples, browse=False)
     groups = dict(samples.users)
     for user, questions in WARM["questions"].items():
         for question in questions:
-            assert (user, groups[user], question) in jobs
+            assert (f"warm-{user}", groups[user], question) in jobs
+    assert all(user.startswith("warm-") for user, _, _ in jobs)
 
 
 @pytest.mark.parametrize("question", [q for questions in WARM["questions"].values() for q in questions])

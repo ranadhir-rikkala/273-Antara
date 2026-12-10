@@ -73,7 +73,8 @@ async def generate_answer(request: GenerateRequest) -> ModelTurn:
         turn = await services.generate(request, model, settings.answer_min_score)
     db = await pool()
     turn = await services.settle(turn, request, PostgresDirectory(db), PostgresResources(db), lease_caps())
-    await services.record_harness(turn, activity.info().workflow_id, PostgresAuditLog(db))
+    asker = request.user.user_id if request.user else None
+    await services.record_harness(turn, activity.info().workflow_id, PostgresAuditLog(db), asker)
     return turn
 
 
@@ -240,7 +241,9 @@ async def lookup_cached_answer(request: CacheLookupRequest) -> CachedAnswer | No
             request, model, PostgresAnswerCache(await pool()), settings.cache_ttl_hours, settings.cache_similarity
         )
     if cached is not None:
-        await services.record_cached_harness(cached, activity.info().workflow_id, PostgresAuditLog(await pool()))
+        await services.record_cached_harness(
+            cached, activity.info().workflow_id, PostgresAuditLog(await pool()), request.user.user_id
+        )
     return cached
 
 

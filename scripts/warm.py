@@ -9,9 +9,11 @@ import httpx
 
 from agent.triage import classify_by_rules, needs_model
 from common.models import Intent
+from common.names import TestAccounts
 
 CATALOG = Path(__file__).resolve().parent.parent / "api" / "static" / "suggestions.json"
 WARM_LIST = CATALOG.with_name("warm-questions.json")
+WARM_PREFIX = TestAccounts.PREFIXES[1]
 DONE = {"COMPLETED", "DENIED", "FAILED", "WAITING_APPROVAL", "ESCALATED"}
 
 
@@ -37,7 +39,11 @@ def plan(samples: Samples, browse: bool) -> list[tuple[str, str, str]]:
         questions = [question for question, allowed in samples.chips if allowed & mine]
         questions += samples.browse if browse else []
         questions += samples.extra.get(user, [])
-        jobs += [(user, groups, question) for question in dict.fromkeys(questions) if plain_question(question)]
+        jobs += [
+            (f"{WARM_PREFIX}{user}", groups, question)
+            for question in dict.fromkeys(questions)
+            if plain_question(question)
+        ]
     return jobs
 
 
@@ -71,21 +77,21 @@ async def warm(api: str, concurrency: int, timeout: float, browse: bool) -> None
     samples = Samples(json.loads(CATALOG.read_text()), json.loads(WARM_LIST.read_text())["questions"])
     jobs = plan(samples, browse)
     gate = asyncio.Semaphore(concurrency)
-    tally: dict[str, list[int]] = {user: [0, 0, 0] for user, _ in samples.users}
+    tally: dict[str, list[int]] = {f"{WARM_PREFIX}{user}": [0, 0, 0] for user, _ in samples.users}
     started = time.perf_counter()
 
     async def one(client: httpx.AsyncClient, user: str, groups: str, question: str) -> None:
         async with gate:
             status, cached = await ask(client, user, groups, question, timeout)
         tally[user][0 if cached else 1 if status == "COMPLETED" else 2] += 1
-        print(f"{'cached' if cached else status.lower():<10} {user:<6} {question}")
+        print(f"{'cached' if cached else status.lower():<10} {user:<11} {question}")
 
     async with httpx.AsyncClient(base_url=api, timeout=30) as client:
         await wait_for_api(client)
         await asyncio.gather(*(one(client, *job) for job in jobs))
     print(f"\n{len(jobs)} questions in {time.perf_counter() - started:.0f}s")
     for user, (cached, fresh, other) in tally.items():
-        print(f"  {user:<6} already cached {cached}, answered now {fresh}, other {other}")
+        print(f"  {user:<11} already cached {cached}, answered now {fresh}, other {other}")
 
 
 def main() -> None:
