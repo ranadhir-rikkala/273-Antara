@@ -2,7 +2,7 @@ import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, Clock3Icon, CornerDownRig
 import { useEffect, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DATE_TIME } from "@/lib/antara";
-import { holderNow } from "@/lib/approvals";
+import { stepPerson } from "@/lib/approvals";
 import { cn } from "@/lib/utils";
 
 export type ChainStep = {
@@ -55,7 +55,7 @@ const LOOKS: Record<string, Look> = {
 const lookOf = (status: string) => LOOKS[status] ?? LOOKS.WAITING;
 
 export function holderName(step: ChainStep): string {
-  const name = holderNow(step);
+  const name = stepPerson(step);
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -111,7 +111,7 @@ export function ApprovalStepper({ chain, className }: { chain: ChainView; classN
               <look.icon className="size-2.5" aria-hidden />
             </span>
             <span className={cn(step.status === "PENDING" ? "text-foreground font-medium" : "text-muted-foreground")}>
-              {step.status === "APPROVED" && step.decided_by ? step.decided_by_name || step.decided_by : holderName(step)}
+              {holderName(step)}
             </span>
             <span className="sr-only">{look.word}</span>
           </li>

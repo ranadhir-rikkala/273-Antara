@@ -595,7 +595,8 @@ def _chain_status(row: dict[str, Any]) -> str | None:
 
 
 def _access_status(row: dict[str, Any], now: datetime) -> tuple[str, bool]:
-    status, by = row["status"], row.get("decided_by")
+    status = row["status"]
+    by = _step_names((row.get("chain") or {}).get("steps") or []).get(row.get("decided_by"), row.get("decided_by"))
     chained = _chain_status(row)
     if chained:
         return chained, True

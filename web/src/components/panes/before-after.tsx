@@ -1,6 +1,7 @@
 import { ArrowRightIcon } from "lucide-react";
 import { Change, Pane, Standalone } from "./impact";
 import { Num } from "@/components/num";
+import { periodHeads } from "@/lib/numerals";
 import { KINDS, span, type Impact } from "./impact-data";
 
 const LABELS: Record<string, string> = {
@@ -22,15 +23,16 @@ function label(data: Impact, key: string): string {
 
 function Comparison({ data }: { data: Impact }) {
   const { before, after, metrics } = data.before_after;
+  const [first, last] = periodHeads(before, after);
   return (
     <table className="w-full text-sm">
-      <caption className="sr-only">Each measure in the first week and the last 7 days of the window</caption>
+      <caption className="sr-only">Each measure in the {first.toLowerCase()} and the {last.toLowerCase()} of the window</caption>
       <thead className="text-faint text-xs">
         <tr>
           <th scope="col" className="pb-2 text-start font-normal">Measure</th>
-          <th scope="col" className="pb-2 ps-3 text-end font-normal whitespace-nowrap">First 2 weeks<span className="block text-[10px]">{span(before)}</span></th>
+          <th scope="col" className="pb-2 ps-3 text-end font-normal whitespace-nowrap">{first}<span className="block text-[10px]">{span(before)}</span></th>
           <th scope="col" className="w-6 pb-2" aria-hidden />
-          <th scope="col" className="pb-2 text-end font-normal whitespace-nowrap">Last 2 weeks<span className="block text-[10px]">{span(after)}</span></th>
+          <th scope="col" className="pb-2 text-end font-normal whitespace-nowrap">{last}<span className="block text-[10px]">{span(after)}</span></th>
           <th scope="col" className="pb-2 ps-3 text-end font-normal">Change</th>
         </tr>
       </thead>

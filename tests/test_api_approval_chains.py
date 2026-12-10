@@ -183,3 +183,19 @@ def test_a_denied_chain_reads_as_denied() -> None:
     steps = [chain_step(1, 2, "carol", status="DENIED", decided_by="carol"), chain_step(2, 2, "helen")]
     item = services.access_item(chained("DENIED", steps, decided_by="carol"), NOW)
     assert (item["status"], item["open"]) == ("Denied by carol", False)
+
+
+def test_a_denied_chain_names_who_denied_it_not_their_id() -> None:
+    step = chain_step(
+        1,
+        1,
+        "carol",
+        status="DENIED",
+        escalation_level=1,
+        escalated_to="ravi",
+        decided_by="carol",
+        decided_by_name="Carol Smith",
+        escalated_to_name="Ravi Menon",
+    )
+    item = services.access_item(chained("DENIED", [step], decided_by="carol"), NOW)
+    assert item["status"] == "Denied by Carol Smith"

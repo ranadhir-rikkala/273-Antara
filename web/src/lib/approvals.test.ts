@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { approvalCounts, askLine, holderNow, leaseAsked, leaseBody, leaseChoices, leaseOption, noticeFoot, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
+import { approvalCounts, askLine, holderNow, leaseAsked, stepPerson, leaseBody, leaseChoices, leaseOption, noticeFoot, noticeOutcome, peerLine, slaHours } from "./approvals.ts";
 
 const HOUR = 3600;
 const DAY = 86400;
@@ -56,6 +56,27 @@ describe("the card names who holds the step now", () => {
 
   test("a group step names the group", () => {
     assert.equal(holderNow({ ...step, approver_id: null, approver_name: null, approver_group: "security-leads" }), "Security leads");
+  });
+});
+
+describe("a decided step names who decided it, not who holds it after escalation", () => {
+  const escalated = { status: "PENDING", approver_id: "carol", approver_name: "Carol Smith", escalation_level: 1, escalated_to: "ravi", escalated_to_name: "Ravi Menon" };
+
+  test("an open step names its holder", () => {
+    assert.equal(stepPerson(escalated), "Ravi Menon");
+  });
+
+  test("a denied or approved step names the decider by display name", () => {
+    assert.equal(stepPerson({ ...escalated, status: "DENIED", decided_by: "carol", decided_by_name: "Carol Smith" }), "Carol Smith");
+    assert.equal(stepPerson({ ...escalated, status: "APPROVED", decided_by: "ravi", decided_by_name: "Ravi Menon" }), "Ravi Menon");
+  });
+
+  test("a decider missing from the directory falls back to their id", () => {
+    assert.equal(stepPerson({ ...escalated, status: "DENIED", decided_by: "carol", decided_by_name: null }), "carol");
+  });
+
+  test("a decided step with no decider recorded still names its holder", () => {
+    assert.equal(stepPerson({ ...escalated, status: "DENIED", decided_by: null }), "Ravi Menon");
   });
 });
 

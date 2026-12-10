@@ -48,6 +48,12 @@ export function holderNow(step: HeldStep): string {
   return GROUPS[step.approver_group || ""] || step.approver_group || "Approvers";
 }
 
+export function stepPerson(step: HeldStep & { status: string; decided_by?: string | null; decided_by_name?: string | null }): string {
+  const decided = step.status === "APPROVED" || step.status === "DENIED";
+  if (decided && step.decided_by) return step.decided_by_name || step.decided_by;
+  return holderNow(step);
+}
+
 export function noticeOutcome(notice: { outcome?: string | null }): string | null {
   return notice.outcome ? OUTCOMES[notice.outcome] || null : null;
 }
