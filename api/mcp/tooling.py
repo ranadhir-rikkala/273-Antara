@@ -52,6 +52,32 @@ def flag(arguments: Mapping[str, Any], key: str) -> bool:
     return value is True or str(value).strip().lower() == "true"
 
 
+def short(identifier: str) -> str:
+    return identifier[:8]
+
+
+def pick(given: str, known: list[str], what: str) -> str:
+    key = given.strip().lower()
+    if key in known:
+        return key
+    found = list(dict.fromkeys(item for item in known if item.startswith(key)))
+    if not found:
+        raise Clarify(f"I could not find {what} {given}.")
+    if len(found) > 1:
+        raise Clarify(f"Which {what}? " + ", ".join(short(item) for item in found))
+    return found[0]
+
+
+def whole_number(arguments: Mapping[str, Any], key: str, default: int) -> int:
+    value = text_of(arguments, key)
+    if not value:
+        return default
+    try:
+        return int(value)
+    except ValueError as error:
+        raise Clarify(f"{key} must be a whole number.") from error
+
+
 def resolve_person(query: str, people: list[DirectoryEntry]) -> DirectoryEntry:
     found = clarify.find_people(query, people)
     if not found:

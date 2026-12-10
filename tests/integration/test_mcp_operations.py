@@ -22,6 +22,7 @@ from common.models import (
 )
 from common.names import Queries, Workflows
 from common.queues import AGENT, TOOLS
+from governance.inbox import GovernanceError, GovernanceForbiddenError
 from tests.integration.conftest import vector
 
 pytestmark = pytest.mark.integration
@@ -215,3 +216,23 @@ async def test_a_handover_puts_the_delegators_approvals_in_the_delegates_inbox(d
     assert decided == {"approval_id": approval_id, "status": "approved"}
     assert await ops.end_hand_over(CAROL) is True
     assert (await ops.delegation(CAROL))["delegation"] is None
+
+
+async def test_governance_goes_through_the_governance_operations_and_their_rules(db) -> None:
+    client = RecordingClient()
+    ops = McpOperations(db, client)
+    dave = UserContext("dave", ["employees", "managers", "security-leads"])
+    uma = UserContext("uma", ["employees", "auditors"])
+    assert await ops.recommendations(uma, "open", "drift") == []
+    with pytest.raises(GovernanceForbiddenError):
+        await ops.recommendations(ALICE, "open", None)
+    with pytest.raises(GovernanceForbiddenError):
+        await ops.governance_scan(uma)
+    assert await ops.governance_scan(dave) == {"status": "started"}
+    assert client.started[-1][0] == Workflows.GOVERNANCE_SCAN
+    assert [row["event"] for row in await ops.audit_trail(uma, 1, "dave", "governance")] != []
+    with pytest.raises(GovernanceForbiddenError):
+        await ops.audit_trail(CAROL, 30, None, None)
+    assert await ops.reviews(uma) == []
+    with pytest.raises(GovernanceError, match="nothing to review"):
+        await ops.start_review(dave, "Q4 access", "Nowhere", 7)

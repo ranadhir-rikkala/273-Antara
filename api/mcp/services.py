@@ -6,7 +6,7 @@ from api.access.services import AccessError
 from api.admission import Overloaded
 from api.approvals.services import DelegationError
 from api.lifecycle.services import LifecycleError
-from api.mcp import approvals, helpdesk, knowledge
+from api.mcp import approvals, governance, helpdesk, knowledge
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
     Clarify,
@@ -21,6 +21,7 @@ from api.mcp.tooling import (
 from api.mcp.tooling import described as _text
 from api.ops import services as operations
 from common.models import DirectoryEntry, LifecycleAsk, UserContext
+from governance.inbox import GovernanceError
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER = {"name": "antara", "title": "Antara access and helpdesk", "version": "1.0.0"}
@@ -44,6 +45,7 @@ NEEDS = {
     **helpdesk.NEEDS,
     **knowledge.NEEDS,
     **approvals.NEEDS,
+    **governance.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
 REFUSALS = (
@@ -57,6 +59,7 @@ REFUSALS = (
     operations.IncidentNotFoundError,
     operations.IncidentUpdateError,
     DelegationError,
+    GovernanceError,
 )
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
@@ -200,6 +203,7 @@ TOOLS = (
     *helpdesk.TOOLS,
     *knowledge.TOOLS,
     *approvals.TOOLS,
+    *governance.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
@@ -469,6 +473,7 @@ HANDLERS: dict[str, Handler] = {
     **helpdesk.HANDLERS,
     **knowledge.HANDLERS,
     **approvals.HANDLERS,
+    **governance.HANDLERS,
 }
 
 

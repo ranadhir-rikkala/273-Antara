@@ -12,6 +12,7 @@ from api.admission import BacklogGate
 from api.approvals import services as approvals
 from api.approvals.postgres import PostgresDelegationBook
 from api.directory.postgres import PostgresDirectory
+from api.governance.operations import GovernanceOperations
 from api.lifecycle.operations import LifecycleOperations
 from api.metrics import PrometheusAdmissionMetrics
 from api.ops import services as ops_services
@@ -59,6 +60,7 @@ class McpOperations:
         self._delegations = PostgresDelegationBook(db)
         self._directory = PostgresDirectory(db)
         self._notifier = PostgresNotifier(db)
+        self._governance = GovernanceOperations(db, client)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._access, name)
@@ -175,3 +177,32 @@ class McpOperations:
 
     async def end_hand_over(self, actor: UserContext) -> bool:
         return await approvals.end_hand_over(actor, self._delegations)
+
+    async def recommendations(self, actor: UserContext, status: str, category: str | None) -> list[Row]:
+        return await self._governance.recommendations(actor, status, category)
+
+    async def accept_recommendation(self, actor: UserContext, recommendation_id: str, note: str) -> Row:
+        return await self._governance.accept(actor, recommendation_id, note)
+
+    async def dismiss_recommendation(self, actor: UserContext, recommendation_id: str, reason: str) -> Row:
+        return await self._governance.dismiss(actor, recommendation_id, reason)
+
+    async def governance_scan(self, actor: UserContext) -> Row:
+        return await self._governance.scan(actor)
+
+    async def reviews(self, actor: UserContext) -> list[Row]:
+        return await self._governance.reviews(actor)
+
+    async def review(self, actor: UserContext, review_id: str) -> Row:
+        return await self._governance.review(actor, review_id)
+
+    async def decide_review(
+        self, actor: UserContext, review_id: str, item_ids: list[str], decision: str, note: str
+    ) -> Row:
+        return await self._governance.decide(actor, review_id, item_ids, decision, note)
+
+    async def start_review(self, actor: UserContext, name: str, department: str | None, days: int | None) -> Row:
+        return await self._governance.start_review(actor, name, department, days, True)
+
+    async def audit_trail(self, actor: UserContext, days: int, person_id: str | None, kind: str | None) -> list[Row]:
+        return await self._governance.trail(actor, days, person_id, kind)
