@@ -64,7 +64,7 @@ function Board() {
         <Kpi
           label="Weekly active"
           value={<><Num value={data.adoption.weekly_active} /><span className="text-faint text-lg font-normal"> / </span><Num value={data.adoption.people} plain /></>}
-          foot={<><Num value={data.adoption.adoption_rate} kind="percent" plain /> of <Num value={data.adoption.people} plain /> active people · last 7 days <Delta change={active ? shift(active) : null} className="text-[11px]" /></>}
+          foot={<><Num value={data.adoption.adoption_rate} kind="percent" plain /> of the <Num value={data.adoption.people} plain /> people in the directory · last 7 days <Delta change={active ? shift(active) : null} className="text-[11px]" /></>}
         />
       </Strip>
       <Band label="Needs your decision" className="lg:grid-cols-12">

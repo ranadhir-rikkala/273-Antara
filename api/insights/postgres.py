@@ -300,9 +300,8 @@ class PostgresInsights:
         )
         return _named(keys, rows)
 
-    async def headcount(self) -> int:
-        (count,) = await self._one("SELECT count(*) FROM directory_users WHERE active")
-        return count
+    async def members(self) -> frozenset[str]:
+        return frozenset(user_id for (user_id,) in await self._rows("SELECT user_id FROM directory_users WHERE active"))
 
     async def synthetic_rows(self, since: datetime) -> dict[str, int]:
         parts = [

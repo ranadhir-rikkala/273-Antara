@@ -373,7 +373,8 @@ async def test_impact_joins_each_access_request_to_the_grant_it_produced(db) -> 
 
 async def test_impact_counts_people_and_the_synthetic_share_of_the_window(db) -> None:
     async with db.connection() as conn:
-        (people,) = await (await conn.execute("SELECT count(*) FROM directory_users WHERE active")).fetchone()
+        rows = await (await conn.execute("SELECT user_id FROM directory_users WHERE active")).fetchall()
+    people = frozenset(user_id for (user_id,) in rows)
     await audit(db, "agent", "harness.answered-from-sources", {"run_id": "seed-1", "synthetic": True}, "5 minutes")
     await audit(db, "agent", "harness.answered-from-sources", {"run_id": "real-1"}, "4 minutes")
     await audit(db, "agent", "harness.answered-from-sources", {"run_id": "seed-0", "synthetic": True}, "3 days")
@@ -402,7 +403,7 @@ async def test_impact_counts_people_and_the_synthetic_share_of_the_window(db) ->
         str(vector(1)),
     )
     insights = PostgresInsights(db)
-    assert await insights.headcount() == people
+    assert await insights.members() == people and len(people) > 0
     assert await insights.synthetic_rows(since()) == {"synthetic": 5, "total": 9}
 
 

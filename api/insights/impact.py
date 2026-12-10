@@ -102,6 +102,7 @@ class Evidence:
     tickets: list[Row]
     requests: list[Row]
     grants: list[Row]
+    members: frozenset[str] = frozenset()
 
 
 def can_view(user: UserContext) -> bool:
@@ -246,9 +247,10 @@ def hygiene(grants: list[Row], period: Period) -> dict[str, Any]:
 
 
 def active(evidence: Evidence, period: Period) -> set[str]:
-    return {row["actor_id"] for row in evidence.asks if period.holds(row["at"])} | {
+    people = {row["actor_id"] for row in evidence.asks if period.holds(row["at"])} | {
         row["requester_id"] for row in evidence.requests if period.holds(row["created_at"])
     }
+    return people & evidence.members if evidence.members else people
 
 
 def weekly_active(evidence: Evidence, moment: datetime) -> int:
@@ -411,10 +413,11 @@ async def impact(
         tickets=await store.ticket_lifecycles(since),
         requests=await store.access_requests(since),
         grants=await store.grants_since(since),
+        members=await store.members(),
     )
     marked = await store.synthetic_rows(span.start)
     whole = measure(evidence, span, assume)
-    people = max(await store.headcount(), whole["active"])
+    people = len(evidence.members) or whole["active"]
     weekly = weekly_active(evidence, now)
     recent = last_week(now)
     return {
@@ -454,6 +457,7 @@ async def current(store: ImpactStats, now: datetime) -> dict[str, Any]:
         tickets=[],
         requests=await store.access_requests(period.start),
         grants=[],
+        members=await store.members(),
     )
     weekly = weekly_active(evidence, now)
     return {
@@ -461,5 +465,5 @@ async def current(store: ImpactStats, now: datetime) -> dict[str, Any]:
         "solved_without_ticket": solved_without_ticket(evidence.runs, period),
         "time_to_access_seconds": time_to_access(evidence.requests, period),
         "weekly_active": weekly,
-        "people": max(await store.headcount(), weekly),
+        "people": len(evidence.members) or weekly,
     }

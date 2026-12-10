@@ -33,8 +33,8 @@ class Store(base.Store):
     async def access_requests(self, since: datetime) -> list[dict[str, Any]]:
         return self._give("access_requests", since)
 
-    async def headcount(self) -> int:
-        return self.data.get("headcount", 0)
+    async def members(self) -> frozenset[str]:
+        return frozenset(self.data.get("members", ()))
 
     async def synthetic_rows(self, since: datetime) -> dict[str, int]:
         self.calls.append(("synthetic_rows", (since,)))
@@ -104,6 +104,7 @@ def grant(key: str, role: str, granted: datetime, lease: timedelta | None, revok
     }
 
 
+STAFF = ("alice", "bob", "carol", "dave", "erin", "frank", "leo", "maya", "ravi", "sam")
 RUNS = [
     question("r1", H, "answered-from-sources", False),
     question("r2", 2 * D, "answered-from-sources", False),
@@ -161,7 +162,7 @@ def northwind(**extra: Any) -> Store:
         "ticket_lifecycles": TICKETS,
         "access_requests": REQUESTS,
         "grants_since": GRANTS,
-        "headcount": 10,
+        "members": STAFF,
         "synthetic_rows": {"synthetic": 30, "total": 40},
     }
     return Store(**{**data, **extra})
@@ -323,10 +324,20 @@ async def test_adoption_counts_people_who_asked_the_assistant_or_requested_acces
         "active_people": 6,
         "questions_per_active_user": 1.2,
     }
-    small = (await month(northwind(headcount=3)))["adoption"]
-    assert (small["people"], small["adoption_rate"]) == (6, 0.6667)
+    unlisted = (await month(northwind(members=())))["adoption"]
+    assert (unlisted["people"], unlisted["weekly_active"], unlisted["adoption_rate"]) == (6, 4, 0.6667)
     walk_in = northwind(ticket_lifecycles=[*TICKETS, ticket("nina", "Printer jammed", 2 * D, None, False)])
     assert (await month(walk_in))["adoption"]["active_people"] == 6
+
+
+async def test_adoption_counts_only_people_in_the_directory() -> None:
+    gone = northwind(asks=[*ASKS, asked("nina", D, "Where is the VPN guide?"), asked("eval-bot", D, "VPN")])
+    adoption = (await month(gone))["adoption"]
+    assert (adoption["people"], adoption["weekly_active"], adoption["active_people"]) == (10, 4, 6)
+    few = (await month(northwind(members=("alice", "bob"))))["adoption"]
+    assert (few["people"], few["weekly_active"], few["adoption_rate"], few["active_people"]) == (2, 2, 1.0, 2)
+    now = await impact.current(northwind(members=("alice", "bob", "carol")), NOW)
+    assert (now["weekly_active"], now["people"]) == (2, 3)
 
 
 async def test_topics_group_questions_and_tickets_by_what_they_are_about() -> None:
@@ -449,7 +460,7 @@ def everything() -> Store:
         asks=ASKS,
         ticket_lifecycles=TICKETS,
         access_requests=REQUESTS,
-        headcount=10,
+        members=STAFF,
         synthetic_rows={"synthetic": 1, "total": 4},
     )
 
