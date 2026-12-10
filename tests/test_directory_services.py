@@ -204,6 +204,6 @@ async def test_the_security_leads_hear_of_a_request_and_both_people_hear_the_out
     )
     await services.decide_role_change(DAVE, directory, changes, notifier, change_id, approve=True)
     assert notifier.sent == [
-        ("group:security-leads", "role", "carol asks to make Alice Manager", REASON, "#people"),
-        (("alice", "carol"), "role", "Alice: make Manager was approved", "dave approved it.", "#people"),
+        ("group:security-leads", "role", "Carol asks to make Alice Manager", REASON, "#people"),
+        (("alice", "carol"), "role", "Alice: make Manager was approved", "Dave approved it.", "#people"),
     ]

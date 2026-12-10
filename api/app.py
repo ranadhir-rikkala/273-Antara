@@ -757,6 +757,7 @@ async def decide(
     client: Client = Depends(temporal),
     approvals: PostgresApprovalInbox = Depends(inbox),
     notices: PostgresNotifier = Depends(notifier),
+    people: Directory = Depends(directory_lookup),
 ) -> dict[str, str | bool | int]:
     try:
         acting_for = await approval_services.acting_for(user, PostgresDelegationBook(await pool()))
@@ -773,7 +774,7 @@ async def decide(
         approved=body.approved, approver_id=user.user_id, comment=body.comment, lease_seconds=lease
     )
     await client.get_workflow_handle(outcome.run_id).signal(Signals.APPROVAL, decision)
-    await services.announce_decision(outcome, user, body.comment, notices)
+    await services.announce_decision(outcome, user, body.comment, notices, people)
     return {
         "approval_id": approval_id,
         "run_id": outcome.run_id,

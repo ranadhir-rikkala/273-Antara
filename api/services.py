@@ -542,16 +542,19 @@ async def mark_notifications_read(user: UserContext, feed: NotificationFeed, ids
     return await feed.mark_read(user.user_id, ids)
 
 
-async def announce_decision(outcome: DecisionOutcome, user: UserContext, note: str, notifier: Notifier) -> None:
+async def announce_decision(
+    outcome: DecisionOutcome, user: UserContext, note: str, notifier: Notifier, people: Roster
+) -> None:
     if not outcome.final:
         return
     verdict = "approved" if outcome.approved else "denied"
     reason = note.strip()
+    name = next((entry.display_name for entry in await people.all() if entry.user_id == user.user_id), user.user_id)
     await notifier.notify(
         (outcome.requester_id,),
         "approval",
         f"Your {outcome.role} access to {outcome.target} was {verdict}",
-        f"{user.user_id} {verdict} it: {reason}" if reason else f"{user.user_id} {verdict} it.",
+        f"{name} {verdict} it: {reason}" if reason else f"{name} {verdict} it.",
         "#requests",
     )
 

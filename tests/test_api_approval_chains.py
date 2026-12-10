@@ -4,7 +4,7 @@ import pytest
 
 from api import services
 from common.models import UserContext
-from tests.fakes import FakeInbox, FakeNotifier, chain_step
+from tests.fakes import FakeDirectory, FakeInbox, FakeNotifier, chain_step
 
 ALICE = UserContext("alice", ["employees"])
 CAROL = UserContext("carol", ["employees", "managers"])
@@ -110,7 +110,7 @@ async def test_a_step_routed_to_someone_else_cannot_be_decided() -> None:
 async def test_an_intermediate_approval_is_announced_by_the_next_step_not_the_api() -> None:
     notifier = FakeNotifier()
     outcome = services.DecisionOutcome("a1", "run-1", True, "alice", "Payroll", "read", final=False)
-    await services.announce_decision(outcome, CAROL, "", notifier)
+    await services.announce_decision(outcome, CAROL, "", notifier, FakeDirectory())
     assert notifier.sent == []
 
 
