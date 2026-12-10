@@ -26,6 +26,7 @@ from governance.ports import (
     Directory,
     DriftStore,
     Explanations,
+    Inbox,
     Notifier,
     Row,
     ScanLog,
@@ -665,3 +666,31 @@ async def finish(log: ScanLog, notifier: Notifier, report: GovernanceScanReport)
             f"{report.cleaned} expired grants and {report.drift_repaired} drifted bindings were fixed automatically.",
             LINK,
         )
+
+
+async def remove_flagged(
+    recommendation_id: str,
+    store: Inbox,
+    catalog: Catalog,
+    connectors: Mapping[str, BindingConnector],
+    audit: AuditLog,
+    actor_id: str,
+) -> dict[str, Any]:
+    row = await store.find(recommendation_id)
+    if row is None or row["action"] != "remove-binding":
+        return {"removed": False, "reason": "That finding is not a binding to remove"}
+    resource = next((item for item in await catalog.all() if item.resource_id == row["resource_id"]), None)
+    connector = connectors.get(resource.connector) if resource else None
+    if resource is None or connector is None:
+        return {"removed": False, "reason": "There is no live connector for this resource"}
+    evidence = row["evidence"]
+    binding = LiveBinding(evidence["principal"], evidence["role"], evidence["binding"])
+    removed = await connector.unbind(resource.locator, binding)
+    outcome = {
+        "removed": removed,
+        "resource_id": resource.resource_id,
+        "principal": binding.principal,
+        "role": binding.role,
+    }
+    await audit.record(actor_id, "governance.binding-removed", {"recommendation_id": recommendation_id, **outcome})
+    return outcome

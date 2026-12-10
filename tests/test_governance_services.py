@@ -439,3 +439,23 @@ async def test_finishing_a_scan_records_its_numbers_and_tells_security_leads_onl
     assert notifier.sent[-1][2] == "Governance agent: 1 new finding to review"
     await services.finish(store, notifier, GovernanceScanReport(scan_id, "schedule"))
     assert len(notifier.sent) == 2
+
+
+async def test_a_flagged_binding_a_person_chose_to_remove_is_unbound_on_the_live_system() -> None:
+    store, audit = FakeGovernance(), FakeAudit()
+    hand = LiveBinding("kim@corp.com", "write", "WRITER")
+    connector = FakeBindingConnector({LEDGER.locator: [hand]})
+    await drift(store, connector)
+    connectors = {"bigquery": connector}
+    outcome = await services.remove_flagged("rec-1", store, FakeResources(RESOURCES), connectors, audit, "dave")
+    assert outcome == {"removed": True, "resource_id": "finance-ledger", "principal": "kim@corp.com", "role": "write"}
+    assert connector.removed == [(LEDGER.locator, hand)]
+    assert audit.entries[-1][:2] == ("dave", "governance.binding-removed")
+    assert (await services.remove_flagged("rec-9", store, FakeResources(RESOURCES), connectors, audit, "dave")) == {
+        "removed": False,
+        "reason": "That finding is not a binding to remove",
+    }
+    gone = await services.remove_flagged("rec-1", store, FakeResources(RESOURCES), {}, audit, "dave")
+    assert gone == {"removed": False, "reason": "There is no live connector for this resource"}
+    nowhere = await services.remove_flagged("rec-1", store, FakeResources(()), connectors, audit, "dave")
+    assert nowhere["removed"] is False
