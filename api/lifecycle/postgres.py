@@ -176,6 +176,11 @@ class PostgresLifecycleApprovals:
                 "WHERE approval_id::text = ANY(%s) AND status = 'PENDING'",
                 (approver_id, approver_group, list(approval_ids)),
             )
+            await conn.execute(
+                "UPDATE approval_steps SET approver_id = %s, approver_group = %s "
+                "WHERE request_id = ANY(%s) AND status = 'PENDING'",
+                (approver_id, approver_group, list(approval_ids)),
+            )
         return cursor.rowcount
 
 

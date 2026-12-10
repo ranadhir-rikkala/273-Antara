@@ -129,3 +129,37 @@ async def test_events_keep_their_steps_once_and_finish_with_a_result(db) -> None
     assert leo["summary"] == {"before": {"active": True}, "result": {"removed": 2, "left": 0}}
     assert [(s["key"], s["title"]) for s in leo["steps"]] == [("planned", "Planned 2 removals"), ("finished", "Done")]
     assert leo["finished_at"] is not None and (await events.of("nina"))[0]["steps"] == []
+
+
+async def test_rerouting_moves_the_pending_chain_step_off_the_leaver(db) -> None:
+    async with db.connection() as conn:
+        approval_id = (
+            await (
+                await conn.execute(
+                    "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, status, approver_id, "
+                    "approver_group) VALUES ('k9', 'run-9', 'bob', 'Ledger', 'write', 'PENDING', 'leo', 'managers') "
+                    "RETURNING approval_id::text"
+                )
+            ).fetchone()
+        )[0]
+        await conn.execute(
+            "INSERT INTO approval_chains (request_id, request_kind, requester_id, subject_id, summary) "
+            "VALUES (%s, 'access', 'bob', 'bob', 'Ledger write')",
+            (approval_id,),
+        )
+        await conn.execute(
+            "INSERT INTO approval_steps (request_id, position, total, kind, approver_id, approver_group, status) "
+            "VALUES (%s, 1, 2, 'manager', 'carol', 'managers', 'APPROVED'), "
+            "(%s, 2, 2, 'owner', 'leo', 'managers', 'PENDING')",
+            (approval_id, approval_id),
+        )
+    assert await PostgresLifecycleApprovals(db).reroute([approval_id], None, "security-leads") == 1
+    async with db.connection() as conn:
+        steps = await (
+            await conn.execute(
+                "SELECT position, approver_id, approver_group FROM approval_steps WHERE request_id = %s "
+                "ORDER BY position",
+                (approval_id,),
+            )
+        ).fetchall()
+    assert steps == [(1, "carol", "managers"), (2, None, "security-leads")]
