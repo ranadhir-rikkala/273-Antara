@@ -1,7 +1,8 @@
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
-from agent import chain, routing
+from agent import chain, clarify, routing
 from agent.approvals import reporting_line
 from agent.tools import may_use
 from api.catalog.ports import Grants, People, Resources
@@ -58,9 +59,19 @@ async def _owner_name(people: People, resource: Resource) -> str | None:
     return owner.display_name if owner else None
 
 
-async def catalog_view(user: UserContext, people: People, resources: Resources) -> dict[str, Any]:
+def durations(caps: Mapping[str, int]) -> dict[str, list[dict[str, Any]]]:
+    return {
+        role: [{"label": option.label, "seconds": int(option.value)} for option in clarify.duration_options(cap)]
+        for role, cap in caps.items()
+    }
+
+
+async def catalog_view(
+    user: UserContext, people: People, resources: Resources, caps: Mapping[str, int] | None = None
+) -> dict[str, Any]:
     me = await people.get(user.user_id)
     line = await reporting_line(people, me)
+    choices = durations(caps) if caps else None
     items = [
         {
             **asdict(resource),
@@ -69,6 +80,7 @@ async def catalog_view(user: UserContext, people: People, resources: Resources) 
             "audience": {role: routing.audience(resource, role) for role in ROLES},
             "owner": await _owner_name(people, resource),
             "paths": {role: await _path(user.user_id, me, line, resource, role, people) for role in ROLES},
+            **({"durations": choices} if choices else {}),
         }
         for resource in await resources.all()
         if routing.eligible_roles(me, resource)
@@ -77,7 +89,13 @@ async def catalog_view(user: UserContext, people: People, resources: Resources) 
 
 
 async def access_request(
-    user: UserContext, people: People, resources: Resources, resource_id: str, role: str, reason: str
+    user: UserContext,
+    people: People,
+    resources: Resources,
+    resource_id: str,
+    role: str,
+    reason: str,
+    lease_seconds: int | None = None,
 ) -> AgentRunRequest:
     if not may_use(ACCESS_TOOL, user.groups):
         raise CatalogForbiddenError("Contractors ask their sponsor or the service desk for access")
@@ -91,7 +109,11 @@ async def access_request(
         raise CatalogForbiddenError(routing.refusal(resource, role, owner))
     if len(reason.strip()) < MIN_REASON:
         raise CatalogError("Say in a few words why you need it; your approver reads it")
-    arguments = {"system": resource.name, "role": role, "reason": reason.strip()}
+    if lease_seconds is not None and lease_seconds <= 0:
+        raise CatalogError("Choose how long you need the access; the lease must be at least a minute")
+    arguments: dict[str, Any] = {"system": resource.name, "role": role, "reason": reason.strip()}
+    if lease_seconds:
+        arguments["lease_seconds"] = lease_seconds
     return AgentRunRequest(
         question=f"Request {role} access to {resource.name}",
         user=user,
