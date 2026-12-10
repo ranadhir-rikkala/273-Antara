@@ -441,3 +441,13 @@ class LifecycleAsk:
     manager_id: str = ""
     group: str = "employees"
     reason: str = ""
+
+
+@dataclass
+class ScimGroup:
+    group_id: str
+    display_name: str
+    external_id: str = ""
+    role: str = ""
+    created_at: str | None = None
+    updated_at: str | None = None

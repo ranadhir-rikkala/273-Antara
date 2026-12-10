@@ -32,6 +32,8 @@ LOGIC = [
     "api/integrations/ports.py",
     "api/lifecycle/ports.py",
     "api/lifecycle/services.py",
+    "api/scim/ports.py",
+    "api/scim/services.py",
     "api/integrations/services.py",
     "api/mcp/ports.py",
     "api/mcp/services.py",

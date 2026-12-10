@@ -42,6 +42,9 @@ from api.postgres import (
     PostgresTicketDesk,
 )
 from api.runs import RunNotFoundError, RunUnavailableError, read_run_state
+from api.scim.router import router as scim_router
+from api.scim.router import scim_error
+from api.scim.services import ScimError
 from api.signoz import SignozClient, SignozDashboards, SignozTraces
 from api.surfaces import find_request, request_surface
 from common import storage
@@ -118,7 +121,13 @@ app.include_router(access_router)
 app.include_router(mcp_router)
 app.include_router(alerts_router)
 app.include_router(lifecycle_router)
+app.include_router(scim_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
+
+
+@app.exception_handler(ScimError)
+async def scim_failed(_: Request, error: ScimError) -> JSONResponse:
+    return scim_error(error)
 
 
 @app.exception_handler(Overloaded)

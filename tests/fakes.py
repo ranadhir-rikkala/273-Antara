@@ -14,6 +14,7 @@ from common.models import (
     BirthrightPolicy,
     CachedAnswer,
     ChunkResult,
+    DirectoryAccount,
     DirectoryEntry,
     IncidentResult,
     IngestRequest,
@@ -21,6 +22,7 @@ from common.models import (
     QueueStats,
     Resource,
     RoleChange,
+    ScimGroup,
     ToolCall,
 )
 from ingest.services import CorruptDocumentError
@@ -1088,3 +1090,104 @@ class FakeEvents:
             for event in reversed(self.events.values())
             if event["user_id"] == user_id
         ]
+
+
+class FakeScimDirectory:
+    def __init__(self, accounts: Sequence[DirectoryAccount] = ()) -> None:
+        self.accounts = {account.entry.user_id: copy.deepcopy(account) for account in accounts}
+        self.deleted: set[str] = set()
+
+    async def get(self, user_id: str) -> DirectoryAccount | None:
+        return None if user_id in self.deleted else copy.deepcopy(self.accounts.get(user_id))
+
+    async def find(self, attribute: str, value: str) -> DirectoryAccount | None:
+        for user_id, account in self.accounts.items():
+            if user_id in self.deleted:
+                continue
+            linked = account.user_name.lower() == value.lower()
+            unlinked = not account.user_name and user_id == value.split("@")[0].lower()
+            if attribute == "userName" and (linked or unlinked):
+                return copy.deepcopy(account)
+            if attribute == "externalId" and account.external_id and account.external_id == value:
+                return copy.deepcopy(account)
+        return None
+
+    async def page(self, start: int, count: int) -> tuple[int, list[DirectoryAccount]]:
+        live = [a for uid, a in sorted(self.accounts.items()) if uid not in self.deleted]
+        return len(live), copy.deepcopy(live[start - 1 : start - 1 + count])
+
+    async def with_role(self, role: str) -> list[DirectoryAccount]:
+        return [
+            copy.deepcopy(a) for uid, a in self.accounts.items() if uid not in self.deleted and role in a.entry.groups
+        ]
+
+    async def taken(self, user_id: str) -> bool:
+        return user_id in self.accounts
+
+    async def create(self, account: DirectoryAccount) -> None:
+        self.accounts[account.entry.user_id] = copy.deepcopy(account)
+
+    async def save(self, account: DirectoryAccount) -> None:
+        self.accounts[account.entry.user_id] = copy.deepcopy(account)
+
+    async def delete(self, user_id: str) -> None:
+        self.accounts[user_id].entry.active = False
+        self.deleted.add(user_id)
+
+
+class FakeScimGroups:
+    def __init__(self, groups: Sequence[ScimGroup] = ()) -> None:
+        self.groups = {group.group_id: copy.deepcopy(group) for group in groups}
+        self.memberships: dict[str, list[str]] = {}
+        self.directory: FakeScimDirectory | None = None
+
+    async def page(self, start: int, count: int) -> tuple[int, list[ScimGroup]]:
+        items = sorted(self.groups.values(), key=lambda group: group.display_name)
+        return len(items), copy.deepcopy(items[start - 1 : start - 1 + count])
+
+    async def get(self, group_id: str) -> ScimGroup | None:
+        return copy.deepcopy(self.groups.get(group_id))
+
+    async def find(self, attribute: str, value: str) -> ScimGroup | None:
+        for group in self.groups.values():
+            if (attribute == "displayName" and group.display_name.lower() == value.lower()) or (
+                attribute == "externalId" and group.external_id and group.external_id == value
+            ):
+                return copy.deepcopy(group)
+        return None
+
+    async def create(self, group: ScimGroup) -> None:
+        self.groups[group.group_id] = copy.deepcopy(group)
+
+    async def save(self, group: ScimGroup) -> None:
+        self.groups[group.group_id] = copy.deepcopy(group)
+
+    async def delete(self, group_id: str) -> None:
+        self.groups.pop(group_id)
+        self.memberships.pop(group_id, None)
+
+    async def members(self, group_id: str) -> list[str]:
+        return list(self.memberships.get(group_id, []))
+
+    async def set_members(self, group_id: str, user_ids: Sequence[str]) -> None:
+        self.memberships[group_id] = list(user_ids)
+
+    async def of(self, user_id: str) -> list[ScimGroup]:
+        account = self.directory.accounts.get(user_id) if self.directory else None
+        roles = set(account.entry.groups) if account else set()
+        return [
+            copy.deepcopy(group)
+            for group in self.groups.values()
+            if (group.role and group.role in roles) or user_id in self.memberships.get(group.group_id, [])
+        ]
+
+
+class FakeLifecycleStarter:
+    def __init__(self) -> None:
+        self.started: list[tuple[str, str, str]] = []
+
+    async def begin(
+        self, kind: str, before: DirectoryEntry | None, after: DirectoryEntry, actor_id: str, source: str
+    ) -> dict[str, Any]:
+        self.started.append((kind, after.user_id, source))
+        return {"event_id": f"evt-{len(self.started)}"}
