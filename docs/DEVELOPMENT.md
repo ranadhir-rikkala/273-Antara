@@ -128,6 +128,41 @@ Instana can receive the same traces as SigNoz, for a trial of an enterprise APM.
 
 The agent downloads its sensors, including the OpenTelemetry receiver, from the Instana backend at start, so it only accepts traces with a valid key. On Kubernetes-in-Docker it also needs shared mounts and a machine ID on each node; `scripts/local-cluster.sh` prepares both. The agent adds about 0.9 GB of memory.
 
+## Connect an identity provider (SCIM 2.0)
+
+Antara accepts SCIM 2.0 provisioning at `https://<host>/scim/v2`, so Microsoft Entra ID, Okta or Google Workspace can create, change and remove people. On-premises Active Directory connects through Entra ID: sync AD to Entra with Entra Connect (or Cloud Sync), then provision from Entra to Antara. Every SCIM change starts the same joiner, mover or leaver workflow as the People page.
+
+1. Make a long random token and store it as the `SCIM_TOKEN` setting on the API pods (a Kubernetes secret). While it is unset, every SCIM call gets 401.
+2. In Entra ID: **Enterprise applications > New application > Create your own application** (non-gallery). Open **Provisioning**, set mode **Automatic**, Tenant URL `https://<host>/scim/v2`, Secret Token = the `SCIM_TOKEN` value, then **Test Connection**.
+3. Check the attribute mappings under **Provisioning > Mappings > Provision Microsoft Entra ID Users**:
+
+| Entra attribute | SCIM attribute | Becomes in Antara |
+| --- | --- | --- |
+| `userPrincipalName` | `userName` | Sign-in name; the part before `@` becomes the user id (an existing person with that id is linked, not duplicated) |
+| `objectId` | `externalId` | Link back to the Entra object |
+| `Switch([IsSoftDeleted]...)` (default) | `active` | `false` runs the leaver workflow |
+| `displayName`, `givenName`, `surname` | `displayName`, `name.givenName`, `name.familyName` | Name |
+| `jobTitle` | `title` | Title |
+| `mail` | `emails[type eq "work"].value` | Email |
+| `department` | enterprise `department` | Department, which decides birthright access |
+| `manager` | enterprise `manager` | Manager, who approves requests and inherits a leaver's work |
+| `employeeType` | `userType` | `contractor`, `guest` or `vendor` starts as a contractor; anything else as an employee |
+
+4. To drive roles from Entra groups, provision groups too. A group whose display name is an Antara role (`employees`, `contractors`, `managers`, `security-leads`, `people-ops`, `service-desk`, `operators`, `executives`, `auditors`) sets that role for its members. Map other names with `SCIM_GROUP_ROLES`, a JSON object such as `{"SG-Finance-Managers": "managers"}`. Other groups are stored with their members but grant nothing.
+5. Assign users and groups to the application and start provisioning. Entra syncs about every 40 minutes; **Provision on demand** pushes one person now.
+
+What each change does:
+
+| SCIM change | Workflow | Effect |
+| --- | --- | --- |
+| New active user | Joiner | Birthright access for their department and role through the normal grant path, and a welcome notification |
+| Department, manager or role group changes | Mover | New birthrights now; access only the old department justified is removed after `LIFECYCLE_OVERLAP_SECONDS` (default 300); open requests move to the new manager |
+| `active: false` or DELETE | Leaver | Sign-in disabled, every grant revoked on the real systems, pending requests cancelled, owed approvals, owned resources and reports handed to the manager, report to security leads |
+
+DELETE is a soft delete: the person stays in the directory as inactive so the audit trail keeps their name. Every step is recorded once per event, so Entra retries and repeated syncs are effectively-once. Okta takes the same URL and token: enable SCIM provisioning on the app integration with HTTP header (bearer) authentication. Google Workspace auto-provisions only to its catalogue apps, so it needs a SCIM bridge in between. Supported: `eq` filters on `userName`, `externalId` and `id` (groups: `displayName`), paging, PATCH with or without paths (including Entra's capitalised ops and `"False"` strings), `excludedAttributes=members`, and the discovery endpoints `ServiceProviderConfig`, `ResourceTypes` and `Schemas`.
+
+New people on the GKE deployment also need a persona service account named by `LIFECYCLE_PRINCIPAL_TEMPLATE` (default `persona-{user_id}@antara-273-gke.iam.gserviceaccount.com`) before grants on cloud systems can be applied.
+
 ## Checks
 
 Read [AGENTS.md](../AGENTS.md) first: services hold the rules, adapters hold the I/O, and every change is test-first.

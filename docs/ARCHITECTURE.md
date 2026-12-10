@@ -70,6 +70,16 @@ flowchart LR
 
 Upload → API checks size (5 MB) and that the uploader shares only with their own groups → object store → **IngestWorkflow**: extract text → chunk → embed (GPU lane first; if no GPU worker picks it up within 20 s, CPU) → publish. Embedding retries patiently for up to 30 minutes and heartbeats, so a killed worker is noticed within 30 s. The **reconciler** re-runs stuck documents and rebuilds missing vectors every 30 seconds. Deleting a document purges its file, chunks, vectors and cached answers.
 
+## How a joiner, mover or leaver flows
+
+A person is onboarded, moved or offboarded from the People page, by the assistant (`onboard_person`, `move_person`, `offboard_person`, which preview first and act only with `confirm: true`), or by an identity provider over SCIM 2.0 (`/scim/v2`; see [DEVELOPMENT.md](DEVELOPMENT.md#connect-an-identity-provider-scim-20)). Each change writes the directory, opens a lifecycle event and starts **JoinerWorkflow**, **MoverWorkflow** or **LeaverWorkflow** on the tools queue with the id `lifecycle-<event>`, so a repeated start is a no-op.
+
+- **Joiner**: birthright access comes from `birthright_policies` (department or group to resource and role). Each grant is an ordinary access request run as a child agent workflow; routing approves it only after checking the policy again, so a forged birthright still goes to a person.
+- **Mover**: new birthrights first, then open requests move to the new manager, then a durable timer holds the overlap window before access that only the old department justified is revoked. Access the person asked for themselves is kept and flagged for the new manager.
+- **Leaver**: sign-in is disabled first, pending requests are cancelled and their runs denied, every grant is revoked on the real connectors in parallel (patient retries), and owed approvals, owned resources and direct reports go to the manager. Security leads get a report with the count and time taken.
+
+Every step is written to `lifecycle_steps` once per event (effectively-once), which is also the per-person timeline on the People page.
+
 ## Where each part lives
 
 | Folder | Holds |
