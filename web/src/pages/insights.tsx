@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ExecutiveHome } from "@/pages/home-executive";
 
 const INSIGHT_GROUPS = ["managers", "operators", "security-leads", "service-desk"];
+const AUDIT_TABS = ["approvals", "access", "activity"];
 export { ChartNoAxesCombinedIcon as InsightsIcon } from "lucide-react";
 
 const RANGES: [Range, string][] = [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]];
@@ -79,7 +80,8 @@ function remember(key: string, value: string) {
 export function InsightsPage() {
   const { has } = useSession();
   const operational = has(...INSIGHT_GROUPS);
-  const tabs = [...(has(...IMPACT_GROUPS) ? [IMPACT_TAB] : []), ...(operational ? TABS : [])];
+  const evidence = has("auditors") ? TABS.filter((item) => AUDIT_TABS.includes(item.key)) : [];
+  const tabs = [...(has(...IMPACT_GROUPS) ? [IMPACT_TAB] : []), ...(operational ? TABS : evidence)];
   const [range, setRange] = useState<Range>(() => remembered("antara.insights.window", "24h", RANGES.map(([key]) => key)));
   const [chosen, setTab] = useState(() => remembered<string>("antara.insights.tab", tabs[0]?.key || "overview", tabs.map((item) => item.key)));
   const tab = tabs.some((item) => item.key === chosen) ? chosen : tabs[0]?.key;
