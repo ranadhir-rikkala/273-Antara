@@ -141,13 +141,17 @@ async def test_drift_is_listed_and_resolved_by_security_leads() -> None:
     assert text(await call("list_drift", {}, UMA, ops)) == (
         "1 open finding:\n- rec-3 [medium] drift-unknown for None. Suggested: Remove binding (you can only read this)"
     )
-    assert text(await call("list_drift", {}, CAROL, ops)) == "No open drift: the real systems match Antara."
+    hidden = await call("list_drift", {}, CAROL, ops)
+    assert (hidden["isError"], text(hidden)) == (True, "Drift findings are for security leads and auditors")
     wrong = await call("resolve_drift", {"recommendation": "rec-1"}, DAVE, ops)
     assert text(wrong) == "I could not find open drift finding rec-1."
-    refused = await call("resolve_drift", {"recommendation": "rec-3"}, UMA, ops)
-    assert (refused["isError"], text(refused)) == (True, "Auditors can read recommendations but not act on them")
+    for actor in (UMA, CAROL):
+        refused = await call("resolve_drift", {"recommendation": "rec-3"}, actor, ops)
+        assert (refused["isError"], text(refused)) == (True, "Only security leads resolve drift")
+    assert ops.store.rows["rec-3"]["status"] == "OPEN"
     fixed = await call("resolve_drift", {"recommendation": "rec-3", "note": "Nobody granted it"}, DAVE, ops)
     assert text(fixed) == "Done: Remove binding for rec-3 (drift-unknown for None)."
+    assert text(await call("list_drift", {}, DAVE, ops)) == "No open drift: the real systems match Antara."
 
 
 async def test_only_security_leads_run_a_scan() -> None:

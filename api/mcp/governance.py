@@ -4,7 +4,7 @@ from typing import Any
 from api.mcp.ports import Governance, Row
 from api.mcp.tooling import Clarify, McpTool, described, pick, plural, resolve_person, short, text_of, whole_number
 from common.models import UserContext
-from governance.inbox import TRAIL_KINDS, GovernanceError, actor_name
+from governance.inbox import TRAIL_KINDS, GovernanceError, GovernanceForbiddenError, actor_name, is_admin, sees_all
 
 STATUSES = ("open", "decided")
 CATEGORIES = ("access", "drift")
@@ -158,6 +158,8 @@ async def list_recommendations(arguments: Mapping[str, Any], actor: UserContext,
 
 
 async def list_drift(arguments: Mapping[str, Any], actor: UserContext, ops: Governance) -> tuple[str, Row]:
+    if not sees_all(actor):
+        raise GovernanceForbiddenError("Drift findings are for security leads and auditors")
     return await _findings(arguments, actor, ops, "drift", "No {status} drift: the real systems match Antara.")
 
 
@@ -185,6 +187,8 @@ async def decide_recommendation(arguments: Mapping[str, Any], actor: UserContext
 
 
 async def resolve_drift(arguments: Mapping[str, Any], actor: UserContext, ops: Governance) -> tuple[str, Row]:
+    if not is_admin(actor):
+        raise GovernanceForbiddenError("Only security leads resolve drift")
     row = await _open_finding(arguments, actor, ops, "drift")
     return await _accept(row, text_of(arguments, "note"), actor, ops)
 
