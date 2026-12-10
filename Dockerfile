@@ -20,8 +20,10 @@ COPY ingest ./ingest
 COPY agent ./agent
 COPY gateway ./gateway
 COPY reconciler ./reconciler
+COPY notify ./notify
 COPY loadtest ./loadtest
 COPY scripts/warm.py ./scripts/warm.py
+COPY scripts/history.py scripts/seed_history.py ./scripts/
 
 RUN pip install --no-cache-dir .
 
