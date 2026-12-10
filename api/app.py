@@ -748,7 +748,7 @@ async def decide(
     client: Client = Depends(temporal),
     approvals: PostgresApprovalInbox = Depends(inbox),
     notices: PostgresNotifier = Depends(notifier),
-) -> dict[str, str]:
+) -> dict[str, str | bool | int]:
     try:
         acting_for = await approval_services.acting_for(user, PostgresDelegationBook(await pool()))
         outcome = await services.decide(approval_id, user, body.approved, approvals, body.comment, acting_for)

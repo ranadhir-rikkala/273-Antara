@@ -633,3 +633,10 @@ async def test_verifying_a_grant_asks_the_tools_workers_through_temporal(client:
     assert (await client.post("/catalog/grants/g-404/verify", headers=ALICE)).status_code == 404
     api_app.app.dependency_overrides[catalog_router.temporal] = lambda: VerifyTemporal(None)
     assert (await client.post("/catalog/grants/g-sim/verify", headers=ALICE)).status_code == 404
+
+
+def test_a_chain_decision_response_carries_its_step_and_whether_it_was_final() -> None:
+    route = next(r for r in api_app.app.routes if getattr(r, "path", "") == "/approvals/{approval_id}/decision")
+    body = {"approval_id": "a1", "run_id": "run-1", "decision": "approved", "final": False, "step": 1, "total": 2}
+    value, errors = route.response_field.validate(body, {}, loc=("response",))
+    assert not errors and value == body
