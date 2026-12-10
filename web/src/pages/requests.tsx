@@ -5,7 +5,7 @@ import { TimeLeft } from "@/components/num";
 import { Empty, ErrorText, Filter, List, Page, PageHeader, StatusBadge } from "@/components/page";
 import { requestTone, usePreview, type RequestItem } from "@/components/preview";
 import { api } from "@/lib/api";
-import { DATE_TIME, minutesAgo } from "@/lib/antara";
+import { DATE_TIME, leaseText, minutesAgo } from "@/lib/antara";
 import { usePolled } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +69,7 @@ export function RequestsPage() {
                     )}
                     <p className="text-faint flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                       <span>{kind.name}{item.kind === "ticket" ? ` ${item.id}` : ""}</span>
+                      {item.requested_seconds ? <span>Asked for {leaseText(item.requested_seconds)}</span> : null}
                       {when && <span>{when}</span>}
                       {until && <span>{until}</span>}
                       {item.open && step && <SlaCountdown step={step} />}

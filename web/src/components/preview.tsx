@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, apiBlob, postJson } from "@/lib/api";
-import { DATE_TIME, audience, minutesAgo, readable } from "@/lib/antara";
+import { DATE_TIME, audience, leaseText, minutesAgo, readable } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,7 @@ export type RequestItem = {
   expires_at?: string | null;
   due_at?: string | null;
   chain?: ChainView | null;
+  requested_seconds?: number | null;
 };
 
 type Target = { kind: "document"; id: string } | { kind: "request"; item: RequestItem } | null;
@@ -430,6 +431,7 @@ function RequestPanel({ item }: { item: RequestItem }) {
       ) : (
         <div className="grid gap-5 p-6 text-sm">
           {item.detail && <Fact label={item.kind === "access" ? "Your reason" : "Latest update"}>{item.detail}</Fact>}
+          {item.requested_seconds ? <Fact label="Duration asked">{leaseText(item.requested_seconds)}, then removed automatically</Fact> : null}
           {item.note && <Fact label="Approver's note">{item.note}</Fact>}
           {item.chain && (
             <div className="approval-history grid gap-2">
