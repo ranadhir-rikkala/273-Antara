@@ -1,6 +1,7 @@
 import { RotateCcwIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { compact } from "@/components/insights/format";
+import { Num } from "@/components/num";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Pane, Standalone } from "./impact";
@@ -119,7 +120,7 @@ function Calculator({ data, settings, update }: { data: Impact; settings: Settin
       <div className="bg-card/60 grid content-start gap-4 rounded-xl border px-4 py-4">
         <div>
           <div className="text-muted-foreground text-xs">Projected yearly savings at {compact(people)} people</div>
-          <div className="mt-1 text-4xl leading-none font-semibold tracking-tight">{money(result.money)}</div>
+          <div className="mt-1 text-4xl leading-none font-semibold tracking-tight"><Num value={result.money} kind="money" /></div>
           <div className="text-muted-foreground mt-2 text-sm">
             {hours(result.yearly)} a year · about {result.staff.toFixed(1)} full-time {result.staff >= 0.95 && result.staff < 1.05 ? "person" : "people"}
           </div>

@@ -1,6 +1,7 @@
 import { ArrowRightIcon } from "lucide-react";
 import { Change, Pane, Standalone } from "./impact";
-import { shown, span, type Impact } from "./impact-data";
+import { Num } from "@/components/num";
+import { KINDS, span, type Impact } from "./impact-data";
 
 const LABELS: Record<string, string> = {
   deflection_rate: "Questions solved without a ticket",
@@ -37,9 +38,9 @@ function Comparison({ data }: { data: Impact }) {
         {metrics.map((item) => (
           <tr key={item.key} className="border-t">
             <th scope="row" className="text-muted-foreground py-2 text-start text-xs font-normal">{label(data, item.key)}</th>
-            <td className="text-muted-foreground py-2 ps-3 text-end tabular-nums">{shown(item.before, item.unit)}</td>
+            <td className="text-muted-foreground py-2 ps-3 text-end"><Num value={item.before} kind={KINDS[item.unit]} plain /></td>
             <td className="text-faint py-2 text-center" aria-hidden><ArrowRightIcon className="mx-auto size-3.5" /></td>
-            <td className="py-2 text-end font-medium tabular-nums">{shown(item.after, item.unit)}</td>
+            <td className="py-2 text-end font-medium"><Num value={item.after} kind={KINDS[item.unit]} /></td>
             <td className="py-2 ps-3 text-end"><Change item={item} /></td>
           </tr>
         ))}

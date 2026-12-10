@@ -1,5 +1,6 @@
 import { DataTable } from "@/components/insights/charts";
 import { compact, duration, percent } from "@/components/insights/format";
+import { Num } from "@/components/num";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Pane, Standalone } from "./impact";
@@ -30,8 +31,8 @@ function Funnel({ steps, unit }: { steps: Step[]; unit: string }) {
                     className="block h-4 shrink-0 rounded-e-[4px]"
                     style={{ width: `calc((100% - 5.75rem) * ${step.value / base})`, minWidth: step.value ? 3 : 0, background: FILL }}
                   />
-                  <span className="text-foreground text-xs font-medium tabular-nums">{compact(step.value)}</span>
-                  <span className="text-faint text-[11px] tabular-nums">{percent(step.value / base)}</span>
+                  <Num value={step.value} className="text-foreground text-xs font-medium" />
+                  <Num value={step.value / base} kind="percent" className="text-[11px]" />
                 </span>
               </div>
             </TooltipTrigger>
@@ -48,7 +49,7 @@ function Funnel({ steps, unit }: { steps: Step[]; unit: string }) {
 
 function stepTable(steps: Step[], unit: string) {
   const base = Math.max(1, steps[0]?.value || 0);
-  return <DataTable columns={["Step", unit, `Share of ${steps[0].label.toLowerCase()}`]} rows={steps.map((step) => [step.label, step.value, percent(step.value / base)])} />;
+  return <DataTable columns={["Step", unit, `Share of ${steps[0].label.toLowerCase()}`]} rows={steps.map((step) => [step.label, step.value, <Num value={step.value / base} kind="percent" />])} />;
 }
 
 function count(items: { key: string; count: number }[], key: string): number {
@@ -119,7 +120,7 @@ function AccessFunnelPane({ className }: { className?: string }) {
           {stepTable(access(data), "Requests")}
           <DataTable
             columns={["Risk · role", "Requests", "By policy", "Rate"]}
-            rows={data.access.by_policy.map((row) => [row.key, row.requests, row.auto, percent(row.rate)])}
+            rows={data.access.by_policy.map((row) => [row.key, row.requests, row.auto, <Num value={row.rate} kind="percent" />])}
           />
         </div>
       )}

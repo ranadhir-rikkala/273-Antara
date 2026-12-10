@@ -1,7 +1,9 @@
 import { COLORS, partsTable, SegmentedBar, type Part } from "@/components/insights/charts";
 import { duration, percent } from "@/components/insights/format";
+import { Num } from "@/components/num";
+import type { ReactNode } from "react";
 import { Change, Pane, Standalone } from "./impact";
-import { hours, metric, money, shown, span, windowName, type Impact, type Metric } from "./impact-data";
+import { hours, KINDS, metric, money, shown, span, windowName, type Impact, type Metric } from "./impact-data";
 
 const INK = "var(--background)";
 
@@ -14,7 +16,7 @@ function sources(data: Impact): Part[] {
   ];
 }
 
-function Figure({ label, value, item, was }: { label: string; value: string; item: Metric | undefined; was: string }) {
+function Figure({ label, value, item, was }: { label: string; value: ReactNode; item: Metric | undefined; was: string }) {
   return (
     <div className="bg-card/60 flex min-w-0 flex-col gap-1 rounded-xl border px-3.5 py-3">
       <dt className="text-muted-foreground truncate text-xs">{label}</dt>
@@ -36,7 +38,7 @@ function Hero({ data }: { data: Impact }) {
     <div className="grid items-end gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="min-w-0">
         <div className="text-muted-foreground text-xs">Saved in the {windowName(data)} · {span(data.period)}</div>
-        <div className="mt-1.5 text-5xl leading-none font-semibold tracking-tight md:text-6xl">{money(hero.money_saved)}</div>
+        <div className="mt-1.5 text-5xl leading-none font-semibold tracking-tight md:text-6xl"><Num value={hero.money_saved} kind="money" /></div>
         <p className="text-muted-foreground mt-2.5 text-sm">
           {hours(hero.hours_saved)} of desk, approval and access work at {money(assumptions.hourly_cost)} an hour
         </p>
@@ -47,19 +49,19 @@ function Hero({ data }: { data: Impact }) {
       <dl className="grid gap-3 sm:grid-cols-3">
         <Figure
           label="Hours saved per week now"
-          value={shown(weekly?.after ?? null, "hours")}
+          value={<Num value={weekly?.after} kind={KINDS.hours} />}
           item={weekly}
           was={`was ${shown(weekly?.before ?? null, "hours")} at the start`}
         />
         <Figure
           label="Solved without a ticket"
-          value={percent(hero.deflection_rate)}
+          value={<Num value={hero.deflection_rate} kind="percent" />}
           item={deflection}
           was={`${percent(deflection?.before)} → ${percent(deflection?.after)}`}
         />
         <Figure
           label="Median time to access"
-          value={duration(hero.time_to_access_seconds)}
+          value={<Num value={hero.time_to_access_seconds} kind="duration" />}
           item={access}
           was={`${duration(access?.before)} → ${duration(access?.after)}`}
         />
