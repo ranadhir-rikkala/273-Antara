@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from agent import chain
+from agent.clarify import DURATION_CHOICES
 from api.ports import (
     AccessHoldings,
     ApprovalInbox,
@@ -434,9 +435,14 @@ def _context(
     }
 
 
+def lease_choices(lasts: int) -> list[int]:
+    return sorted({*(seconds for seconds in DURATION_CHOICES if seconds < lasts), lasts})
+
+
 def _with_lease(item: dict[str, Any], cap: int) -> dict[str, Any]:
     requested = item.get("requested_seconds")
-    return {**item, "lasts_seconds": min(requested, cap) if requested else cap, "cap_seconds": cap}
+    lasts = min(requested, cap) if requested else cap
+    return {**item, "lasts_seconds": lasts, "cap_seconds": cap, "lease_choices": lease_choices(lasts)}
 
 
 def approved_lease(outcome: DecisionOutcome, chosen: int | None) -> int | None:

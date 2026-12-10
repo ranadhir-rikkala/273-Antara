@@ -579,6 +579,23 @@ async def test_an_approval_lasts_what_the_requester_asked_for_within_the_cap() -
     ]
 
 
+async def test_an_approver_picks_from_the_same_durations_a_requester_does() -> None:
+    class Inbox(FakeInbox):
+        async def pending(self) -> list[dict[str, object]]:
+            return [
+                {"approval_id": "a1", "role": "read", "escalated": False, "requested_seconds": 30 * 86400},
+                {"approval_id": "a2", "role": "read", "escalated": False, "requested_seconds": 3 * 86400},
+                {"approval_id": "a3", "role": "read", "escalated": False, "requested_seconds": None},
+            ]
+
+    items = await services.approvals_for(CAROL, Inbox(), {"read": 2_592_000})
+    assert [item["lease_choices"] for item in items] == [
+        [3600, 86400, 604_800, 2_592_000],
+        [3600, 86400, 259_200],
+        [3600, 86400, 604_800, 2_592_000],
+    ]
+
+
 @pytest.mark.parametrize(
     ("approved", "chosen", "requested", "granted"),
     [
