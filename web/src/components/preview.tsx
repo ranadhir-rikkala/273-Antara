@@ -243,25 +243,32 @@ function OriginalFile({ path, title }: { path: string; title: string }) {
 
 function DownloadButton({ path, name }: { path: string; name: string }) {
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const url = URL.createObjectURL(await apiBlob(path));
-          const link = Object.assign(document.createElement("a"), { href: url, download: name });
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <DownloadIcon /> Download
-    </Button>
+    <>
+      {problem && <span role="alert" className="text-destructive text-xs">{problem}</span>}
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setProblem(null);
+          try {
+            const url = URL.createObjectURL(await apiBlob(path));
+            const link = Object.assign(document.createElement("a"), { href: url, download: name });
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch (failure) {
+            setProblem((failure as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <DownloadIcon /> Download
+      </Button>
+    </>
   );
 }
 

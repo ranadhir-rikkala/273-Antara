@@ -198,12 +198,16 @@ function AlertGroupItem({ group, onOpen }: { group: AlertGroup<AlertRow>; onOpen
 function AlertItem({ alert, onOpen, title, nested }: { alert: AlertRow; onOpen: () => void; title?: string; nested?: boolean }) {
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const firing = alert.status === "firing";
   const ack = async () => {
     setBusy(true);
+    setProblem(null);
     try {
       await postJson(`/alerts/${alert.alert_id}/ack`);
       refresh();
+    } catch (failure) {
+      setProblem((failure as Error).message);
     } finally {
       setBusy(false);
     }
@@ -227,11 +231,12 @@ function AlertItem({ alert, onOpen, title, nested }: { alert: AlertRow; onOpen: 
           {alert.incident_id && <span className="text-primary">on an incident</span>}
         </p>
       </button>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-60 sm:justify-end">
         {firing && !alert.acked_by && (
           <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={ack}>Acknowledge</Button>
         )}
         <Button size="sm" variant="ghost" className="rounded-full" onClick={onOpen}>Details</Button>
+        {problem && <p role="alert" className="text-destructive basis-full text-xs sm:text-end">{problem}</p>}
       </div>
     </li>
   );
