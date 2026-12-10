@@ -78,6 +78,10 @@ def test_asks_once_then_waits_for_the_request_to_show_up() -> None:
     assert next_action(ask(), LEDGER, [], [], True, set()).kind == PAUSE
 
 
+def test_waits_for_the_grant_after_approving_a_request_someone_else_had_in_flight() -> None:
+    assert next_action(ask(), LEDGER, [], [], False, {1}).kind == PAUSE
+
+
 def test_ignores_finished_requests_other_titles_and_other_kinds() -> None:
     items = [
         item(step(1, "APPROVED", "grace"), step(2, "DENIED", "fiona")),

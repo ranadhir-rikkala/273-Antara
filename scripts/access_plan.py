@@ -102,7 +102,7 @@ def next_action(
         return Action(DONE, "granted" if requested or decided else "already granted")
     item = next((entry for entry in items if waiting(entry, name, ask.role)), None)
     if item is None:
-        return Action(PAUSE) if requested else Action(REQUEST)
+        return Action(PAUSE) if requested or decided else Action(REQUEST)
     step = next((entry for entry in steps(item) if entry["status"] == "PENDING"), None)
     if step is None or step["position"] in decided:
         return Action(PAUSE)
