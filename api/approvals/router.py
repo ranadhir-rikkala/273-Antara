@@ -8,6 +8,7 @@ from api.approvals.ports import DelegationBook, Notifier, People
 from api.approvals.postgres import PostgresDelegationBook
 from api.auth import current_user
 from api.directory.postgres import PostgresDirectory
+from common.config import settings
 from common.db import pool
 from common.models import UserContext
 from common.notifications import PostgresNotifier
@@ -31,6 +32,11 @@ async def people() -> People:
 
 async def notifier() -> Notifier:
     return PostgresNotifier(await pool())
+
+
+@router.get("/policy")
+async def policy(user: UserContext = Depends(current_user)) -> dict[str, int]:
+    return {"step_sla_seconds": settings.approval_step_sla_seconds}
 
 
 @router.get("/delegation")
