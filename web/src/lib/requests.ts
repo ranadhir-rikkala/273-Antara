@@ -1,8 +1,8 @@
-export type Countable = { kind: string; open: boolean };
+export type Countable = { kind: string; open: boolean; pending?: boolean };
 export type RequestCounts = { open: number; approvals: number; tickets: number };
 
 export function requestCounts(items: Countable[] | null | undefined): RequestCounts {
-  const open = (items || []).filter((item) => item.open);
+  const open = (items || []).filter((item) => item.open && (item.kind !== "access" || item.pending));
   const approvals = open.filter((item) => item.kind === "access").length;
   return { open: open.length, approvals, tickets: open.length - approvals };
 }
