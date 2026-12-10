@@ -4,9 +4,11 @@ from typing import Any
 from api import services as desk
 from api.access.services import AccessError
 from api.admission import Overloaded
+from api.alerts.services import AlertsError
 from api.approvals.services import DelegationError
+from api.integrations.services import IntegrationsError
 from api.lifecycle.services import LifecycleError
-from api.mcp import approvals, governance, helpdesk, knowledge
+from api.mcp import alerting, approvals, governance, helpdesk, knowledge
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
     Clarify,
@@ -17,6 +19,7 @@ from api.mcp.tooling import (
     plural,
     resolve_person,
     resolve_resource,
+    text_of,
 )
 from api.mcp.tooling import described as _text
 from api.ops import services as operations
@@ -46,6 +49,7 @@ NEEDS = {
     **knowledge.NEEDS,
     **approvals.NEEDS,
     **governance.NEEDS,
+    **alerting.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
 REFUSALS = (
@@ -60,6 +64,8 @@ REFUSALS = (
     operations.IncidentUpdateError,
     DelegationError,
     GovernanceError,
+    AlertsError,
+    IntegrationsError,
 )
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
@@ -204,6 +210,7 @@ TOOLS = (
     *knowledge.TOOLS,
     *approvals.TOOLS,
     *governance.TOOLS,
+    *alerting.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
@@ -474,6 +481,7 @@ HANDLERS: dict[str, Handler] = {
     **knowledge.HANDLERS,
     **approvals.HANDLERS,
     **governance.HANDLERS,
+    **alerting.HANDLERS,
 }
 
 
@@ -482,7 +490,7 @@ def _problem(text: str) -> dict[str, Any]:
 
 
 async def call_tool(name: str, arguments: Mapping[str, Any], actor: UserContext, ops: Operations) -> dict[str, Any]:
-    missing = [key for key in BY_NAME[name].required if not str(arguments.get(key) or "").strip()]
+    missing = [key for key in BY_NAME[name].required if not text_of(arguments, key)]
     if missing:
         return _problem("Before I do that I need: " + ", ".join(f"{key} ({NEEDS[key]})" for key in missing) + ".")
     try:

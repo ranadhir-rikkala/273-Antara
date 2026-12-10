@@ -5,6 +5,8 @@ import pytest
 from agent.postgres import PostgresApprovalChains, PostgresApprovalStore
 from api import services as desk
 from api.admission import BacklogGate, Overloaded
+from api.alerts.services import AlertsForbiddenError
+from api.integrations.services import IntegrationsForbiddenError
 from api.mcp import operations, services
 from api.mcp.operations import McpOperations
 from api.ops.services import IncidentNotFoundError
@@ -236,3 +238,22 @@ async def test_governance_goes_through_the_governance_operations_and_their_rules
     assert await ops.reviews(uma) == []
     with pytest.raises(GovernanceError, match="nothing to review"):
         await ops.start_review(dave, "Q4 access", "Nowhere", 7)
+
+
+async def test_alerts_channels_and_notifications_keep_their_role_checks(db) -> None:
+    ops = McpOperations(db, RecordingClient())
+    assert (await ops.alerts(ERIN, "firing"))["alerts"] == []
+    with pytest.raises(AlertsForbiddenError):
+        await ops.acknowledge_alert(ALICE, 1)
+    assert (await ops.channels(ERIN))["dispatchers"] == []
+    with pytest.raises(IntegrationsForbiddenError):
+        await ops.channels(ALICE)
+    sent = await ops.send_test(ERIN, "email")
+    assert (sent["channel"], sent["previewed"]) == ("preview", True)
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO notifications (user_id, kind, title, body, link) "
+            "VALUES ('alice', 'ticket', 'TKT-1 resolved', 'Fixed', '#requests')"
+        )
+    feed = await ops.notifications(ALICE)
+    assert ([item["title"] for item in feed["items"]], feed["unread"]) == (["TKT-1 resolved"], 1)

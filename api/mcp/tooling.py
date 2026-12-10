@@ -44,7 +44,8 @@ def plural(count: int, one: str, many: str) -> str:
 
 
 def text_of(arguments: Mapping[str, Any], key: str) -> str:
-    return str(arguments.get(key) or "").strip()
+    value = arguments.get(key)
+    return "" if value is None or value == [] else str(value).strip()
 
 
 def flag(arguments: Mapping[str, Any], key: str) -> bool:

@@ -83,6 +83,7 @@ include = [
     "api/mcp/knowledge.py",
     "api/mcp/approvals.py",
     "api/mcp/governance.py",
+    "api/mcp/alerting.py",
     "api/runs.py",
     "common/passwords.py",
     "notify/routing.py",

@@ -9,10 +9,14 @@ from temporalio.client import Client, WorkflowFailureError
 from api import services as desk
 from api.access.operations import AccessOperations
 from api.admission import BacklogGate
+from api.alerts import services as alert_services
+from api.alerts.postgres import PostgresAlertDesk, PostgresOnCallBook
 from api.approvals import services as approvals
 from api.approvals.postgres import PostgresDelegationBook
 from api.directory.postgres import PostgresDirectory
 from api.governance.operations import GovernanceOperations
+from api.integrations import services as integrations
+from api.integrations.postgres import PostgresContacts, PostgresDeliveryLog, PostgresDispatchers
 from api.lifecycle.operations import LifecycleOperations
 from api.metrics import PrometheusAdmissionMetrics
 from api.ops import services as ops_services
@@ -31,9 +35,11 @@ from common.models import (
     UserContext,
 )
 from common.names import Workflows
-from common.notifications import PostgresNotifier
+from common.notifications import PostgresNotificationFeed, PostgresNotifier
 from common.queue_stats import TemporalBacklogReader
 from common.queues import AGENT, TOOLS
+from notify.config import NotifierSettings
+from notify.models import SMS
 
 WAIT_SECONDS = 25
 ANSWER_SECONDS = 20
@@ -61,6 +67,12 @@ class McpOperations:
         self._directory = PostgresDirectory(db)
         self._notifier = PostgresNotifier(db)
         self._governance = GovernanceOperations(db, client)
+        self._alerts = PostgresAlertDesk(db)
+        self._oncall = PostgresOnCallBook(db)
+        self._dispatchers = PostgresDispatchers(db)
+        self._deliveries = PostgresDeliveryLog(db)
+        self._contacts = PostgresContacts(db)
+        self._feed = PostgresNotificationFeed(db)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._access, name)
@@ -206,3 +218,27 @@ class McpOperations:
 
     async def audit_trail(self, actor: UserContext, days: int, person_id: str | None, kind: str | None) -> list[Row]:
         return await self._governance.trail(actor, days, person_id, kind)
+
+    async def alerts(self, actor: UserContext, show: str) -> Row:
+        return await alert_services.listing(actor, self._alerts, _now(), show)
+
+    async def acknowledge_alert(self, actor: UserContext, alert_id: int) -> Row:
+        return await alert_services.acknowledge(actor, self._alerts, alert_id, _now())
+
+    async def silence_alert(self, actor: UserContext, alert_id: int, minutes: int) -> Row:
+        return await alert_services.silence(actor, self._alerts, alert_id, minutes, _now())
+
+    async def alert_incident(self, actor: UserContext, alert_id: int) -> Row:
+        return await alert_services.open_incident(actor, self._alerts, alert_id, _now())
+
+    async def channels(self, actor: UserContext) -> Row:
+        return await integrations.overview(actor, self._dispatchers, self._deliveries)
+
+    async def send_test(self, actor: UserContext, channel: str) -> Row:
+        phone = await alert_services.first_phone(self._oncall) if channel == SMS else ""
+        key = f"test:{uuid.uuid4().hex}"
+        probe = integrations.Probe(channel, NotifierSettings().antara_public_url, _now(), key, phone)
+        return await integrations.send_test(actor, probe, self._dispatchers, self._contacts, self._deliveries)
+
+    async def notifications(self, actor: UserContext) -> Row:
+        return await desk.notifications_for(actor, self._feed)

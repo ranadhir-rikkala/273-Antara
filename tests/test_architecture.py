@@ -46,6 +46,7 @@ LOGIC = [
     "api/mcp/knowledge.py",
     "api/mcp/approvals.py",
     "api/mcp/governance.py",
+    "api/mcp/alerting.py",
     "api/ops/ports.py",
     "api/ops/services.py",
     "common/passwords.py",
