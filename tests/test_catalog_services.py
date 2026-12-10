@@ -1,8 +1,8 @@
 import pytest
 
 from api.catalog import services
-from common.models import Resource, UserContext
-from tests.fakes import DEMO_RESOURCES, FakeDirectory, FakeResources
+from common.models import PendingAccess, Resource, UserContext
+from tests.fakes import DEMO_RESOURCES, FakeDirectory, FakePendingRequests, FakeResources
 
 ALICE = UserContext("alice", ["employees"])
 BOB = UserContext("bob", ["contractors"])
@@ -52,6 +52,25 @@ async def test_a_catalog_request_becomes_an_agent_run_with_the_tool_call_preset(
         "role": "read",
         "reason": "Sprint planning for the finance team",
     }
+
+
+async def test_a_catalog_request_already_waiting_is_not_opened_twice() -> None:
+    pending = FakePendingRequests(
+        {("alice", "payroll-db", "read"): PendingAccess("abcdef12-0000", None, "security-leads")}
+    )
+    with pytest.raises(services.CatalogDuplicateError) as raised:
+        await services.access_request(
+            ALICE, FakeDirectory(), FakeResources(), "payroll-db", "read", REASON, None, pending
+        )
+    assert str(raised.value) == (
+        "You already asked for read access to Payroll database; it's waiting on the security leads. "
+        "See request [abcdef12](#requests)."
+    )
+    assert raised.value.approval_id == "abcdef12-0000"
+    run = await services.access_request(
+        ALICE, FakeDirectory(), FakeResources(), "prod-db", "read", REASON, None, pending
+    )
+    assert run.preset.arguments["system"] == "Production database"
 
 
 LEDGER = Resource(

@@ -3,9 +3,9 @@ from dataclasses import asdict
 from typing import Any
 
 from agent import chain, clarify, routing
-from agent.approvals import reporting_line
+from agent.approvals import reporting_line, waiting_notice
 from agent.tools import may_use
-from api.catalog.ports import Grants, People, Resources
+from api.catalog.ports import Grants, PendingRequests, People, Resources
 from common.models import AgentRunRequest, DirectoryEntry, Resource, StepPlan, ToolCall, UserContext
 
 ROLES = ("read", "write")
@@ -24,6 +24,12 @@ class CatalogForbiddenError(CatalogError):
 
 class CatalogNotFoundError(CatalogError):
     pass
+
+
+class CatalogDuplicateError(CatalogError):
+    def __init__(self, message: str, approval_id: str) -> None:
+        super().__init__(message)
+        self.approval_id = approval_id
 
 
 def _who(plan: StepPlan, index: int, line: list[DirectoryEntry], names: dict[str, str]) -> str:
@@ -96,6 +102,7 @@ async def access_request(
     role: str,
     reason: str,
     lease_seconds: int | None = None,
+    open_requests: PendingRequests | None = None,
 ) -> AgentRunRequest:
     if not may_use(ACCESS_TOOL, user.groups):
         raise CatalogForbiddenError("Contractors ask their sponsor or the service desk for access")
@@ -111,6 +118,9 @@ async def access_request(
         raise CatalogError("Say in a few words why you need it; your approver reads it")
     if lease_seconds is not None and lease_seconds <= 0:
         raise CatalogError("Choose how long you need the access; the lease must be at least a minute")
+    waiting = await open_requests.pending_access(user.user_id, resource, role) if open_requests else None
+    if waiting is not None:
+        raise CatalogDuplicateError(await waiting_notice(waiting, resource, role, people), waiting.approval_id)
     arguments: dict[str, Any] = {"system": resource.name, "role": role, "reason": reason.strip()}
     if lease_seconds:
         arguments["lease_seconds"] = lease_seconds

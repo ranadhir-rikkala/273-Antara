@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from temporalio.client import Client
 
+from agent.postgres import PostgresPendingRequests
 from api.auth import current_user
 from api.catalog import services
-from api.catalog.ports import Grants, People, Resources
+from api.catalog.ports import Grants, PendingRequests, People, Resources
 from api.catalog.postgres import PostgresGrants
 from api.directory.postgres import PostgresDirectory
 from common.config import settings
@@ -40,6 +41,10 @@ async def people() -> People:
     return PostgresDirectory(await pool())
 
 
+async def pending() -> PendingRequests:
+    return PostgresPendingRequests(await pool())
+
+
 def temporal(request: Request) -> Client:
     client = getattr(request.app.state, "temporal", None)
     if client is None:
@@ -65,11 +70,14 @@ async def request_access(
     catalog: Resources = Depends(resources),
     directory: People = Depends(people),
     client: Client = Depends(temporal),
+    waiting: PendingRequests = Depends(pending),
 ) -> dict[str, str]:
     try:
         run = await services.access_request(
-            user, directory, catalog, resource_id, body.role, body.reason, body.lease_seconds
+            user, directory, catalog, resource_id, body.role, body.reason, body.lease_seconds, waiting
         )
+    except services.CatalogDuplicateError as error:
+        raise HTTPException(status_code=409, detail=str(error), headers={"X-Approval-Id": error.approval_id}) from error
     except services.CatalogForbiddenError as error:
         raise HTTPException(status_code=403, detail=str(error)) from error
     except services.CatalogNotFoundError as error:
