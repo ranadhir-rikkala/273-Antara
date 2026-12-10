@@ -38,6 +38,7 @@ spec:
             - configMapRef: {name: antara-config}
             - secretRef: {name: antara-secrets}
             - secretRef: {name: antara-alerts, optional: true}
+            - secretRef: {name: antara-scim, optional: true}
           env:
             - {name: SERVICE_NAME, value: "api"}
             - name: NODE_NAME
