@@ -16,7 +16,7 @@ type StatusFilter = "all" | DeliveryStatus;
 type ChannelFilter = "all" | ChannelKey;
 
 const STATUS_FILTERS: [StatusFilter, string][] = [["all", "All"], ["PENDING", "Waiting"], ["SENT", "Sent"], ["FAILED", "Dead letters"], ["SKIPPED", "Skipped"]];
-const CHANNEL_FILTERS: [ChannelFilter, string][] = [["all", "Every channel"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"], ["webhook", "Webhook"], ["preview", "Preview"]];
+const CHANNEL_FILTERS: [ChannelFilter, string][] = [["all", "Every channel"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"], ["sms", "SMS"], ["webhook", "Webhook"], ["preview", "Preview"]];
 
 function deliveryState(row: DeliveryRow): [Tone, string] {
   if (row.status === "SENT") return ["good", row.channel === "preview" ? "Previewed" : "Sent"];

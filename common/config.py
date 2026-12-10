@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     session_secret: str = ""
     session_hours: int = 12
     service_token: str = ""
+    alert_webhook_secret: str = ""
     # Service-desk agents tickets can be assigned to (people who sign in with service-desk are added).
     desk_agents: list[str] = ["sam"]
 

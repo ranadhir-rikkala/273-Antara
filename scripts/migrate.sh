@@ -4,7 +4,7 @@
 # Usage: scripts/migrate.sh k3s | lite
 set -e
 cd "$(dirname "$0")/.."
-IN_PLACE="deploy/sql/009_service_desk.sql deploy/sql/010_approval_notes.sql deploy/sql/011_document_versions.sql deploy/sql/012_directory.sql deploy/sql/013_routing.sql deploy/sql/014_northwind.sql deploy/sql/016_channels.sql deploy/sql/017_request_policy.sql deploy/sql/018_kubernetes_workspace.sql"
+IN_PLACE="deploy/sql/009_service_desk.sql deploy/sql/010_approval_notes.sql deploy/sql/011_document_versions.sql deploy/sql/012_directory.sql deploy/sql/013_routing.sql deploy/sql/014_northwind.sql deploy/sql/016_channels.sql deploy/sql/017_request_policy.sql deploy/sql/018_kubernetes_workspace.sql deploy/sql/019_alerts.sql"
 case "${1:-}" in
   k3s)
     export KUBECONFIG="${KUBECONFIG:-$PWD/deploy/local/.kube/kubeconfig.yaml}"

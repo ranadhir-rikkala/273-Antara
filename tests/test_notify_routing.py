@@ -244,14 +244,28 @@ def test_a_connection_test_goes_to_the_tester_or_a_room_or_else_to_the_preview(
     assert routing.probe_route(channel, status, "erin@x", "Erin", "k") == expected
 
 
+def test_an_sms_test_goes_to_the_phone_when_sms_is_connected_and_a_number_is_known() -> None:
+    sent = routing.probe_route("sms", ChannelStatus(sms=True), "erin@x", "Erin", "k", "+14155550100")
+    assert sent == Route("sms", "+14155550100", "k", "Erin", "sms")
+    unknown = routing.probe_route("sms", ChannelStatus(sms=True), "erin@x", "Erin", "k")
+    assert unknown == Route("preview", "sms:", "k", "Erin", "sms")
+    offline = routing.probe_route("sms", NOBODY, "erin@x", "Erin", "k", "+14155550100")
+    assert offline == Route("preview", "sms:+14155550100", "k", "Erin", "sms")
+
+
 def test_channel_status_is_read_back_from_a_dispatcher_heartbeat() -> None:
     heartbeat = {
         "slack": {"configured": True, "dm": True, "rooms": ["ops"]},
         "teams": {"configured": True, "dm": False, "rooms": ["security", "ops"]},
         "email": {"configured": True},
+        "sms": {"configured": True},
         "webhook": {"configured": False},
     }
     assert routing.status_from(heartbeat) == ChannelStatus(
-        slack_dm=True, email=True, slack_rooms=frozenset({"ops"}), teams_rooms=frozenset({"security", "ops"})
+        slack_dm=True,
+        email=True,
+        sms=True,
+        slack_rooms=frozenset({"ops"}),
+        teams_rooms=frozenset({"security", "ops"}),
     )
     assert routing.status_from({}) == NOBODY

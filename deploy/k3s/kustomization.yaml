@@ -38,3 +38,4 @@ configMapGenerator:
       - ../sql/016_channels.sql
       - ../sql/017_request_policy.sql
       - ../sql/018_kubernetes_workspace.sql
+      - ../sql/019_alerts.sql

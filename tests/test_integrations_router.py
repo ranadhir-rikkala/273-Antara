@@ -3,9 +3,17 @@ import pytest
 
 from api import app as api_app
 from api import auth
+from api.alerts.models import Contact
 from api.integrations import router as integrations
 from notify.models import Person
-from tests.fakes import FakeContacts, FakeDeliveryLog, FakeDirectory, FakeDispatchers, FakePreferenceStore
+from tests.fakes import (
+    FakeContacts,
+    FakeDeliveryLog,
+    FakeDirectory,
+    FakeDispatchers,
+    FakeOnCallBook,
+    FakePreferenceStore,
+)
 
 ERIN = {"X-User-Id": "erin", "X-User-Groups": "operators,employees"}
 ALICE = {"X-User-Id": "alice", "X-User-Groups": "employees"}
@@ -25,6 +33,7 @@ async def setup():
         integrations.dispatchers: lambda: FakeDispatchers(),
         integrations.preference_store: lambda: store,
         integrations.contacts: lambda: people,
+        integrations.oncall_book: lambda: FakeOnCallBook([Contact(1, "sms", "+14155550100")]),
         integrations.public_url: lambda: "https://antara.example",
         auth.directory_lookup: lambda: FakeDirectory(()),
     }
@@ -38,7 +47,14 @@ async def test_operators_see_the_integrations_overview(setup) -> None:
     http, _, _ = setup
     response = await http.get("/integrations", headers=ERIN)
     assert response.status_code == 200
-    assert [card["key"] for card in response.json()["channels"]] == ["slack", "teams", "email", "webhook", "preview"]
+    assert [card["key"] for card in response.json()["channels"]] == [
+        "slack",
+        "teams",
+        "email",
+        "sms",
+        "webhook",
+        "preview",
+    ]
     denied = await http.get("/integrations", headers=ALICE)
     assert denied.status_code == 403 and "operators and security leads" in denied.json()["detail"]
     assert (await http.get("/integrations")).status_code == 401
@@ -53,6 +69,13 @@ async def test_a_test_send_is_queued_for_the_notifier(setup) -> None:
     assert delivery.dedupe_key.startswith("test:") and len(delivery.dedupe_key) == 37
     assert "https://antara.example/#integrations" in delivery.payload["renders"]["email"]["html"]
     assert (await http.post("/integrations/pager/test", headers=ERIN)).status_code == 404
+
+
+async def test_an_sms_test_is_addressed_to_the_first_on_call_phone(setup) -> None:
+    http, log, _ = setup
+    response = await http.post("/integrations/sms/test", headers=ERIN)
+    assert response.json()["target"] == "sms:+14155550100"
+    assert log.enqueued[0].payload["renders"]["sms"]["to"] == "+14155550100"
 
 
 async def test_the_delivery_log_and_preview_gallery_answer_with_filters(setup) -> None:

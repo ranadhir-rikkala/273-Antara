@@ -1,7 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import {
   ActivityIcon, BellRingIcon, BoxesIcon, ChevronRightIcon, ChevronsUpDownIcon, ClipboardListIcon, FileTextIcon, HeadsetIcon, InboxIcon, KeyRoundIcon, LogOutIcon,
-  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
+  MessageSquarePlusIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PlugZapIcon, SirenIcon, SunIcon, UsersIcon, WorkflowIcon, WrenchIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { ThreadListItems, ThreadListRoot } from "@/components/assistant-ui/elements/thread-list.aui";
@@ -25,6 +25,7 @@ import { api, passwordLogin, signOut } from "@/lib/api";
 import { DEMO_PEOPLE, roleOf } from "@/lib/antara";
 import { SessionProvider, usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { AlertsPage } from "@/pages/alerts";
 import { ApprovalsPage, useApprovals } from "@/pages/approvals";
 import { ArchitecturePage } from "@/pages/architecture";
 import { CatalogPage } from "@/pages/catalog";
@@ -40,10 +41,10 @@ import { OperationsPage } from "@/pages/operations";
 import { PeoplePage } from "@/pages/people";
 import { RequestsPage, useRequests } from "@/pages/requests";
 
-type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications";
+type PageKey = "home" | "assistant" | "requests" | "desk" | "documents" | "approvals" | "operations" | "architecture" | "people" | "catalog" | "insights" | "integrations" | "notifications" | "alerts";
 const PAGES: Record<PageKey, ComponentType> = {
   home: HomePage, assistant: AssistantPage, requests: RequestsPage, desk: DeskPage, documents: DocumentsPage, approvals: ApprovalsPage, operations: OperationsPage, architecture: ArchitectureForDeployment, people: PeoplePage, catalog: CatalogPage,
-  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage,
+  insights: InsightsPage, integrations: IntegrationsPage, notifications: NotificationSettingsPage, alerts: AlertsPage,
 };
 
 /** Each deployment draws its own architecture: GKE when serving from GKE, the two VMs otherwise. */
@@ -185,6 +186,7 @@ function AppSidebar({ page, startChat }: { page: PageKey; startChat: () => void 
         { key: "desk", label: "Service desk", icon: HeadsetIcon, show: has("service-desk") },
         { key: "approvals", label: "Approvals", icon: InboxIcon, show: has("managers", "security-leads") },
         { key: "operations", label: "Operations", icon: WrenchIcon, show: has("operators") },
+        { key: "alerts", label: "Alerts", icon: SirenIcon, show: has("operators", "security-leads") },
         { key: "insights", label: "Insights", icon: InsightsIcon, show: has("managers", "operators", "security-leads", "service-desk", "executives", "auditors") },
         { key: "integrations", label: "Integrations", icon: PlugZapIcon, show: has("operators", "security-leads") },
       ],

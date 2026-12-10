@@ -113,6 +113,12 @@ node1=$(node_of app-db-0) node2=$(node_of app-db-standby-0)
 python3 scripts/signoz_dashboards.py --signoz http://127.0.0.1:28080/signoz --kubernetes \
   --node "Node 1=$node1=$(zone_of "$node1"), primary databases" \
   --node "Node 2=$node2=$(zone_of "$node2"), standby databases"
+alert_secret=$(kubectl -n antara get secret antara-alerts -o jsonpath='{.data.ALERT_WEBHOOK_SECRET}' 2>/dev/null | base64 -d || true)
+if [ -n "$alert_secret" ]; then
+  ALERT_WEBHOOK_SECRET="$alert_secret" python3 scripts/signoz_alerts.py --signoz http://127.0.0.1:28080/signoz
+else
+  echo "No antara-alerts Secret, so SigNoz alert rules were not set up (see scripts/signoz_alerts.py)"
+fi
 kill "$forward"
 
 echo "==> Answering every suggested question in the background"

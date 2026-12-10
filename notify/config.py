@@ -3,8 +3,16 @@ from typing import Any
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from notify import services
-from notify.channels import EmailChannel, PreviewChannel, SlackChannel, TeamsChannel, WebhookChannel
-from notify.models import EMAIL, PREVIEW, ROOMS, SLACK, TEAMS, WEBHOOK
+from notify.channels import (
+    TWILIO_API,
+    EmailChannel,
+    PreviewChannel,
+    SlackChannel,
+    SmsChannel,
+    TeamsChannel,
+    WebhookChannel,
+)
+from notify.models import EMAIL, PREVIEW, ROOMS, SLACK, SMS, TEAMS, WEBHOOK
 from notify.ports import Channel
 
 
@@ -26,6 +34,10 @@ class ChannelSettings(BaseSettings):
     smtp_from: str = ""
     webhook_url: str = ""
     webhook_secret: str = ""
+    sms_account_sid: str = ""
+    sms_auth_token: str = ""
+    sms_from_number: str = ""
+    sms_api_url: str = TWILIO_API
 
     def env(self) -> dict[str, str]:
         return {name.upper(): str(value) for name, value in self.model_dump().items()}
@@ -46,6 +58,8 @@ class ChannelSettings(BaseSettings):
             found[EMAIL] = EmailChannel(
                 self.smtp_host, self.smtp_port, self.smtp_from, self.smtp_username, self.smtp_password
             )
+        if described[SMS]["configured"]:
+            found[SMS] = SmsChannel(self.sms_account_sid, self.sms_auth_token, self.sms_from_number, self.sms_api_url)
         if described[WEBHOOK]["configured"]:
             found[WEBHOOK] = WebhookChannel(self.webhook_url, self.webhook_secret)
         return found

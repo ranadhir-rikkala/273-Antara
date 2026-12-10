@@ -37,6 +37,7 @@ spec:
           envFrom:
             - configMapRef: {name: antara-config}
             - secretRef: {name: antara-secrets}
+            - secretRef: {name: antara-alerts, optional: true}
           env:
             - {name: SERVICE_NAME, value: "api"}
             - name: NODE_NAME

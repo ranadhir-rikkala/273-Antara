@@ -6,6 +6,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from api.alerts.ports import OnCallBook
+from api.alerts.postgres import PostgresOnCallBook
+from api.alerts.services import first_phone
 from api.auth import current_user
 from api.integrations import services
 from api.integrations.ports import Contacts, DeliveryLog, Dispatchers, PreferenceStore
@@ -13,6 +16,7 @@ from api.integrations.postgres import PostgresContacts, PostgresDeliveryLog, Pos
 from common.db import pool
 from common.models import UserContext
 from notify.config import NotifierSettings
+from notify.models import SMS
 
 router = APIRouter()
 
@@ -41,6 +45,10 @@ async def preference_store() -> PreferenceStore:
 
 async def contacts() -> Contacts:
     return PostgresContacts(await pool())
+
+
+async def oncall_book() -> OnCallBook:
+    return PostgresOnCallBook(await pool())
 
 
 def public_url() -> str:
@@ -74,9 +82,11 @@ async def send_test(
     replicas: Dispatchers = Depends(dispatchers),
     people: Contacts = Depends(contacts),
     log: DeliveryLog = Depends(delivery_log),
+    book: OnCallBook = Depends(oncall_book),
     base_url: str = Depends(public_url),
 ) -> dict[str, Any]:
-    probe = services.Probe(channel, base_url, datetime.now(UTC), f"test:{uuid.uuid4().hex}")
+    phone = await first_phone(book) if channel == SMS else ""
+    probe = services.Probe(channel, base_url, datetime.now(UTC), f"test:{uuid.uuid4().hex}", phone)
     return await _act(services.send_test(user, probe, replicas, people, log))
 
 

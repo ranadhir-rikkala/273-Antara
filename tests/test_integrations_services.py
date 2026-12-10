@@ -45,7 +45,7 @@ async def test_the_overview_shows_each_channel_its_reach_setup_and_last_day() ->
     view = await services.overview(ERIN, REPLICAS, log)
     assert [replica["replica_id"] for replica in view["dispatchers"]] == ["notifier-a", "notifier-b"]
     cards = {card["key"]: card for card in view["channels"]}
-    assert list(cards) == ["slack", "teams", "email", "webhook", "preview"]
+    assert list(cards) == ["slack", "teams", "email", "sms", "webhook", "preview"]
     slack = cards["slack"]
     assert (slack["configured"], slack["live"], slack["reach"]) == (True, True, ["Direct messages", "#ops"])
     assert slack["stats"] == {
@@ -80,16 +80,29 @@ async def test_the_overview_shows_each_channel_its_reach_setup_and_last_day() ->
 async def test_without_a_running_dispatcher_nothing_counts_as_connected() -> None:
     view = await services.overview(DAVE, FakeDispatchers(), FakeDeliveryLog())
     assert view["dispatchers"] == []
-    assert [card["configured"] for card in view["channels"]] == [False, False, False, False, True]
+    assert [card["configured"] for card in view["channels"]] == [False, False, False, False, False, True]
     assert all(not card["live"] for card in view["channels"])
 
 
 async def test_connected_email_and_webhook_say_what_they_reach() -> None:
-    channels = {"email": {"configured": True}, "webhook": {"configured": True}}
+    channels = {"email": {"configured": True}, "webhook": {"configured": True}, "sms": {"configured": True}}
     view = await services.overview(ERIN, FakeDispatchers([{"channels": channels}]), FakeDeliveryLog())
     cards = {card["key"]: card for card in view["channels"]}
-    assert cards["email"]["reach"] == ["Each person's directory address"]
+    assert cards["email"]["reach"] == ["Each person's directory address", "On-call alert addresses"]
     assert cards["webhook"]["reach"] == ["Incidents, signed"]
+    assert cards["sms"]["reach"] == ["On-call phone numbers"]
+    assert cards["sms"]["env"] == ["SMS_ACCOUNT_SID", "SMS_AUTH_TOKEN", "SMS_FROM_NUMBER", "SMS_API_URL"]
+    assert "--from-literal=SMS_AUTH_TOKEN=" in cards["sms"]["command"]
+    assert "Messaging" in str(cards["sms"]["steps"]) and "E.164" in str(cards["sms"]["steps"])
+
+
+async def test_an_sms_test_goes_to_the_on_call_phone_when_sms_is_connected() -> None:
+    log = FakeDeliveryLog()
+    replicas = FakeDispatchers([{"channels": {"sms": {"configured": True}}}])
+    texted = services.Probe("sms", "https://antara.example", NOW, "test:abc", "+14155550100")
+    sent = await services.send_test(ERIN, texted, replicas, PEOPLE, log)
+    assert (sent["channel"], sent["target"], sent["previewed"]) == ("sms", "+14155550100", False)
+    assert log.enqueued[0].payload["body"].startswith("[Antara] Antara can reach you on SMS")
 
 
 @pytest.mark.parametrize("call", ["overview", "deliveries", "previews", "redrive", "send_test"])
