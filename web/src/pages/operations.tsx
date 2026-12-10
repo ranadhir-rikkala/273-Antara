@@ -79,9 +79,9 @@ function Incidents({ incidents, onLookup }: { incidents?: OpsIncident[]; onLooku
       <div id="incidents" className="px-5 pt-4 pb-5 grid gap-2">
         {incidents && !incidents.length && <p className="text-muted-foreground py-6 text-center text-sm">No open incidents.</p>}
         {(incidents || []).map((incident) => (
-          <button key={incident.incident_id} type="button" onClick={() => setOpen(incident.incident_id)} className="hover:bg-accent/60 flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-start transition-colors">
+          <button key={incident.incident_id} type="button" onClick={() => setOpen(incident.incident_id)} className="hover:bg-accent/60 flex flex-col items-start gap-1 rounded-xl border px-4 py-3 text-start transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <span className="min-w-0"><span className="text-faint me-2 text-xs">{incident.system || "other"}</span>{incident.title}</span>
-            <span className="text-muted-foreground shrink-0 text-xs"><Num value={incident.reporters} tone={incident.reporters >= 5 ? "bad" : incident.reporters >= 2 ? "warn" : undefined} className="font-medium" /> report{incident.reporters === 1 ? "" : "s"} · updated {minutesAgo(incident.updated)} ›</span>
+            <span className="text-muted-foreground text-xs sm:shrink-0"><Num value={incident.reporters} tone={incident.reporters >= 5 ? "bad" : incident.reporters >= 2 ? "warn" : undefined} className="font-medium" /> report{incident.reporters === 1 ? "" : "s"} · updated {minutesAgo(incident.updated)} ›</span>
           </button>
         ))}
       </div>

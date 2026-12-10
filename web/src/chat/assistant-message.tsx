@@ -227,8 +227,8 @@ const Receipt: FC<{ item: ChatItem; state: RunState }> = ({ item, state }) => {
 
   return (
     <Collapsible className="receipt rounded-2xl border">
-      <div className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
-        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2.5 text-start">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5 text-sm">
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 basis-full items-center gap-2.5 text-start sm:basis-0">
           <ShieldIcon className="text-muted-foreground size-3.5 shrink-0" />
           <span className="text-muted-foreground shrink-0">Guardrails</span>
           <span className="verdict flex min-w-0 flex-wrap gap-x-3">
@@ -242,7 +242,7 @@ const Receipt: FC<{ item: ChatItem; state: RunState }> = ({ item, state }) => {
           <ChevronDownIcon className="text-faint ms-auto size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
         {traceUrl && (
-          <a href={traceUrl} target="_blank" rel="noopener" className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-1 text-xs">
+          <a href={traceUrl} target="_blank" rel="noopener" className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-1 ps-6 text-xs sm:ps-0">
             Trace{spans ? `, ${spans} spans` : ""} <ExternalLinkIcon className="size-3" />
           </a>
         )}

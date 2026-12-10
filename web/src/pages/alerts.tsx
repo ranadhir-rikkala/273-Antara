@@ -209,9 +209,9 @@ function AlertItem({ alert, onOpen, title, nested }: { alert: AlertRow; onOpen: 
     }
   };
   return (
-    <li className="relative flex items-start gap-4 px-5 py-4">
+    <li className="relative flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:gap-4">
       {!nested && <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", firing ? SEVERITY_BAR[alert.severity] : "bg-signal/40")} aria-hidden />}
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 space-y-1.5 text-start">
+      <button type="button" onClick={onOpen} className="w-full min-w-0 flex-1 space-y-1.5 text-start">
         <div className="flex flex-wrap items-center gap-2">
           {!nested && <SeverityBadge severity={alert.severity} />}
           <AlertState alert={alert} />
