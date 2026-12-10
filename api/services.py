@@ -510,13 +510,22 @@ OUTCOMES = {
     "DENIED": "denied",
     "REJECTED": "denied",
     "EXPIRED": "expired",
+    "CANCELLED": "withdrawn",
 }
+NOTICE_EXTRAS = ("subject_status", "escalation_level", "escalated_to", "decided_by")
+ALL_LEADS = "the security leads"
 
 
 def _with_outcome(item: Mapping[str, Any]) -> dict[str, Any]:
-    status = item.get("subject_status")
-    rest = {key: value for key, value in item.items() if key != "subject_status"}
-    return {**rest, "outcome": OUTCOMES.get(str(status)) if status else None}
+    rest = {key: value for key, value in item.items() if key not in NOTICE_EXTRAS}
+    outcome = OUTCOMES.get(str(item.get("subject_status") or ""))
+    level = int(item.get("escalation_level") or 0)
+    if outcome:
+        detail = item.get("decided_by") if outcome in ("approved", "denied") else None
+        return {**rest, "outcome": outcome, "outcome_detail": detail}
+    if level:
+        return {**rest, "outcome": "escalated", "outcome_detail": item.get("escalated_to") if level == 1 else ALL_LEADS}
+    return {**rest, "outcome": None, "outcome_detail": None}
 
 
 async def notifications_for(user: UserContext, feed: NotificationFeed) -> dict[str, Any]:

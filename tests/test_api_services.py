@@ -953,6 +953,46 @@ async def test_the_bell_says_how_a_request_it_asked_you_about_turned_out() -> No
     assert bell["unread"] == 2
 
 
+async def test_the_approver_bell_says_who_decided_and_where_an_ask_escalated_away() -> None:
+    feed = FakeNotificationFeed(
+        [
+            {
+                "notification_id": 5,
+                "read": False,
+                "subject_status": "PENDING",
+                "escalation_level": 1,
+                "escalated_to": "Dave Okafor",
+            },
+            {
+                "notification_id": 4,
+                "read": False,
+                "subject_status": "PENDING",
+                "escalation_level": 2,
+                "escalated_to": None,
+            },
+            {
+                "notification_id": 3,
+                "read": False,
+                "subject_status": "APPROVED",
+                "escalation_level": 2,
+                "decided_by": "Dave Okafor",
+            },
+            {"notification_id": 2, "read": False, "subject_status": "CANCELLED", "escalation_level": 0},
+            {"notification_id": 1, "read": False, "subject_status": "PENDING", "escalation_level": 0},
+        ]
+    )
+    bell = await services.notifications_for(CAROL, feed)
+    assert [(item["outcome"], item["outcome_detail"]) for item in bell["items"]] == [
+        ("escalated", "Dave Okafor"),
+        ("escalated", "the security leads"),
+        ("approved", "Dave Okafor"),
+        ("withdrawn", None),
+        (None, None),
+    ]
+    assert not {"escalation_level", "escalated_to", "decided_by"} & set(bell["items"][0])
+    assert bell["unread"] == 1
+
+
 async def test_notifications_are_marked_read_for_their_owner_only() -> None:
     feed = FakeNotificationFeed(BELL)
     assert await services.mark_notifications_read(ALICE, feed, [3]) == 1
