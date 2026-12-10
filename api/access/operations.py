@@ -13,6 +13,8 @@ from agent.postgres import PostgresAuditLog
 from api import services as desk
 from api.access import services
 from api.access.postgres import PostgresAccessGrants
+from api.approvals import services as delegations
+from api.approvals.postgres import PostgresDelegationBook
 from api.catalog import services as catalog
 from api.directory.postgres import PostgresDirectory
 from api.postgres import PostgresApprovalInbox
@@ -49,6 +51,7 @@ class AccessOperations:
         self._inbox = PostgresApprovalInbox(db)
         self._notifier = PostgresNotifier(db)
         self._audit = PostgresAuditLog(db)
+        self._delegations = PostgresDelegationBook(db)
 
     async def people(self) -> list[DirectoryEntry]:
         return await self._people.all()
@@ -93,11 +96,13 @@ class AccessOperations:
 
     async def approvals(self, actor: UserContext) -> list[dict[str, Any]]:
         with translated():
-            return await desk.approvals_for(actor, self._inbox)
+            acting_for = await delegations.acting_for(actor, self._delegations)
+            return await desk.approvals_for(actor, self._inbox, acting_for=acting_for)
 
     async def decide(self, actor: UserContext, approval_id: str, approve: bool, note: str) -> dict[str, Any]:
         with translated():
-            outcome = await desk.decide(approval_id, actor, approve, self._inbox, note)
+            acting_for = await delegations.acting_for(actor, self._delegations)
+            outcome = await desk.decide(approval_id, actor, approve, self._inbox, note, acting_for)
         await self._signal(outcome, actor, note)
         status = ("approved" if outcome.final else "step approved") if approve else "denied"
         return {"approval_id": approval_id, "status": status}

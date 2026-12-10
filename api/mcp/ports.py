@@ -69,5 +69,13 @@ class Knowledge(Protocol):
     async def documents(self, actor: UserContext) -> list[Row]: ...
 
 
-class Operations(Access, Tickets, Incidents, Knowledge, Protocol):
+class Delegation(People, Protocol):
+    async def delegation(self, actor: UserContext) -> Row: ...
+
+    async def hand_over(self, actor: UserContext, delegate_id: str, days: int, reason: str) -> Row: ...
+
+    async def end_hand_over(self, actor: UserContext) -> bool: ...
+
+
+class Operations(Access, Tickets, Incidents, Knowledge, Delegation, Protocol):
     pass

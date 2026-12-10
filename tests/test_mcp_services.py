@@ -176,6 +176,10 @@ async def test_the_tool_list_describes_inputs_and_marks_what_changes_things() ->
         "search_knowledge",
         "get_answer",
         "list_documents",
+        "approval_history",
+        "get_delegation",
+        "delegate_approvals",
+        "end_delegation",
     }
     assert tools["offboard_person"]["annotations"]["destructiveHint"] is True
     assert tools["onboard_person"]["inputSchema"]["required"] == ["name", "department"]

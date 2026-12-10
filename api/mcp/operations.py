@@ -9,6 +9,9 @@ from temporalio.client import Client, WorkflowFailureError
 from api import services as desk
 from api.access.operations import AccessOperations
 from api.admission import BacklogGate
+from api.approvals import services as approvals
+from api.approvals.postgres import PostgresDelegationBook
+from api.directory.postgres import PostgresDirectory
 from api.lifecycle.operations import LifecycleOperations
 from api.metrics import PrometheusAdmissionMetrics
 from api.ops import services as ops_services
@@ -27,6 +30,7 @@ from common.models import (
     UserContext,
 )
 from common.names import Workflows
+from common.notifications import PostgresNotifier
 from common.queue_stats import TemporalBacklogReader
 from common.queues import AGENT, TOOLS
 
@@ -52,6 +56,9 @@ class McpOperations:
         self._incidents = PostgresIncidentDesk(db)
         self._ops = PostgresOpsStore(db)
         self._catalog = PostgresDocumentCatalog(db)
+        self._delegations = PostgresDelegationBook(db)
+        self._directory = PostgresDirectory(db)
+        self._notifier = PostgresNotifier(db)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._access, name)
@@ -157,3 +164,14 @@ class McpOperations:
 
     async def documents(self, actor: UserContext) -> list[Row]:
         return desk.mark_deletable(actor, await self._catalog.list_for_groups(actor.groups))
+
+    async def delegation(self, actor: UserContext) -> Row:
+        return await approvals.delegation_view(actor, self._delegations, self._directory)
+
+    async def hand_over(self, actor: UserContext, delegate_id: str, days: int, reason: str) -> Row:
+        return await approvals.hand_over(
+            actor, self._delegations, self._directory, self._notifier, delegate_id, days, reason
+        )
+
+    async def end_hand_over(self, actor: UserContext) -> bool:
+        return await approvals.end_hand_over(actor, self._delegations)

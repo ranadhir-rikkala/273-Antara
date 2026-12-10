@@ -4,8 +4,9 @@ from typing import Any
 from api import services as desk
 from api.access.services import AccessError
 from api.admission import Overloaded
+from api.approvals.services import DelegationError
 from api.lifecycle.services import LifecycleError
-from api.mcp import helpdesk, knowledge
+from api.mcp import approvals, helpdesk, knowledge
 from api.mcp.ports import Operations, Row
 from api.mcp.tooling import (
     Clarify,
@@ -42,6 +43,7 @@ NEEDS = {
     "person": "who, by name or user id",
     **helpdesk.NEEDS,
     **knowledge.NEEDS,
+    **approvals.NEEDS,
 }
 GROUP_NAMES = {"security-leads": "a security lead", "managers": "a manager"}
 REFUSALS = (
@@ -54,6 +56,7 @@ REFUSALS = (
     desk.InvalidQuestionError,
     operations.IncidentNotFoundError,
     operations.IncidentUpdateError,
+    DelegationError,
 )
 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32600, -32601, -32602
 
@@ -196,6 +199,7 @@ TOOLS = (
     ),
     *helpdesk.TOOLS,
     *knowledge.TOOLS,
+    *approvals.TOOLS,
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 
@@ -464,6 +468,7 @@ HANDLERS: dict[str, Handler] = {
     "offboard_person": offboard_person,
     **helpdesk.HANDLERS,
     **knowledge.HANDLERS,
+    **approvals.HANDLERS,
 }
 
 

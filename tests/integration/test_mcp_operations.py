@@ -2,12 +2,24 @@ from typing import Any
 
 import pytest
 
+from agent.postgres import PostgresApprovalChains, PostgresApprovalStore
 from api import services as desk
 from api.admission import BacklogGate, Overloaded
 from api.mcp import operations, services
 from api.mcp.operations import McpOperations
 from api.ops.services import IncidentNotFoundError
-from common.models import AgentRunRequest, AgentRunState, IncidentResult, RunStatus, ToolResult, UserContext
+from common.models import (
+    AgentRunRequest,
+    AgentRunState,
+    ApprovalChain,
+    ApprovalRoute,
+    IncidentResult,
+    RunStatus,
+    StepPlan,
+    ToolCall,
+    ToolResult,
+    UserContext,
+)
 from common.names import Queries, Workflows
 from common.queues import AGENT, TOOLS
 from tests.integration.conftest import vector
@@ -17,11 +29,17 @@ pytestmark = pytest.mark.integration
 ALICE = UserContext("alice", ["employees"])
 SAM = UserContext("sam", ["employees", "service-desk"])
 ERIN = UserContext("erin", ["employees", "operators"])
+CAROL = UserContext("carol", ["employees", "managers"])
+JUN = UserContext("jun", ["employees", "managers"])
 
 
 class Handle:
     def __init__(self, state: AgentRunState | Exception) -> None:
         self.state = state
+        self.signals: list[tuple[str, Any]] = []
+
+    async def signal(self, name: str, argument: Any) -> None:
+        self.signals.append((name, argument))
 
     async def result(self) -> AgentRunState:
         if isinstance(self.state, Exception):
@@ -178,3 +196,22 @@ async def test_questions_pass_the_agent_backlog_gate_then_start_a_run(db, monkey
         await ops.ask(ALICE, "Again?")
     client.state = AgentRunState(status=RunStatus.COMPLETED, answer="Use the portal.", requester_id="alice")
     assert (await ops.run_state(run_id)).answer == "Use the portal."
+
+
+async def test_a_handover_puts_the_delegators_approvals_in_the_delegates_inbox(db) -> None:
+    ops = McpOperations(db, RecordingClient())
+    call = ToolCall("request_access", {"system": "payroll", "role": "read", "reason": "audit"}, True)
+    route = ApprovalRoute("carol", "managers", "high", "payroll-db", "Payroll database", False, "first")
+    approval_id, _ = await PostgresApprovalStore(db).open("run-mcp:0", "run-mcp", "alice", call, route)
+    chains = PostgresApprovalChains(db)
+    plan = StepPlan("manager", "carol", "managers", "Carol is Alice's manager.")
+    await chains.create(ApprovalChain(approval_id, "access", "alice", "alice", "Payroll"), [plan])
+    await chains.activate(approval_id, 1, "carol", "managers", "manager", None, 120)
+    assert await ops.approvals(JUN) == []
+    assert (await ops.hand_over(CAROL, "jun", 2, "Annual leave"))["delegate_name"] == "Jun Park"
+    assert (await ops.delegation(JUN))["acting_for"][0]["delegator_id"] == "carol"
+    assert [item["approval_id"] for item in await ops.approvals(JUN)] == [approval_id]
+    decided = await ops.decide(JUN, approval_id, True, "Fine for the audit")
+    assert decided == {"approval_id": approval_id, "status": "approved"}
+    assert await ops.end_hand_over(CAROL) is True
+    assert (await ops.delegation(CAROL))["delegation"] is None
