@@ -150,3 +150,17 @@ async def test_rerunning_migrations_isolates_what_test_accounts_left_behind(db: 
     assert cached == (0,)
     assert approvals == [("alice", None, True), ("eval-alice", "eval-manager", False)]
     assert steps == [("q-alice", "carol", 2), ("q-eval-alice", "eval-manager", 0)]
+
+
+async def test_rerunning_migrations_drops_the_demo_prefix_from_on_call_labels(db: AsyncConnectionPool) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO oncall_contacts (channel, target, label) VALUES "
+            "('email', 'oncall@example.com', 'Demo on-call email'), ('sms', '+14155550100', 'Demo on-call phone'), "
+            "('email', 'lead@example.com', 'Team lead')"
+        )
+    await rerun(db)
+    await rerun(db)
+    async with db.connection() as conn:
+        labels = await (await conn.execute("SELECT label FROM oncall_contacts ORDER BY contact_id")).fetchall()
+    assert labels == [("On-call email",), ("On-call phone",), ("Team lead",)]
