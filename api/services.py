@@ -488,9 +488,24 @@ async def decide(
     )
 
 
+OUTCOMES = {
+    "APPROVED": "approved",
+    "GRANTED": "approved",
+    "DENIED": "denied",
+    "REJECTED": "denied",
+    "EXPIRED": "expired",
+}
+
+
+def _with_outcome(item: Mapping[str, Any]) -> dict[str, Any]:
+    status = item.get("subject_status")
+    rest = {key: value for key, value in item.items() if key != "subject_status"}
+    return {**rest, "outcome": OUTCOMES.get(str(status)) if status else None}
+
+
 async def notifications_for(user: UserContext, feed: NotificationFeed) -> dict[str, Any]:
-    items = await feed.recent(user.user_id)
-    return {"items": items, "unread": sum(1 for item in items if not item["read"])}
+    items = [_with_outcome(item) for item in await feed.recent(user.user_id)]
+    return {"items": items, "unread": sum(1 for item in items if not item["read"] and not item["outcome"])}
 
 
 async def mark_notifications_read(user: UserContext, feed: NotificationFeed, ids: Sequence[int] | None) -> int:

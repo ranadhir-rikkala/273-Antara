@@ -14,20 +14,23 @@ class PostgresNotifier:
     def __init__(self, pool: AsyncConnectionPool) -> None:
         self._pool = pool
 
-    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None:
+    async def notify(
+        self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None:
         async with self._pool.connection() as conn:
             await conn.execute(
-                "INSERT INTO notifications (user_id, kind, title, body, link) "
-                "SELECT DISTINCT unnest(%s::text[]), %s, %s, %s, %s",
-                (list(user_ids), kind, title, body, link),
+                "INSERT INTO notifications (user_id, kind, title, body, link, subject_id) "
+                "SELECT DISTINCT unnest(%s::text[]), %s, %s, %s, %s, NULLIF(%s, '')",
+                (list(user_ids), kind, title, body, link, subject),
             )
 
-    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None:
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str, subject: str = "") -> None:
         async with self._pool.connection() as conn:
             await conn.execute(
-                "INSERT INTO notifications (user_id, kind, title, body, link) "
-                "SELECT user_id, %s, %s, %s, %s FROM directory_users WHERE active AND %s = ANY(groups)",
-                (kind, title, body, link, group),
+                "INSERT INTO notifications (user_id, kind, title, body, link, subject_id) "
+                "SELECT user_id, %s, %s, %s, %s, NULLIF(%s, '') FROM directory_users "
+                "WHERE active AND %s = ANY(groups)",
+                (kind, title, body, link, subject, group),
             )
 
 
@@ -39,13 +42,19 @@ class PostgresNotificationFeed:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT notification_id, kind, title, body, link, read_at IS NOT NULL, created_at "
-                    "FROM notifications WHERE user_id = %s ORDER BY created_at DESC, notification_id DESC LIMIT %s",
+                    "SELECT n.notification_id, n.kind, n.title, n.body, n.link, n.read_at IS NOT NULL, n.created_at, "
+                    "COALESCE(a.status, r.status) FROM notifications n "
+                    "LEFT JOIN approvals a ON n.subject_id IS NOT NULL AND a.approval_id::text = n.subject_id "
+                    "LEFT JOIN role_changes r ON n.subject_id IS NOT NULL AND r.change_id::text = n.subject_id "
+                    "WHERE n.user_id = %s ORDER BY n.created_at DESC, n.notification_id DESC LIMIT %s",
                     (user_id, limit),
                 )
             ).fetchall()
         keys = ("notification_id", "kind", "title", "body", "link", "read")
-        return [{**dict(zip(keys, row[:6], strict=True)), "created_at": row[6].isoformat()} for row in rows]
+        return [
+            {**dict(zip(keys, row[:6], strict=True)), "created_at": row[6].isoformat(), "subject_status": row[7]}
+            for row in rows
+        ]
 
     async def mark_read(self, user_id: str, notification_ids: Sequence[int] | None = None) -> int:
         async with self._pool.connection() as conn:

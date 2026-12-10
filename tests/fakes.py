@@ -714,12 +714,17 @@ class FakeBirthrights:
 class FakeNotifier:
     def __init__(self) -> None:
         self.sent: list[tuple[Any, str, str, str, str]] = []
+        self.subjects: list[str] = []
 
-    async def notify(self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str) -> None:
+    async def notify(
+        self, user_ids: Sequence[str], kind: str, title: str, body: str, link: str, subject: str = ""
+    ) -> None:
         self.sent.append((tuple(user_ids), kind, title, body, link))
+        self.subjects.append(subject)
 
-    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str) -> None:
+    async def notify_group(self, group: str, kind: str, title: str, body: str, link: str, subject: str = "") -> None:
         self.sent.append((f"group:{group}", kind, title, body, link))
+        self.subjects.append(subject)
 
 
 class FakeNotificationFeed:

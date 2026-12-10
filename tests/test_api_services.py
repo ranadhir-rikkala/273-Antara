@@ -870,6 +870,22 @@ async def test_the_bell_shows_your_own_notifications_and_counts_the_unread_ones(
     assert feed.asked == ["alice"]
 
 
+async def test_the_bell_says_how_a_request_it_asked_you_about_turned_out() -> None:
+    feed = FakeNotificationFeed(
+        [
+            {"notification_id": 4, "read": True, "subject_status": "APPROVED"},
+            {"notification_id": 3, "read": True, "subject_status": "REJECTED"},
+            {"notification_id": 2, "read": False, "subject_status": "EXPIRED"},
+            {"notification_id": 1, "read": False, "subject_status": "PENDING"},
+            {"notification_id": 0, "read": False},
+        ]
+    )
+    bell = await services.notifications_for(ALICE, feed)
+    assert [item["outcome"] for item in bell["items"]] == ["approved", "denied", "expired", None, None]
+    assert "subject_status" not in bell["items"][0]
+    assert bell["unread"] == 2
+
+
 async def test_notifications_are_marked_read_for_their_owner_only() -> None:
     feed = FakeNotificationFeed(BELL)
     assert await services.mark_notifications_read(ALICE, feed, [3]) == 1

@@ -41,6 +41,24 @@ async def test_notifications_reach_people_and_groups_and_can_be_marked_read(db) 
         await conn.execute("DELETE FROM directory_users WHERE user_id IN ('t-zed', 't-yan')")
 
 
+async def test_a_notification_about_a_request_reads_back_how_the_request_stands(db) -> None:
+    async with db.connection() as conn:
+        approval_id = (
+            await (
+                await conn.execute(
+                    "INSERT INTO approvals (approval_key, run_id, requester_id, system, role, status) "
+                    "VALUES ('k-bell', 'run-bell', 'alice', 'vpn', 'read', 'DENIED') RETURNING approval_id::text"
+                )
+            ).fetchone()
+        )[0]
+    notifier, feed = PostgresNotifier(db), PostgresNotificationFeed(db)
+    await notifier.notify(("carol",), "approval", "Alice asks", "", "#approvals", subject=approval_id)
+    await notifier.notify(("carol",), "approval", "Other", "", "#approvals", subject="missing")
+    await notifier.notify(("carol",), "approval", "Plain", "", "#approvals")
+    statuses = {item["title"]: item["subject_status"] for item in await feed.recent("carol")}
+    assert statuses == {"Alice asks": "DENIED", "Other": None, "Plain": None}
+
+
 async def test_the_real_resources_carry_their_connector_and_locator(db) -> None:
     resources = {resource.resource_id: resource for resource in await PostgresResources(db).all()}
     assert (resources["finance-ledger"].connector, resources["finance-ledger"].locator) == (
