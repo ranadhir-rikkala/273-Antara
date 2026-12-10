@@ -51,6 +51,7 @@ HANDOFF_PRIORITY = "medium"
 HANDOFF_TITLE_CHARS = 80
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 PUBLISHER_GROUPS = frozenset({"security-leads", "operators"})
+UPLOADER_GROUPS = PUBLISHER_GROUPS | {"service-desk", "managers", "people-ops", "loadtest"}
 TRACE_ID = re.compile(r"[0-9a-f]{32}")
 PRIVATE_PREFIXES = ("10.", "127.", "192.168.") + tuple(f"172.{n}." for n in range(16, 32))
 
@@ -117,6 +118,10 @@ def can_decide(user: UserContext, approval: Mapping[str, Any]) -> bool:
         return True
     group = approval.get("approver_group") or APPROVER_GROUP
     return group in user.groups and approval.get("approver_id") in (None, user.user_id)
+
+
+def can_upload(user: UserContext) -> bool:
+    return bool(UPLOADER_GROUPS.intersection(user.groups))
 
 
 def check_sharing(user: UserContext, groups: list[str]) -> None:
@@ -328,6 +333,8 @@ async def register_upload(
     objects: ObjectStore,
     catalog: DocumentCatalog,
 ) -> IngestRequest:
+    if not can_upload(user):
+        raise ForbiddenError("Only the service desk, managers, SREs and security leads add documents")
     check_upload_size(len(data))
     check_sharing(user, groups)
     document_id = str(uuid.uuid4())

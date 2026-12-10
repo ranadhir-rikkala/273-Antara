@@ -193,14 +193,14 @@ def documents(api: Api, report: Report) -> None:
         + f"\r\n--{boundary}--\r\n".encode()
     )
     status, uploaded = api.call(
-        "POST", "/documents", "alice", raw=body, content_type=f"multipart/form-data; boundary={boundary}"
+        "POST", "/documents", "sam", raw=body, content_type=f"multipart/form-data; boundary={boundary}"
     )
     if not report.check("upload document", status == 202, uploaded):
         return
     document_id = uploaded["document_id"]
 
     def ready():
-        _, doc = api.call("GET", f"/documents/{document_id}", "alice")
+        _, doc = api.call("GET", f"/documents/{document_id}", "sam")
         versions = doc.get("versions") if isinstance(doc, dict) else None
         status = versions[-1]["status"] if versions else None
         return status if status in ("READY", "FAILED") else None
@@ -209,9 +209,9 @@ def documents(api: Api, report: Report) -> None:
     report.check("uploaded document becomes READY", status == "READY", status)
     status, _ = api.call("GET", f"/documents/{document_id}", "bob")
     report.check("contractor cannot see employee document", status == 404, status)
-    status, body = api.call("DELETE", f"/documents/{document_id}", "alice")
+    status, body = api.call("DELETE", f"/documents/{document_id}", "sam")
     report.check("delete document", status == 202, body)
-    gone = wait_for(lambda: api.call("GET", f"/documents/{document_id}", "alice")[0] == 404, 120)
+    gone = wait_for(lambda: api.call("GET", f"/documents/{document_id}", "sam")[0] == 404, 120)
     report.check("deleted document is gone", bool(gone))
 
 
