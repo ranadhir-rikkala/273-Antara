@@ -21,6 +21,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from api import services
 from api.access.router import router as access_router
 from api.admission import BacklogGate, InflightLimit, LoadGate, Overloaded
+from api.alerts.router import router as alerts_router
 from api.auth import SESSION_COOKIE, current_user, directory_lookup, issue_session, login, tool_access
 from api.catalog.router import router as catalog_router
 from api.directory.ports import Directory
@@ -114,6 +115,7 @@ app.include_router(insights_router)
 app.include_router(integrations_router)
 app.include_router(access_router)
 app.include_router(mcp_router)
+app.include_router(alerts_router)
 FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,metrics")
 
 
