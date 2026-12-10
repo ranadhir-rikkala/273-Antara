@@ -5,11 +5,12 @@ from common.models import (
     ClarifyOption,
     GenerateRequest,
     ModelTurn,
+    PendingAccess,
     Resource,
     ToolCall,
     UserContext,
 )
-from tests.fakes import FakeDirectory, FakeModel, FakeResources
+from tests.fakes import FakeDirectory, FakeModel, FakePendingRequests, FakeResources
 
 DAY = 86400
 CAPS = {"read": 30 * DAY, "write": 7 * DAY}
@@ -152,6 +153,31 @@ async def test_a_request_that_says_everything_goes_ahead_with_its_duration() -> 
         {"system": "production database", "role": "write", "reason": question, "lease_seconds": 7 * DAY},
         requires_approval=True,
     )
+
+
+WAITING = FakePendingRequests({("alice", "prod-db", "write"): PendingAccess("1a2b3c4d-ffff", "carol", "managers")})
+ALREADY = "You already asked for write access to Production database; it's waiting on Carol. See request [1a2b3c4d]"
+
+
+async def test_asking_again_for_access_already_waiting_points_to_the_open_request() -> None:
+    async def ask(question: str) -> ModelTurn:
+        request = GenerateRequest(question, [], tool_names=["request_access"], user=ALICE)
+        call = {"tool_calls": [{"function": {"name": "request_access", "arguments": {}}}]}
+        turn = await services.generate(request, FakeModel(tool_message=call))
+        return await services.settle(turn, request, FakeDirectory(), FakeResources(CATALOG), CAPS, WAITING)
+
+    question = "I need write access to the production database for the billing migration for 7 days"
+    settled = await ask(question)
+    assert settled.tool_call is None and settled.clarify is None
+    assert settled.answer.startswith(ALREADY)
+    assert (await ask(question.replace("write", "read"))).tool_call is not None
+    assert WAITING.asked == [("alice", "prod-db", "write"), ("alice", "prod-db", "read")]
+
+
+async def test_a_clarified_request_already_waiting_points_to_the_open_request() -> None:
+    reply = ClarificationReply(pending("role", {"system": "Production database"}), "Write", ALICE)
+    turn = await services.answer_clarification(reply, FakeDirectory(), FakeResources(CATALOG), CAPS, WAITING)
+    assert turn.answer.startswith(ALREADY) and turn.clarify is None
 
 
 async def test_a_resource_named_anywhere_in_the_request_is_found() -> None:

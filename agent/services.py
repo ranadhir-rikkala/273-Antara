@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
-from agent import chain, clarify, routing
+from agent import approvals, chain, clarify, routing
 from agent.guard import REDACTED, redact_secrets, sanitize_passage, unsafe_answer
 from agent.ports import (
     AccessConnector,
@@ -18,6 +18,7 @@ from agent.ports import (
     GrantRecords,
     IncidentUnitOfWork,
     Notifier,
+    PendingRequests,
     People,
     Resources,
     Retriever,
@@ -361,7 +362,12 @@ def _from_words(arguments: dict[str, Any], question: str) -> dict[str, Any]:
 
 
 async def settle(
-    turn: ModelTurn, request: GenerateRequest, people: People, resources: Resources, caps: dict[str, int]
+    turn: ModelTurn,
+    request: GenerateRequest,
+    people: People,
+    resources: Resources,
+    caps: dict[str, int],
+    open_requests: PendingRequests | None = None,
 ) -> ModelTurn:
     draft = turn.tool_call or (ToolCall(turn.clarify.tool, turn.clarify.arguments) if turn.clarify else None)
     spec = REGISTRY.get(draft.name) if draft else None
@@ -370,7 +376,7 @@ async def settle(
     if not spec.allowed_groups.intersection(request.user.groups):
         return ModelTurn(tool_call=ToolCall(spec.name, draft.arguments, spec.requires_approval), flags=turn.flags)
     args = _from_words(draft.arguments, request.question)
-    return await _next_access(spec, args, request.question, request.user, people, resources, caps)
+    return await _next_access(spec, args, request.question, request.user, people, resources, caps, open_requests)
 
 
 def _ask_system(
@@ -403,6 +409,7 @@ async def _next_access(
     people: People,
     resources: Resources,
     caps: dict[str, int],
+    open_requests: PendingRequests | None = None,
 ) -> ModelTurn:
     catalog = await resources.all()
     person = await people.get(user.user_id)
@@ -424,6 +431,11 @@ async def _next_access(
     call = ToolCall(spec.name, args, requires_approval=spec.requires_approval)
     if not routing.eligible(person, resource, role):
         return ModelTurn(tool_call=call)
+    notice = (
+        await approvals.already_asked(user.user_id, resource, role, open_requests, people) if open_requests else None
+    )
+    if notice:
+        return ModelTurn(answer=notice)
     if routing.route_access(person, manager, resource, role).auto_approve:
         args.setdefault("reason", request)
         return ModelTurn(tool_call=call)
@@ -496,7 +508,11 @@ def _fill_generic(spec: ToolSpec, pending: Clarification, text: str, picked: str
 
 
 async def answer_clarification(
-    reply: ClarificationReply, people: People, resources: Resources, caps: dict[str, int]
+    reply: ClarificationReply,
+    people: People,
+    resources: Resources,
+    caps: dict[str, int],
+    open_requests: PendingRequests | None = None,
 ) -> ModelTurn:
     pending, text = reply.pending, reply.reply.strip()
     if clarify.cancels(text):
@@ -515,7 +531,7 @@ async def answer_clarification(
     args = dict(pending.arguments)
     if not _fill_access(spec, pending.field, text, picked, args, await resources.all(), caps):
         return ModelTurn() if clarify.changes_subject(text) else _again(pending)
-    return await _next_access(spec, args, pending.request, reply.user, people, resources, caps)
+    return await _next_access(spec, args, pending.request, reply.user, people, resources, caps, open_requests)
 
 
 async def execute_tool(request: ToolRequest, unit_of_work: ToolUnitOfWork) -> ToolResult:

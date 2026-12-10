@@ -17,6 +17,7 @@ from agent.postgres import (
     PostgresDelegations,
     PostgresGrantRecords,
     PostgresIncidentUnitOfWork,
+    PostgresPendingRequests,
     PostgresToolUnitOfWork,
 )
 from agent.tools import genai_tool
@@ -72,7 +73,9 @@ async def generate_answer(request: GenerateRequest) -> ModelTurn:
     async with model_session() as model:
         turn = await services.generate(request, model, settings.answer_min_score)
     db = await pool()
-    turn = await services.settle(turn, request, PostgresDirectory(db), PostgresResources(db), lease_caps())
+    turn = await services.settle(
+        turn, request, PostgresDirectory(db), PostgresResources(db), lease_caps(), PostgresPendingRequests(db)
+    )
     asker = request.user.user_id if request.user else None
     await services.record_harness(turn, activity.info().workflow_id, PostgresAuditLog(db), asker)
     return turn
@@ -81,7 +84,9 @@ async def generate_answer(request: GenerateRequest) -> ModelTurn:
 @activity.defn(name=Activities.ANSWER_CLARIFICATION)
 async def answer_clarification(reply: ClarificationReply) -> ModelTurn:
     db = await pool()
-    return await services.answer_clarification(reply, PostgresDirectory(db), PostgresResources(db), lease_caps())
+    return await services.answer_clarification(
+        reply, PostgresDirectory(db), PostgresResources(db), lease_caps(), PostgresPendingRequests(db)
+    )
 
 
 tracer = trace.get_tracer("antara.tools")

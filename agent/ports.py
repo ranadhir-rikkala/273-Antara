@@ -12,6 +12,7 @@ from common.models import (
     ChunkResult,
     DirectoryEntry,
     IncidentResult,
+    PendingAccess,
     Provisioning,
     Resource,
     StepPlan,
@@ -106,6 +107,10 @@ class ApprovalChains(Protocol):
     async def event(
         self, request_id: str, position: int | None, kind: str, actor_id: str, target: str | None, note: str
     ) -> None: ...
+
+
+class PendingRequests(Protocol):
+    async def pending_access(self, requester_id: str, resource: Resource, role: str) -> PendingAccess | None: ...
 
 
 class Delegations(Protocol):
