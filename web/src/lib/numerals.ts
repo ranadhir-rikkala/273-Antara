@@ -31,11 +31,17 @@ function money(size: number): string {
   return size < 100 && !Number.isInteger(size) ? CENTS.format(size) : WHOLE.format(Math.round(size));
 }
 
+function tidy(amount: number): string {
+  if (amount >= 10) return WHOLE.format(Math.round(amount));
+  const rounded = Math.round(amount * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 function spoken(seconds: number): [string, string] {
   if (seconds < 90) return [String(Math.round(seconds)), "s"];
   if (seconds < 90 * MINUTE) return [String(Math.round(seconds / MINUTE)), "min"];
-  if (seconds < 2 * DAY) return [(seconds / HOUR).toFixed(1), "h"];
-  return [(seconds / DAY).toFixed(1), "d"];
+  if (seconds < 2 * DAY) return [tidy(seconds / HOUR), "h"];
+  return [tidy(seconds / DAY), "d"];
 }
 
 function share(ratio: number): string {

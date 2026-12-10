@@ -20,8 +20,12 @@ describe("parts splits a figure from its unit so the unit can sit in a muted ton
   test("durations pick the unit a person would say", () => {
     assert.equal(format(42, "duration"), "42 s");
     assert.equal(format(600, "duration"), "10 min");
-    assert.equal(format(3 * 3600, "duration"), "3.0 h");
-    assert.equal(format(3 * 86400, "duration"), "3.0 d");
+    assert.equal(format(3 * 3600, "duration"), "3 h");
+    assert.equal(format(2.5 * 3600, "duration"), "2.5 h");
+    assert.equal(format(20.4 * 3600, "duration"), "20 h");
+    assert.equal(format(3 * 86400, "duration"), "3 d");
+    assert.equal(format(2.5 * 86400, "duration"), "2.5 d");
+    assert.equal(format(12.6 * 86400, "duration"), "13 d");
     assert.deepEqual(parts(600, "duration"), { sign: "", prefix: "", value: "10", unit: "min" });
   });
 
