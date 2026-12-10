@@ -34,6 +34,8 @@ export const STRONG_MATCH = 0.6;
 
 export type Citation = { document_id: string; text: string; score: number };
 export type ToolResult = { status: string; idempotency_key: string };
+export type ClarifyOption = { label: string; value: string; detail?: string; tone?: string };
+export type Clarify = { tool: string; field: string; question: string; options: ClarifyOption[] };
 export type RunState = {
   status: string;
   answer?: string | null;
@@ -46,6 +48,7 @@ export type RunState = {
   approval_id?: string | null;
   flags?: string[];
   cached?: boolean;
+  clarify?: Clarify | null;
 };
 
 const ACRONYMS: Record<string, string> = {
