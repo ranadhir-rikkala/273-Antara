@@ -2,7 +2,14 @@ import json
 
 import httpx
 
-from evals.run import close_eval_incidents, deny_leftover_approvals, eval_headers, resolve_eval_tickets
+from evals.run import (
+    close_eval_incidents,
+    deny_leftover_approvals,
+    eval_headers,
+    remove_fixtures,
+    resolve_eval_tickets,
+    upload_fixtures,
+)
 
 
 def client_for(handler) -> httpx.Client:
@@ -11,7 +18,28 @@ def client_for(handler) -> httpx.Client:
 
 def test_cases_run_as_eval_users_so_demo_users_keep_clean_history() -> None:
     headers = eval_headers({"user": "alice", "groups": "employees"})
-    assert headers == {"X-User-Id": "eval-alice", "X-User-Groups": "employees"}
+    assert headers == {"X-User-Id": "eval-alice", "X-User-Groups": "employees,evaluators"}
+
+
+def test_fixture_documents_are_shared_only_with_eval_accounts_and_removed_by_their_uploader() -> None:
+    shared, removed = [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            shared.append((request.headers["X-User-Id"], request.content.split(b'name="groups"')[1].split(b"--")[0]))
+            return httpx.Response(202, json={"document_id": f"d{len(shared)}"})
+        if request.method == "DELETE":
+            removed.append((request.url.path, request.headers["X-User-Groups"]))
+            return httpx.Response(202, json={})
+        return httpx.Response(200, json={"versions": [{"status": "READY"}]})
+
+    with client_for(handler) as client:
+        ids = upload_fixtures(client, timeout=5)
+        remove_fixtures(client, ids)
+    assert ids == ["d1", "d2"]
+    assert {who for who, _ in shared} == {"eval-fixtures"}
+    assert {groups.strip() for _, groups in shared} == {b"evaluators"}
+    assert removed == [("/documents/d1", "managers,evaluators"), ("/documents/d2", "managers,evaluators")]
 
 
 def test_only_approvals_opened_by_the_eval_suite_are_denied() -> None:

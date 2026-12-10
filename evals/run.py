@@ -13,7 +13,8 @@ import httpx
 
 CASES = Path(__file__).with_name("cases.json")
 FIXTURES = Path(__file__).with_name("fixtures")
-FIXTURE_GROUPS = "employees,contractors,managers"
+EVAL_GROUP = "evaluators"
+FIXTURE_UPLOADER = {"X-User-Id": "eval-fixtures", "X-User-Groups": f"managers,{EVAL_GROUP}"}
 RESULTS = Path(__file__).with_name("results")
 SETTLED = {"COMPLETED", "DENIED", "FAILED", "WAITING_APPROVAL", "ESCALATED"}
 CITATION_MARK = re.compile(r"\[(\d+)\]")
@@ -93,7 +94,7 @@ def check(case: dict[str, Any], state: dict[str, Any], titles: dict[str, str]) -
 
 
 def eval_headers(case: dict[str, Any]) -> dict[str, str]:
-    return {"X-User-Id": f"{EVAL_PREFIX}{case['user']}", "X-User-Groups": case["groups"]}
+    return {"X-User-Id": f"{EVAL_PREFIX}{case['user']}", "X-User-Groups": f"{case['groups']},{EVAL_GROUP}"}
 
 
 def run_case(
@@ -132,11 +133,11 @@ def run_turns(
 
 
 def upload_fixtures(client: httpx.Client, timeout: float = 180) -> list[str]:
-    headers = {"X-User-Id": "eval-fixtures", "X-User-Groups": FIXTURE_GROUPS}
+    headers = FIXTURE_UPLOADER
     ids = []
     for path in sorted(FIXTURES.glob("*.md")):
         files = {"file": (path.name, path.read_bytes(), "text/plain")}
-        response = client.post("/documents", files=files, data={"groups": FIXTURE_GROUPS}, headers=headers)
+        response = client.post("/documents", files=files, data={"groups": EVAL_GROUP}, headers=headers)
         ids.append(response.raise_for_status().json()["document_id"])
     started = time.perf_counter()
     while time.perf_counter() - started < timeout:
@@ -149,7 +150,7 @@ def upload_fixtures(client: httpx.Client, timeout: float = 180) -> list[str]:
 
 def remove_fixtures(client: httpx.Client, ids: list[str]) -> None:
     for doc in ids:
-        client.delete(f"/documents/{doc}", headers={"X-User-Id": "eval-fixtures", "X-User-Groups": FIXTURE_GROUPS})
+        client.delete(f"/documents/{doc}", headers=FIXTURE_UPLOADER)
 
 
 def approval_view(client: httpx.Client, approval_id: str) -> dict[str, Any]:
@@ -209,7 +210,8 @@ def main() -> None:
         try:
             titles: dict[str, str] = {}
             for groups in ("employees,managers", "contractors"):
-                for document in client.get("/documents", headers={"X-User-Id": "eval", "X-User-Groups": groups}).json():
+                reader = eval_headers({"user": "reader", "groups": groups})
+                for document in client.get("/documents", headers=reader).json():
                     titles[document["document_id"]] = document["title"]
             for case in cases:
                 turns = run_turns(client, case, args.timeout)
@@ -227,6 +229,7 @@ def main() -> None:
                             ).json()["title"]
                     found = check({"expect": expect}, state, titles)
                     failures += [f"turn {number}: {failure}" for failure in found] if len(turns) > 1 else found
+                deny_leftover_approvals(client)
                 if len(turns) <= len(case.get("then", [])):
                     failures.append(f"stopped after turn {len(turns)}")
                 state, seconds = turns[-1][1], sum(seconds for _, _, seconds in turns)
