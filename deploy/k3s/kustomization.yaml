@@ -46,3 +46,4 @@ configMapGenerator:
       - ../sql/025_alerts_ux.sql
       - ../sql/026_people_ux.sql
       - ../sql/027_eval_isolation.sql
+      - ../sql/029_grant_checks.sql

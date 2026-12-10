@@ -693,12 +693,14 @@ async def verify_access(
     connector = connectors.get(provisioning.connector) if provisioning else None
     if connector is None:
         return None
+    live = await connector.check(provisioning)
     return {
         "grant_id": grant_id,
         "connector": provisioning.connector,
         "principal": provisioning.principal,
         "role": provisioning.role,
-        "live": await connector.check(provisioning),
+        "live": live,
+        "checked_at": await records.checked(grant_id, live),
     }
 
 

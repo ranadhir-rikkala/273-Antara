@@ -144,6 +144,8 @@ class GrantRecords(Protocol):
 
     async def still_needed_by(self, provisioning: Provisioning) -> str | None: ...
 
+    async def checked(self, grant_id: str, live: bool) -> str: ...
+
 
 class Notifier(Protocol):
     async def notify(

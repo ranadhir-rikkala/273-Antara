@@ -762,6 +762,8 @@ class FakeGrantRecords:
     def __init__(self) -> None:
         self.rows: dict[str, tuple[Provisioning, str]] = {}
         self.live: set[str] = set()
+        self.checks: list[tuple[str, bool]] = []
+        self.checked_at = "2026-12-10T12:00:00+00:00"
 
     async def provisioned(self, provisioning: Provisioning, handle: str) -> None:
         self.rows[provisioning.grant_id] = (provisioning, handle)
@@ -769,6 +771,10 @@ class FakeGrantRecords:
 
     def end(self, grant_id: str) -> None:
         self.live.discard(grant_id)
+
+    async def checked(self, grant_id: str, live: bool) -> str:
+        self.checks.append((grant_id, live))
+        return self.checked_at
 
     async def find(self, grant_id: str) -> Provisioning | None:
         row = self.rows.get(grant_id)

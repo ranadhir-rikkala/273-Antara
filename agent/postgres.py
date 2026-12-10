@@ -152,6 +152,17 @@ class PostgresGrantRecords:
             ).fetchone()
         return Provisioning(*row) if row else None
 
+    async def checked(self, grant_id: str, live: bool) -> str:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "UPDATE access_grants SET verified_at = now(), verified_live = %s WHERE grant_id::text = %s "
+                    "RETURNING verified_at",
+                    (live, grant_id),
+                )
+            ).fetchone()
+        return row[0].isoformat()
+
     async def still_needed_by(self, provisioning: Provisioning) -> str | None:
         async with self._pool.connection() as conn:
             row = await (
