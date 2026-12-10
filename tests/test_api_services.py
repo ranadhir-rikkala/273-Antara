@@ -3,10 +3,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from api import services
-from common.models import UserContext
+from common.models import DirectoryEntry, UserContext
 from tests.fakes import (
+    DEMO_DIRECTORY,
     FakeBacklogReader,
     FakeCatalog,
+    FakeDirectory,
+    FakeHoldings,
     FakeInbox,
     FakeLoadGauges,
     FakeNotificationFeed,
@@ -415,11 +418,12 @@ async def test_my_requests_describe_each_access_request_by_where_it_stands() -> 
         [],
         [
             access("PENDING"),
-            access("PENDING", approval_id="a-esc", escalated=True),
+            access("PENDING", approval_id="a-esc", escalated=True, requested_seconds=7 * 86400),
             access("APPROVED", approval_id="a-ok", decided_by="carol"),
             access("GRANTED", approval_id="a-live", decided_by="carol", decided_at=earlier, expires_at=later),
             access("GRANTED", approval_id="a-over", decided_at=earlier, expires_at=earlier),
             access("GRANTED", approval_id="a-revoked", decided_at=earlier, expires_at=later, revoked_at=earlier),
+            access("GRANTED", approval_id="a-done", decided_at=earlier, expires_at=earlier, revoked_at=NOW),
             access("DENIED", approval_id="a-no", decided_by="carol", decided_at=earlier),
             access("EXPIRED", approval_id="a-late", decided_at=earlier),
         ],
@@ -427,12 +431,14 @@ async def test_my_requests_describe_each_access_request_by_where_it_stands() -> 
     items = {item["id"]: item for item in await services.requests_for(ALICE, log, IncidentFeed(), NOW)}
     assert items["a-PENDING"]["status"] == "Waiting on a manager" and items["a-PENDING"]["open"]
     assert items["a-esc"]["status"] == "Waiting on a security lead"
+    assert (items["a-esc"]["requested_seconds"], items["a-PENDING"]["requested_seconds"]) == (7 * 86400, None)
     assert items["a-ok"]["status"] == "Approved by carol" and items["a-ok"]["open"]
     live = items["a-live"]
     assert (live["status"], live["open"], live["expires_at"]) == ("Active", True, later.isoformat())
     assert live["title"] == "Read access to production database" and live["detail"] == "Q4 reconciliation"
     assert (items["a-over"]["status"], items["a-over"]["open"]) == ("Ended", False)
     assert (items["a-revoked"]["status"], items["a-revoked"]["open"]) == ("Revoked", False)
+    assert (items["a-done"]["status"], items["a-done"]["open"]) == ("Ended", False)
     assert (items["a-no"]["status"], items["a-no"]["open"]) == ("Denied by carol", False)
     assert (items["a-late"]["status"], items["a-late"]["open"]) == ("Expired: nobody decided in time", False)
     assert items["a-no"]["updated_at"] == earlier.isoformat()
@@ -528,6 +534,65 @@ async def test_each_approval_says_how_long_the_access_would_last() -> None:
     items = await services.approvals_for(CAROL, Inbox(), leases)
     assert [item["lasts_seconds"] for item in items] == [2_592_000, 604_800]
     assert "lasts_seconds" not in (await services.approvals_for(CAROL, Inbox()))[0]
+
+
+async def test_an_approval_lasts_what_the_requester_asked_for_within_the_cap() -> None:
+    class Inbox(FakeInbox):
+        async def pending(self) -> list[dict[str, object]]:
+            return [
+                {"approval_id": "a1", "role": "read", "escalated": False, "requested_seconds": 7 * 86400},
+                {"approval_id": "a2", "role": "write", "escalated": False, "requested_seconds": 30 * 86400},
+                {"approval_id": "a3", "role": "read", "escalated": False, "requested_seconds": None},
+            ]
+
+    items = await services.approvals_for(CAROL, Inbox(), {"read": 2_592_000, "write": 604_800})
+    assert [(item["lasts_seconds"], item["cap_seconds"]) for item in items] == [
+        (604_800, 2_592_000),
+        (604_800, 604_800),
+        (2_592_000, 2_592_000),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("approved", "chosen", "requested", "granted"),
+    [
+        (True, 3600, 7 * 86400, 3600),
+        (True, 30 * 86400, 7 * 86400, 7 * 86400),
+        (True, None, 7 * 86400, None),
+        (True, 86400, None, 86400),
+        (False, 86400, 7 * 86400, None),
+    ],
+)
+def test_an_approver_may_shorten_the_lease_but_never_lengthen_it(approved, chosen, requested, granted) -> None:
+    outcome = services.DecisionOutcome("a1", "run-1", approved, "alice", "VPN", "read", requested_seconds=requested)
+    assert services.approved_lease(outcome, chosen) == granted
+
+
+async def test_the_approver_sees_who_is_asking_what_they_hold_and_what_their_peers_hold() -> None:
+    class Inbox(FakeInbox):
+        async def pending(self) -> list[dict[str, object]]:
+            return [
+                {"approval_id": "a1", "requester_id": "alice", "role": "write", "system": "vpn", "target": "VPN"},
+                {"approval_id": "a2", "requester_id": "ghost", "role": "read", "system": "Jira", "target": "Jira"},
+            ]
+
+    directory = FakeDirectory([*DEMO_DIRECTORY, DirectoryEntry("fay", "Fay", "Accountant", "Finance", "carol")])
+    holdings = FakeHoldings(
+        [
+            {"user_id": "alice", "system": "VPN", "role": "read", "expires_at": "2026-12-01T00:00:00+00:00"},
+            {"user_id": "bob", "system": "vpn", "role": "write", "expires_at": None},
+            {"user_id": "fay", "system": "VPN", "role": "read", "expires_at": None},
+            {"user_id": "erin", "system": "VPN", "role": "write", "expires_at": None},
+        ]
+    )
+    first, second = await services.approvals_for(CAROL, Inbox(), people=directory, holdings=holdings)
+    assert first["requester"] == {"name": "Alice", "title": "Analyst", "department": "Finance"}
+    assert first["holds"] == [{"role": "read", "expires_at": "2026-12-01T00:00:00+00:00"}]
+    assert first["peers"] == {"department": "Finance", "size": 2, "read": 1, "write": 1}
+    assert second["requester"] is None and second["holds"] == [] and second["peers"] is None
+    assert holdings.asked == [["vpn", "jira"]]
+    assert await services.approvals_for(CAROL, FakeInbox({}), people=directory, holdings=holdings) == []
+    assert len(holdings.asked) == 1
 
 
 SAM = UserContext("sam", ["service-desk", "employees"])

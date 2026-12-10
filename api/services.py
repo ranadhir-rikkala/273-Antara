@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from agent import chain
 from api.ports import (
+    AccessHoldings,
     ApprovalInbox,
     BacklogReader,
     DocumentCatalog,
@@ -20,10 +21,19 @@ from api.ports import (
     ObjectStore,
     ProcessingDocuments,
     RequestLog,
+    Roster,
     TicketDesk,
     TraceStore,
 )
-from common.models import AgentRunState, ApprovalStep, Clarification, IngestRequest, UserContext, VersionStatus
+from common.models import (
+    AgentRunState,
+    ApprovalStep,
+    Clarification,
+    DirectoryEntry,
+    IngestRequest,
+    UserContext,
+    VersionStatus,
+)
 
 APPROVER_GROUP = "managers"
 ESCALATION_GROUP = "security-leads"
@@ -76,6 +86,7 @@ class DecisionOutcome:
     final: bool = True
     step: int = 1
     total: int = 1
+    requested_seconds: int | None = None
 
 
 def parse_groups(raw: str) -> list[str]:
@@ -362,14 +373,66 @@ async def approvals_for(
     inbox: ApprovalInbox,
     lease_seconds: Mapping[str, int] | None = None,
     acting_for: Collection[str] = (),
+    people: Roster | None = None,
+    holdings: AccessHoldings | None = None,
 ) -> list[dict[str, object]]:
     if not can_view_inbox(user):
         raise ForbiddenError("Only approvers can see the approvals inbox")
     items = [_with_step(item) for item in await inbox.pending() if may_decide(user, item, acting_for)]
+    if people is not None and holdings is not None:
+        items = await _with_context(items, people, holdings)
     if not lease_seconds:
         return items
     shortest = min(lease_seconds.values())
-    return [{**item, "lasts_seconds": lease_seconds.get(str(item["role"]), shortest)} for item in items]
+    return [_with_lease(item, lease_seconds.get(str(item["role"]), shortest)) for item in items]
+
+
+def _systems(item: Mapping[str, Any]) -> set[str]:
+    return {str(item.get(key) or "").lower() for key in ("system", "target")} - {""}
+
+
+async def _with_context(items: list[dict[str, Any]], people: Roster, holdings: AccessHoldings) -> list[dict[str, Any]]:
+    if not items:
+        return items
+    everyone = {person.user_id: person for person in await people.all()}
+    systems = list(dict.fromkeys(system for item in items for system in sorted(_systems(item))))
+    grants = await holdings.live_on(systems)
+    return [{**item, **_context(item, everyone, grants)} for item in items]
+
+
+def _context(
+    item: Mapping[str, Any], everyone: Mapping[str, DirectoryEntry], grants: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    on = [grant for grant in grants if str(grant["system"]).lower() in _systems(item)]
+    requester_id = str(item.get("requester_id") or "")
+    person = everyone.get(requester_id)
+    holds = [
+        {"role": grant["role"], "expires_at": grant["expires_at"]} for grant in on if grant["user_id"] == requester_id
+    ]
+    if person is None:
+        return {"requester": None, "holds": holds, "peers": None}
+    peers = {
+        entry.user_id
+        for entry in everyone.values()
+        if entry.active and entry.department == person.department and entry.user_id != requester_id
+    }
+    held = {role: {grant["user_id"] for grant in on if grant["role"] == role} & peers for role in ("read", "write")}
+    return {
+        "requester": {"name": person.display_name, "title": person.title, "department": person.department},
+        "holds": holds,
+        "peers": {"department": person.department, "size": len(peers), **{k: len(v) for k, v in held.items()}},
+    }
+
+
+def _with_lease(item: dict[str, Any], cap: int) -> dict[str, Any]:
+    requested = item.get("requested_seconds")
+    return {**item, "lasts_seconds": min(requested, cap) if requested else cap, "cap_seconds": cap}
+
+
+def approved_lease(outcome: DecisionOutcome, chosen: int | None) -> int | None:
+    if not outcome.approved or not chosen:
+        return None
+    return min(chosen, outcome.requested_seconds) if outcome.requested_seconds else chosen
 
 
 def _on_behalf(user: UserContext, step: ApprovalStep, acting_for: Collection[str]) -> str | None:
@@ -421,6 +484,7 @@ async def decide(
         final,
         position,
         total,
+        row.get("requested_seconds"),
     )
 
 
@@ -494,7 +558,7 @@ def _access_status(row: dict[str, Any], now: datetime) -> tuple[str, bool]:
         return f"Denied by {by}", False
     if status == "EXPIRED":
         return "Expired: nobody decided in time", False
-    if row.get("revoked_at"):
+    if row.get("revoked_at") and (not row.get("expires_at") or row["revoked_at"] < row["expires_at"]):
         return "Revoked", False
     if row.get("expires_at") and row["expires_at"] <= now:
         return "Ended", False
@@ -518,6 +582,7 @@ def access_item(row: dict[str, Any], now: datetime) -> dict[str, Any]:
         "expires_at": expires.isoformat() if expires and status == "Active" else None,
         "chain": row.get("chain"),
         "due_at": views[current.position - 1].get("due_at") if current else None,
+        "requested_seconds": row.get("requested_seconds"),
     }
 
 

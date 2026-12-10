@@ -1,6 +1,6 @@
 import pytest
 
-from api.postgres import PostgresRequestLog
+from api.postgres import PostgresAccessHoldings, PostgresRequestLog
 
 pytestmark = pytest.mark.integration
 
@@ -50,3 +50,20 @@ async def test_access_requests_come_with_the_grant_they_produced(db) -> None:
     assert granted["decision_note"] is None
     pending = next(row for row in rows if row["system"] == "jira")
     assert pending["expires_at"] is None and pending["escalated"] is False and pending["decided_at"] is None
+
+
+async def test_live_holdings_on_a_system_ignore_case_and_skip_ended_or_revoked_grants(db) -> None:
+    async with db.connection() as conn:
+        await conn.execute(
+            "INSERT INTO access_grants (run_id, requester_id, system, role, expires_at, revoked_at) VALUES "
+            "('r1', 'alice', 'Corporate VPN', 'read', now() + interval '1 day', NULL), "
+            "('r2', 'fay', 'corporate vpn', 'write', NULL, NULL), "
+            "('r3', 'bob', 'Corporate VPN', 'read', now() - interval '1 day', NULL), "
+            "('r4', 'gus', 'Corporate VPN', 'read', now() + interval '1 day', now()), "
+            "('r5', 'hal', 'Jira', 'read', NULL, NULL)"
+        )
+    held = await PostgresAccessHoldings(db).live_on(["corporate vpn"])
+    assert sorted((row["user_id"], row["role"], row["expires_at"] is None) for row in held) == [
+        ("alice", "read", False),
+        ("fay", "write", True),
+    ]

@@ -81,16 +81,26 @@ def test_an_access_request_must_reach_the_approver_with_its_reason() -> None:
 
 
 def test_the_reason_the_approver_sees_is_read_from_the_inbox() -> None:
-    from evals.run import approval_reason
+    from evals.run import approval_view
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["X-User-Groups"] == "managers,security-leads"
         return httpx.Response(200, json=[{"approval_id": "a1", "reason": "audit"}, {"approval_id": "a2"}])
 
     with client_for(handler) as client:
-        assert approval_reason(client, "a1") == "audit"
-        assert approval_reason(client, "a2") == ""
-        assert approval_reason(client, "missing") == ""
+        assert approval_view(client, "a1") == {"approval_id": "a1", "reason": "audit"}
+        assert approval_view(client, "missing") == {}
+
+
+def test_an_access_request_must_reach_the_approver_with_the_lease_asked_for() -> None:
+    from evals.run import check
+
+    case = {"expect": {"status": "WAITING_APPROVAL", "approval_requested_seconds": 604800}}
+    waiting = {"status": "WAITING_APPROVAL", "approval_id": "a1"}
+    assert check(case, {**waiting, "approval_requested_seconds": 604800}, {}) == []
+    assert check(case, {**waiting, "approval_requested_seconds": None}, {}) == [
+        "approver sees a lease of None instead of 604800"
+    ]
 
 
 def test_a_clarifying_turn_must_ask_about_the_right_detail_and_offer_the_right_options() -> None:
