@@ -154,3 +154,20 @@ describe("relative time uses one scale everywhere", () => {
     assert.equal(elapsed(before(-60), now), "0 s");
   });
 });
+
+describe("changes from a near-zero base stay readable", () => {
+  test("growth from almost nothing reads as new instead of a huge multiple", () => {
+    assert.equal(difference(0.5, 120, "hours", "up")?.text, "new");
+    assert.equal(difference(2, 30, "hours", "up")?.text, "15× more");
+  });
+
+  test("huge drops are capped at more than a hundred times", () => {
+    assert.equal(difference(79_200, 15, "duration", "down")?.text, ">100× faster");
+    assert.equal(difference(3600, 60, "duration", "down")?.text, "60× faster");
+  });
+
+  test("a relative change of more than ten times reads as new", () => {
+    assert.deepEqual(relative(86.94, "neither"), { trend: "up", tone: "neutral", text: "new", verdict: "changed" });
+    assert.equal(relative(4.2, "up")?.text, "+420%");
+  });
+});

@@ -17,6 +17,8 @@ const COMPACT_FROM = 10_000;
 const MINUTE = 60;
 const HOUR = 3600;
 const DAY = 86400;
+const FROM_NOTHING = 100;
+const NEW_AFTER = 10;
 
 function measured(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -111,6 +113,8 @@ export function difference(
   if (!before) return after ? moved(trend, better, "new") : null;
   const words = kind === "duration" ? (after < before ? "faster" : "slower") : after > before ? "more" : "less";
   const larger = Math.max(before, after) / Math.max(Math.min(before, after), 1e-9);
+  if (larger >= FROM_NOTHING && after > before) return moved(trend, better, "new");
+  if (larger >= FROM_NOTHING && after > 0) return moved(trend, better, `>${FROM_NOTHING}× ${words}`);
   if (larger >= 2 && after > 0) return moved(trend, better, `${larger < 10 ? larger.toFixed(1) : counted(larger)}× ${words}`);
   return moved(trend, better, `${Math.round((Math.abs(after - before) / before) * 100)}% ${words}`);
 }
@@ -135,6 +139,7 @@ export function relative(ratio: number | null | undefined, better: Better): Chan
   if (!measured(ratio)) return null;
   const rounded = Math.round(ratio * 100);
   const trend: Trend = rounded > 0 ? "up" : rounded < 0 ? "down" : "flat";
+  if (ratio >= NEW_AFTER) return moved(trend, better, "new");
   return moved(trend, better, `${signed(rounded)}${Math.abs(rounded)}%`);
 }
 
