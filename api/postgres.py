@@ -438,7 +438,8 @@ class PostgresTicketDesk:
                     "SELECT ticket_id::text, title, priority, status, requester_id, assignee_id, created_at, "
                     "updated_at FROM tickets WHERE (NOT %s OR status <> 'RESOLVED') "
                     "AND (%s::text IS NULL OR assignee_id = %s) AND requester_id !~ %s "
-                    "ORDER BY created_at LIMIT %s",
+                    "ORDER BY status = 'RESOLVED', CASE WHEN status <> 'RESOLVED' THEN created_at END, "
+                    "created_at DESC LIMIT %s",
                     (open_only, assignee_id, assignee_id, TestAccounts.PATTERN, limit),
                 )
             ).fetchall()
