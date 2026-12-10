@@ -524,6 +524,8 @@ async def handle(message: Any, actor: UserContext, ops: Operations) -> dict[str,
     request_id, method, params = message.get("id"), message["method"], message.get("params") or {}
     if request_id is None:
         return None
+    if not isinstance(params, dict):
+        return _error(request_id, INVALID_PARAMS, "params must be an object")
     if method == "initialize":
         asked = params.get("protocolVersion")
         version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
@@ -535,8 +537,10 @@ async def handle(message: Any, actor: UserContext, ops: Operations) -> dict[str,
     if method == "tools/list":
         return _reply(request_id, {"tools": [tool.describe() for tool in TOOLS]})
     if method == "tools/call":
-        name = params.get("name")
-        if name not in BY_NAME:
+        name, arguments = params.get("name"), params.get("arguments") or {}
+        if not isinstance(name, str) or name not in BY_NAME:
             return _error(request_id, INVALID_PARAMS, f"Unknown tool: {name}")
-        return _reply(request_id, await call_tool(name, params.get("arguments") or {}, actor, ops))
+        if not isinstance(arguments, dict):
+            return _error(request_id, INVALID_PARAMS, "arguments must be an object")
+        return _reply(request_id, await call_tool(name, arguments, actor, ops))
     return _error(request_id, METHOD_NOT_FOUND, f"Method not found: {method}")

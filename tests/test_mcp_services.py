@@ -464,3 +464,21 @@ async def test_the_instructions_name_every_area_the_tools_cover() -> None:
     instructions = (await rpc("initialize", {"protocolVersion": "2025-06-18"}))["result"]["instructions"]
     for area in ("tickets", "knowledge base", "access", "governance", "audit trail", "alerts", "notification"):
         assert area in instructions
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("tools/call", {"name": "find_people", "arguments": ["finance"]}),
+        ("tools/call", {"name": "find_people", "arguments": "finance"}),
+        ("tools/call", "x"),
+        ("tools/call", ["whoami"]),
+        ("tools/call", {"name": ["whoami"]}),
+        ("initialize", "x"),
+    ],
+)
+async def test_malformed_params_get_an_invalid_params_error_not_a_crash(method: str, params: Any) -> None:
+    message = {"jsonrpc": "2.0", "id": 9, "method": method, "params": params}
+    reply = await services.handle(message, DAVE, FakeOperations())
+    assert reply["id"] == 9
+    assert reply["error"]["code"] == -32602
