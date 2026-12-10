@@ -82,6 +82,7 @@ include = [
     "common/passwords.py",
     "notify/routing.py",
     "notify/render.py",
+    "governance/inbox.py",
 ]
 fail_under = 100
 show_missing = true
