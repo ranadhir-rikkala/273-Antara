@@ -1,8 +1,9 @@
 import {
-  ArrowLeftIcon, BotIcon, CalendarClockIcon, CheckCheckIcon, ClipboardCheckIcon, DownloadIcon, GitCompareArrowsIcon, PlayIcon, PlusIcon,
+  ArrowLeftIcon, BotIcon, CalendarClockIcon, CheckCheckIcon, ClipboardCheckIcon, GitCompareArrowsIcon, PlayIcon, PlusIcon,
   ScrollTextIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { AuditTrail } from "@/components/audit/audit-trail";
 import { Empty, ErrorText, Filter, List, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { api, apiBlob, postJson } from "@/lib/api";
+import { api, postJson } from "@/lib/api";
 import { DATE_TIME, minutesAgo } from "@/lib/antara";
 import { usePolled, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -86,7 +87,6 @@ type ReviewItem = {
   outcome: string | null;
   can_decide: boolean;
 };
-type AuditRow = { audit_id: number; actor_id: string; action: string; detail: Record<string, unknown>; created_at: string };
 
 const SEVERITY_TONE: Record<Severity, Tone> = { high: "bad", medium: "warn", low: "" };
 const SEVERITY_BAR: Record<Severity, string> = { high: "bg-destructive", medium: "bg-waiting", low: "bg-primary/40" };
@@ -692,70 +692,6 @@ function ReviewRow({ item, picked, busy, onPick, onKeep }: { item: ReviewItem; p
       )}
     </li>
   );
-}
-
-function AuditTrail() {
-  const [days, setDays] = useState<"7" | "30" | "90">("30");
-  const { data, error } = usePolled(() => api<AuditRow[]>(`/governance/audit?days=${days}`), [days]);
-  const [problem, setProblem] = useState<string | null>(null);
-  const download = async () => {
-    setProblem(null);
-    try {
-      const blob = await apiBlob(`/governance/audit.csv?days=${days}`);
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `antara-governance-audit-${days}d.csv`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    } catch (failure) {
-      setProblem((failure as Error).message);
-    }
-  };
-  return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-muted-foreground text-sm">Every recommendation, review decision and access change, newest first.</p>
-        <div className="flex items-center gap-2">
-          <Filter value={days} onChange={setDays} options={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} />
-          <Button size="sm" variant="outline" className="rounded-full" onClick={download}><DownloadIcon /> Export CSV</Button>
-        </div>
-      </div>
-      <ErrorText>{error || problem}</ErrorText>
-      {data && !data.length ? (
-        <Empty title="Nothing in this window" icon={ScrollTextIcon}>Governance and access events appear here as they happen.</Empty>
-      ) : (
-        <div className="bg-card overflow-x-auto rounded-2xl border">
-          <table className="w-full text-sm">
-            <thead className="text-muted-foreground border-b text-start text-xs">
-              <tr>
-                <th className="px-4 py-2.5 text-start font-medium">When</th>
-                <th className="px-4 py-2.5 text-start font-medium">Who</th>
-                <th className="px-4 py-2.5 text-start font-medium">What</th>
-                <th className="px-4 py-2.5 text-start font-medium">Detail</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {(data || []).slice(0, 300).map((row) => (
-                <tr key={row.audit_id}>
-                  <td className="text-faint px-4 py-2 whitespace-nowrap tabular-nums">{when(row.created_at)}</td>
-                  <td className="px-4 py-2 whitespace-nowrap">{row.actor_id}</td>
-                  <td className="px-4 py-2 whitespace-nowrap"><code className="text-xs">{row.action}</code></td>
-                  <td className="text-muted-foreground max-w-md truncate px-4 py-2 text-xs">{auditDetail(row.detail)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function auditDetail(detail: Record<string, unknown>): string {
-  return Object.entries(detail || {})
-    .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
-    .map(([key, value]) => `${key}: ${value}`)
-    .join(" · ");
 }
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {
