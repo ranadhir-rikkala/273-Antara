@@ -2,6 +2,7 @@ import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, Clock3Icon, CornerDownRig
 import { useEffect, useState } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DATE_TIME } from "@/lib/antara";
+import { holderNow } from "@/lib/approvals";
 import { cn } from "@/lib/utils";
 
 export type ChainStep = {
@@ -40,7 +41,6 @@ export type ChainEvent = {
 export type ChainView = { steps: ChainStep[]; events: ChainEvent[] };
 
 const KIND_LABEL: Record<string, string> = { manager: "Manager", owner: "Resource owner", "security-lead": "Security lead" };
-const GROUP_LABEL: Record<string, string> = { "security-leads": "Security leads", managers: "Managers" };
 
 type Look = { icon: LucideIcon; dot: string; text: string; word: string };
 const LOOKS: Record<string, Look> = {
@@ -55,7 +55,8 @@ const LOOKS: Record<string, Look> = {
 const lookOf = (status: string) => LOOKS[status] ?? LOOKS.WAITING;
 
 export function holderName(step: ChainStep): string {
-  return step.approver_id ? step.approver_name || step.approver_id : GROUP_LABEL[step.approver_group || ""] || step.approver_group || "Approvers";
+  const name = holderNow(step);
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 const when = (iso?: string | null) => (iso ? DATE_TIME.format(new Date(iso)) : "");

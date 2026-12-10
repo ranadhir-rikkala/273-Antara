@@ -1,14 +1,16 @@
-import { KeyRoundIcon, PlaneIcon, UserCogIcon } from "lucide-react";
-import { useState } from "react";
+import { BriefcaseIcon, HourglassIcon, KeyRoundIcon, PlaneIcon, TimerIcon, UserCogIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ApprovalHistory, ApprovalStepper, currentStep, SlaCountdown, type ChainView } from "@/components/approval-timeline";
-import { Num, RiskMark, StatusIcon } from "@/components/num";
+import { Num, RiskMark, toneText } from "@/components/num";
 import { Empty, ErrorText, Page, PageHeader, StatusBadge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
 import { DATE_TIME, leaseText } from "@/lib/antara";
+import { holderNow, leaseBody, leaseChoices, peerLine, slaHours, type Peers } from "@/lib/approvals";
 import { remaining } from "@/lib/numerals";
 import { usePolled, useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export type Approval = {
   approval_id: string;
@@ -18,6 +20,11 @@ export type Approval = {
   reason?: string | null;
   created_at?: string | null;
   lasts_seconds?: number | null;
+  cap_seconds?: number | null;
+  requested_seconds?: number | null;
+  requester?: { name: string; title?: string | null; department?: string | null } | null;
+  holds?: { role: string; expires_at?: string | null }[];
+  peers?: Peers | null;
   escalated?: boolean;
   approver_id?: string | null;
   approver_group?: string | null;
@@ -53,14 +60,38 @@ export function waitedSeconds(created: string | null | undefined, now = Date.now
   return created ? Math.max(0, (now - new Date(created).getTime()) / 1000) : null;
 }
 
+let slaRequest: Promise<number> | null = null;
+
+export function useApprovalSla(): number | null {
+  const [sla, setSla] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    slaRequest ??= api<{ step_sla_seconds: number }>("/approvals/policy").then(
+      (policy) => policy.step_sla_seconds,
+      () => {
+        slaRequest = null;
+        return APPROVAL_SLA_SECONDS;
+      },
+    );
+    slaRequest.then((value) => live && setSla(value));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return sla;
+}
+
 export function Waited({ created }: { created: string | null | undefined }) {
+  const sla = useApprovalSla();
   const waited = waitedSeconds(created);
   if (waited == null) return null;
-  const deadline = remaining(APPROVAL_SLA_SECONDS - waited, APPROVAL_SLA_SECONDS / 4);
+  const deadline = sla ? remaining(sla - waited, sla / 4) : null;
+  const tone = deadline && deadline.tone !== "good" ? deadline.tone : "neutral";
+  const label = deadline?.state === "breached" ? "Past the approval SLA" : deadline?.state === "soon" ? "Approval SLA ends soon" : "Waiting";
   return (
-    <span className="inline-flex items-center gap-1" title={`Decide within ${APPROVAL_SLA_SECONDS / 3600} h`}>
-      <StatusIcon tone={deadline.tone} label={deadline.state === "breached" ? "Past the approval SLA" : deadline.label} />
-      Waiting <Num value={waited} kind="duration" tone={deadline.tone} />
+    <span className="inline-flex items-center gap-1" title={sla ? `Decide within ${slaHours(sla)}` : undefined}>
+      <HourglassIcon className={cn("size-3.5 shrink-0", toneText(tone))} role="img" aria-label={label} />
+      Waiting <Num value={waited} kind="duration" tone={tone === "neutral" ? undefined : tone} />
     </span>
   );
 }
@@ -112,9 +143,8 @@ function StepBadge({ step, total }: { step?: number | null; total?: number | nul
 
 function ApprovalCard({ item }: { item: Approval }) {
   const { refresh } = useSession();
-  const maxDays = (item.lasts_seconds || 0) >= 2 * 86400 ? Math.floor((item.lasts_seconds || 0) / 86400) : 0;
-  const choices = [...new Set([1, 7, 14, 30, maxDays].filter((days) => days && days <= maxDays))].sort((a, b) => a - b);
-  const [days, setDays] = useState(String(maxDays));
+  const choices = leaseChoices(item.lasts_seconds);
+  const [lease, setLease] = useState(String(item.lasts_seconds || ""));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -125,7 +155,7 @@ function ApprovalCard({ item }: { item: Approval }) {
     setProblem(null);
     try {
       const choice: Record<string, unknown> = { approved, comment: note.trim() };
-      if (approved && maxDays) choice.days = Number(days);
+      if (approved && choices.length) Object.assign(choice, leaseBody(Number(lease)));
       await postJson(`/approvals/${item.approval_id}/decision`, choice);
       refresh();
     } catch (failure) {
@@ -142,19 +172,14 @@ function ApprovalCard({ item }: { item: Approval }) {
         </span>
         <div className="min-w-0 flex-1 space-y-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="font-semibold">{item.requester_id} wants {item.role} access to {item.target || item.system}</h3>
+            <h3 className="font-semibold">{item.requester?.name || item.requester_id} wants {item.role} access to {item.target || item.system}</h3>
             {item.risk && <RiskMark level={item.risk} />}
             <StepBadge step={item.step} total={item.total} />
             {item.escalated && <StatusBadge tone="warn">escalated</StatusBadge>}
           </div>
           {item.chain && item.chain.steps.length > 1 && <ApprovalStepper chain={item.chain} />}
-          {item.route_note && (
-            <p className="text-muted-foreground text-xs">
-              {item.approver_id ? `Routed to ${item.approver_id}` : `Routed to ${item.approver_group || "managers"}`}
-              {" · "}
-              {item.route_note}
-            </p>
-          )}
+          <RequesterContext item={item} />
+          <RoutedTo item={item} />
           {item.reason ? (
             <blockquote className="text-muted-foreground border-s-2 ps-3 text-sm leading-relaxed">{item.reason}</blockquote>
           ) : (
@@ -163,6 +188,11 @@ function ApprovalCard({ item }: { item: Approval }) {
           <p className="text-faint flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             {step?.due_at ? <SlaCountdown step={step} /> : <Waited created={item.created_at} />}
             {item.lasts_seconds ? <span>If approved, access lasts {leaseText(item.lasts_seconds)} and is then removed automatically</span> : null}
+            {item.requested_seconds && item.cap_seconds && item.requested_seconds > item.cap_seconds ? (
+              <span>
+                Asked for {leaseText(item.requested_seconds)}; policy allows {leaseText(item.cap_seconds)}
+              </span>
+            ) : null}
           </p>
           {item.chain && <ApprovalHistory chain={item.chain} requester={item.requester_id} requestedAt={item.created_at} />}
         </div>
@@ -176,14 +206,17 @@ function ApprovalCard({ item }: { item: Approval }) {
           placeholder="Note to the requester (say why if you deny)"
           aria-label="Note to the requester"
         />
-        {maxDays > 0 && (
-          <Select value={days} onValueChange={setDays}>
-            <SelectTrigger className="lease h-9 w-32 rounded-full" aria-label="Approve for">
+        {choices.length > 1 && (
+          <Select value={lease} onValueChange={setLease}>
+            <SelectTrigger className="lease h-9 w-40 rounded-full" aria-label="Approve for">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {choices.map((value) => (
-                <SelectItem key={value} value={String(value)}>for {value} day{value === 1 ? "" : "s"}</SelectItem>
+                <SelectItem key={value} value={String(value)}>
+                  for {leaseText(value)}
+                  {value === item.lasts_seconds ? " (as asked)" : ""}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -193,6 +226,59 @@ function ApprovalCard({ item }: { item: Approval }) {
         {problem && <ErrorText>{problem}</ErrorText>}
       </div>
     </article>
+  );
+}
+
+function RoutedTo({ item }: { item: Approval }) {
+  const step = currentStep(item.chain);
+  const moved = !!step && (step.escalation_level || 0) > 0;
+  if (!step && !item.route_note) return null;
+  const first = step?.approver_name || step?.approver_id || item.approver_group || "the first approver";
+  const now = step ? holderNow(step) : item.approver_id || item.approver_group || "managers";
+  return (
+    <p className="text-muted-foreground text-xs">
+      {moved ? (
+        <>
+          <span className="text-waiting font-medium">Escalated to {now}</span> · {first} did not decide in time
+        </>
+      ) : (
+        <>
+          Routed to {now}
+          {item.route_note ? ` · ${item.route_note}` : ""}
+        </>
+      )}
+    </p>
+  );
+}
+
+type Fact = { key: string; icon: LucideIcon; text: string; strong?: boolean };
+
+function requesterFacts(item: Approval): Fact[] {
+  const facts: Fact[] = [];
+  if (item.lasts_seconds) facts.push({ key: "lease", icon: TimerIcon, text: `${item.requested_seconds ? "Asked for" : "Lasts"} ${leaseText(item.lasts_seconds)}`, strong: true });
+  const who = [item.requester?.title, item.requester?.department].filter(Boolean).join(" · ");
+  if (who) facts.push({ key: "who", icon: BriefcaseIcon, text: who });
+  if (item.holds) {
+    const held = item.holds.map((grant) => `${grant.role} ${grant.expires_at ? `until ${DATE_TIME.format(new Date(grant.expires_at))}` : "with no end date"}`);
+    facts.push({ key: "holds", icon: KeyRoundIcon, text: held.length ? `Already holds ${held.join(" and ")}` : "No current access to it", strong: held.length > 0 });
+  }
+  const peers = peerLine(item.peers, item.role);
+  if (peers) facts.push({ key: "peers", icon: UsersIcon, text: peers });
+  return facts;
+}
+
+function RequesterContext({ item }: { item: Approval }) {
+  const facts = requesterFacts(item);
+  if (!facts.length) return null;
+  return (
+    <ul className="context bg-muted/40 grid gap-x-5 gap-y-1.5 rounded-xl border px-3.5 py-2.5 text-xs sm:grid-cols-2" aria-label="About this request">
+      {facts.map((fact) => (
+        <li key={fact.key} className={cn("flex items-center gap-1.5", fact.strong ? "text-foreground" : "text-muted-foreground")}>
+          <fact.icon className="text-faint size-3.5 shrink-0" aria-hidden />
+          {fact.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
