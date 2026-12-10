@@ -856,10 +856,12 @@ async def test_verifying_asks_the_real_system() -> None:
         "principal": PRINCIPAL,
         "role": "write",
         "live": True,
+        "checked_at": records.checked_at,
     }
     assert (await services.verify_access("g-1", {"gcs": FakeConnector(live=False)}, records))["live"] is False
     assert await services.verify_access("g-1", {}, records) is None
     assert await services.verify_access("g-unknown", {"gcs": FakeConnector()}, records) is None
+    assert records.checks == [("g-1", True), ("g-1", False)]
 
 
 PROD_READS = BirthrightPolicy("finance-prod", "prod-db", "read", department="Finance", description="Ledger checks")

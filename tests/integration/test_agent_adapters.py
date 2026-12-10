@@ -246,3 +246,11 @@ async def test_a_provisioned_grant_is_found_and_a_shared_binding_is_noticed(db) 
     async with db.connection() as conn:
         await conn.execute("UPDATE access_grants SET revoked_at = now() WHERE grant_id::text = %s", (ids[1],))
     assert await records.still_needed_by(first) is None
+    stamp = await records.checked(ids[0], False)
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                "SELECT verified_at, verified_live FROM access_grants WHERE grant_id::text = %s", (ids[0],)
+            )
+        ).fetchone()
+    assert (row[0].isoformat(), row[1]) == (stamp, False)
