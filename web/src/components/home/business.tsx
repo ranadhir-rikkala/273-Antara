@@ -3,7 +3,7 @@ import { Delta, Num } from "@/components/num";
 import { AdoptionTrend, BeforeAfter, DeflectionTrend, ImpactProvider, useImpact } from "@/components/panes";
 import { KINDS, metric, shift, span, windowName, type Impact } from "@/components/panes/impact-data";
 import { useSession } from "@/lib/session";
-import { useApprovals } from "@/pages/approvals";
+import { useApprovals, useApprovalSla } from "@/pages/approvals";
 import { Band, Clear, Kpi, Loading, Pane, Rows, Strip } from "./frame";
 import { approvalItems } from "./team";
 
@@ -35,11 +35,12 @@ function Board() {
   const { has } = useSession();
   const { data } = useImpact();
   const { data: approvals } = useApprovals();
-  if (!data) return <Loading />;
+  const sla = useApprovalSla();
+  if (!data || !sla) return <Loading />;
   const worse = data.before_after.metrics.filter((item) => shift(item)?.tone === "bad");
   const mine = has("managers", "security-leads") ? approvals || [] : [];
   const actions = [
-    ...approvalItems(mine),
+    ...approvalItems(mine, sla),
     ...worse.map((item) => ({
       key: item.key,
       tone: "warn" as const,
