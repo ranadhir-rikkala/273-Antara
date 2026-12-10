@@ -8,7 +8,7 @@ import { metric, span, type Impact } from "./impact-data";
 function Figure({ label, value, children }: { label: string; value: ReactNode; children?: ReactNode }) {
   return (
     <div className="bg-card/60 flex min-w-0 flex-col gap-0.5 rounded-xl border px-3.5 py-3">
-      <dt className="text-muted-foreground truncate text-xs">{label}</dt>
+      <dt className="text-muted-foreground text-xs leading-4 text-balance">{label}</dt>
       <dd className="text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
       {children && <dd className="text-faint flex flex-wrap items-center gap-x-2 text-[11px]">{children}</dd>}
     </div>

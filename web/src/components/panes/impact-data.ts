@@ -41,7 +41,7 @@ export type Impact = {
 export type Settings = { window: ImpactWindow; minutesPerTicket: number; hourlyCost: number; headcount: number | null };
 
 export const IMPACT_GROUPS = ["managers", "security-leads", "operators", "executives", "auditors"];
-export const WINDOWS: [ImpactWindow, string][] = [["30d", "30 days"], ["90d", "90 days"]];
+export const WINDOWS: [ImpactWindow, string][] = [["30d", "30 days"], ["90d", "13 weeks"]];
 export const DAYS: Record<ImpactWindow, number> = { "30d": 30, "90d": 91 };
 export const DEFAULTS: Settings = { window: "90d", minutesPerTicket: 18, hourlyCost: 65, headcount: null };
 export const LIMITS = { minutesPerTicket: [0, 480], hourlyCost: [0, 1000], headcount: [1, 100000] } as const;

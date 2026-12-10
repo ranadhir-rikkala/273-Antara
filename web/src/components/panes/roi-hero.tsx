@@ -19,7 +19,7 @@ function sources(data: Impact): Part[] {
 function Figure({ label, value, item, was }: { label: string; value: ReactNode; item: Metric | undefined; was: string }) {
   return (
     <div className="bg-card/60 flex min-w-0 flex-col gap-1 rounded-xl border px-3.5 py-3">
-      <dt className="text-muted-foreground truncate text-xs">{label}</dt>
+      <dt className="text-muted-foreground min-h-8 text-xs leading-4 text-balance">{label}</dt>
       <dd className="text-3xl font-semibold tracking-tight">{value}</dd>
       <dd className="text-faint flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
         <Change item={item} />
