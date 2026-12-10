@@ -538,7 +538,7 @@
   },
   {
     "id": "access-without-duration-offers-an-hour",
-    "question": "I need write access to the production database for the billing migration",
+    "question": "I need read access to the corporate VPN for the billing migration",
     "user": "alice",
     "groups": "employees",
     "expect": {
