@@ -39,3 +39,4 @@ configMapGenerator:
       - ../sql/017_request_policy.sql
       - ../sql/018_kubernetes_workspace.sql
       - ../sql/019_alerts.sql
+      - ../sql/020_lifecycle.sql
