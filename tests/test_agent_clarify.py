@@ -125,6 +125,19 @@ async def test_an_approver_routed_request_asks_why_then_for_how_long() -> None:
     assert values(when) == [str(DAY), str(7 * DAY)]
 
 
+async def test_no_duration_is_asked_when_the_policy_allows_only_one() -> None:
+    request = GenerateRequest(
+        "I need write access to the production database for the billing migration",
+        [],
+        tool_names=["request_access"],
+        user=ALICE,
+    )
+    turn = await services.generate(request, FakeModel())
+    short = {"read": 180, "write": 120}
+    settled = await services.settle(turn, request, FakeDirectory(), FakeResources(CATALOG), short)
+    assert settled.tool_call is not None and "lease_seconds" not in settled.tool_call.arguments
+
+
 async def test_a_request_that_says_everything_goes_ahead_with_its_duration() -> None:
     question = "I need write access to the production database for the billing migration for 7 days"
     turn = await settle(question, {"lease_seconds": 99})

@@ -423,9 +423,10 @@ async def _next_access(
     if not str(args.get("reason") or "").strip():
         question = f"What do you need {resource.name} for? Your approver reads this."
         return asking(spec.name, "reason", question, args, request)
-    if not args.get("lease_seconds"):
+    durations = clarify.duration_options(caps[role])
+    if not args.get("lease_seconds") and len(durations) > 1:
         question = f"How long do you need {role} access to {resource.name}?"
-        return asking(spec.name, "lease_seconds", question, args, request, clarify.duration_options(caps[role]))
+        return asking(spec.name, "lease_seconds", question, args, request, durations)
     return ModelTurn(tool_call=call)
 
 
