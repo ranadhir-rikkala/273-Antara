@@ -110,6 +110,7 @@ class ApprovalSummary:
     requester_id: str
     target: str
     role: str
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -331,3 +332,100 @@ class AgentRunState:
 @dataclass
 class ReconcileReport:
     redriven: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BirthrightPolicy:
+    policy_id: str
+    resource_id: str
+    role: str
+    department: str = ""
+    group: str = ""
+    description: str = ""
+
+
+@dataclass
+class DirectoryAccount:
+    entry: DirectoryEntry
+    user_name: str = ""
+    external_id: str = ""
+    email: str = ""
+    given_name: str = ""
+    family_name: str = ""
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+@dataclass
+class PlannedGrant:
+    resource_id: str
+    name: str
+    role: str
+    why: str
+    risk: str = ""
+    live: bool = False
+    policy_id: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{self.role} on {self.name}"
+
+
+@dataclass
+class PlannedRevoke:
+    grant_id: str
+    system: str
+    role: str
+    why: str
+    live: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"{self.role} on {self.system}"
+
+
+@dataclass
+class LifecyclePlan:
+    kind: str
+    user_id: str
+    display_name: str
+    grants: list[PlannedGrant] = field(default_factory=list)
+    revokes: list[PlannedRevoke] = field(default_factory=list)
+    keeps: list[PlannedRevoke] = field(default_factory=list)
+    runs: list[AgentRunRequest] = field(default_factory=list)
+    cancels: int = 0
+    reroutes: int = 0
+    owed: int = 0
+    owned: list[str] = field(default_factory=list)
+    reports: list[str] = field(default_factory=list)
+    handover_to: str | None = None
+    handover_name: str = ""
+    disable: bool = False
+    overlap_seconds: int = 0
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class LifecycleRequest:
+    event_id: str
+    kind: str
+    user_id: str
+    actor_id: str
+    before: DirectoryEntry | None = None
+    overlap_seconds: int = 0
+
+
+@dataclass
+class LifecycleProgress:
+    request: LifecycleRequest
+    stage: str
+    results: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class LifecycleResult:
+    request: LifecycleRequest
+    plan: LifecyclePlan
+    granted: dict[str, str] = field(default_factory=dict)
+    removed: dict[str, str] = field(default_factory=dict)
+    seconds: float = 0.0

@@ -5,6 +5,7 @@ from typing import Any, Protocol
 from common.models import (
     ApprovalRoute,
     ApprovalSummary,
+    BirthrightPolicy,
     CachedAnswer,
     ChunkResult,
     DirectoryEntry,
@@ -81,6 +82,10 @@ class People(Protocol):
 
 class Resources(Protocol):
     async def all(self) -> list[Resource]: ...
+
+
+class Birthrights(Protocol):
+    async def all(self) -> list[BirthrightPolicy]: ...
 
 
 class AccessConnector(Protocol):

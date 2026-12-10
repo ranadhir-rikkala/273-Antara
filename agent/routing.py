@@ -1,4 +1,6 @@
-from common.models import ApprovalRoute, DirectoryEntry, Resource
+from collections.abc import Sequence
+
+from common.models import ApprovalRoute, BirthrightPolicy, DirectoryEntry, Resource
 from common.names import POLICY_APPROVER
 
 MANAGERS = "managers"
@@ -77,12 +79,60 @@ def _may_approve(requester: DirectoryEntry | None, manager: DirectoryEntry | Non
     )
 
 
+BIRTHRIGHT = "Birthright"
+
+
+def birthrights_for(person: DirectoryEntry | None, policies: Sequence[BirthrightPolicy]) -> list[BirthrightPolicy]:
+    if person is None or not person.active:
+        return []
+    return [
+        policy
+        for policy in policies
+        if (not policy.department or policy.department == person.department)
+        and (not policy.group or policy.group in person.groups)
+    ]
+
+
+def birthright(
+    person: DirectoryEntry | None, resource: Resource | None, role: str, policies: Sequence[BirthrightPolicy]
+) -> BirthrightPolicy | None:
+    if resource is None:
+        return None
+    return next(
+        (
+            policy
+            for policy in birthrights_for(person, policies)
+            if policy.resource_id == resource.resource_id and policy.role == role
+        ),
+        None,
+    )
+
+
+def _entitled(policy: BirthrightPolicy) -> str:
+    group = GROUP_LABELS.get(policy.group, policy.group)
+    if policy.department and policy.group:
+        return f"the {policy.department} department's {group}"
+    return f"the {policy.department} department" if policy.department else group
+
+
+def birthright_reason(policy: BirthrightPolicy) -> str:
+    reason = f"{BIRTHRIGHT} access for {_entitled(policy)}"
+    return f"{reason}: {policy.description}" if policy.description else reason
+
+
 def route_access(
-    requester: DirectoryEntry | None, manager: DirectoryEntry | None, resource: Resource | None, role: str
+    requester: DirectoryEntry | None,
+    manager: DirectoryEntry | None,
+    resource: Resource | None,
+    role: str,
+    entitlement: BirthrightPolicy | None = None,
 ) -> ApprovalRoute:
     risk = resource.risk if resource else "medium"
     resource_id = resource.resource_id if resource else None
     target = resource.name if resource else ""
+    if resource and entitlement:
+        note = f"{BIRTHRIGHT} access for {_entitled(entitlement)}, granted by policy."
+        return ApprovalRoute(None, POLICY, risk, resource_id, target, True, note)
     if resource and resource.auto_approve_read and role == "read" and risk == "low":
         note = f"Read access to {resource.name} is pre-approved by policy for low-risk systems."
         return ApprovalRoute(None, POLICY, risk, resource_id, target, True, note)

@@ -242,7 +242,8 @@ class PostgresApprovalStore:
             row = await (
                 await conn.execute(
                     f"UPDATE approvals SET {change} WHERE approval_id = %s AND status = 'PENDING' AND {only_if} "
-                    "RETURNING approval_id::text, requester_id, COALESCE(NULLIF(target, ''), system), role",
+                    "RETURNING approval_id::text, requester_id, COALESCE(NULLIF(target, ''), system), role, "
+                    "COALESCE(route_note, '')",
                     (approval_id,),
                 )
             ).fetchone()

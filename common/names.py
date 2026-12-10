@@ -17,6 +17,9 @@ class Workflows:
     ACCESS_LEASE = "AccessLeaseWorkflow"
     VERIFY_ACCESS = "VerifyAccessWorkflow"
     REVOKE_ACCESS = "RevokeAccessWorkflow"
+    JOINER = "JoinerWorkflow"
+    MOVER = "MoverWorkflow"
+    LEAVER = "LeaverWorkflow"
 
 
 class Activities:
@@ -43,6 +46,14 @@ class Activities:
     VERIFY_ACCESS = "verify_access"
     CHECK_ELIGIBILITY = "check_eligibility"
     ANSWER_CLARIFICATION = "answer_clarification"
+    PLAN_LIFECYCLE = "plan_lifecycle"
+    DISABLE_ACCOUNT = "disable_account"
+    CANCEL_REQUESTS = "cancel_requests"
+    REROUTE_APPROVALS = "reroute_approvals"
+    CONFIRM_REVOKES = "confirm_revokes"
+    HAND_OVER = "hand_over"
+    RECORD_PROGRESS = "record_lifecycle_progress"
+    FINISH_LIFECYCLE = "finish_lifecycle"
 
 
 class Signals:
