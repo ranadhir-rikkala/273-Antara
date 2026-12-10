@@ -33,4 +33,5 @@ def test_browse_questions_are_grouped_by_area() -> None:
 
 
 def test_the_demo_has_one_person_per_role() -> None:
-    assert [person["user"] for person in DATA["people"]] == ["alice", "bob", "sam", "dave", "carol", "erin"]
+    people = [person["user"] for person in DATA["people"]]
+    assert people == ["alice", "bob", "sam", "dave", "carol", "erin", "maya", "uma"]

@@ -52,6 +52,25 @@
       ],
       "role": "SRE",
       "can": "security runbooks, runs operations"
+    },
+    {
+      "user": "maya",
+      "groups": [
+        "executives",
+        "managers",
+        "employees"
+      ],
+      "role": "Executive",
+      "can": "sees business impact, approves her direct reports"
+    },
+    {
+      "user": "uma",
+      "groups": [
+        "auditors",
+        "employees"
+      ],
+      "role": "Auditor",
+      "can": "reads the audit trail and approval evidence"
     }
   ],
   "tiers": [
