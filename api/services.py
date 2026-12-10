@@ -644,7 +644,7 @@ def _ticket_status(row: dict[str, Any]) -> str:
     if row["status"] == "OPEN":
         return "Waiting on the service desk"
     if row["status"] == "IN_PROGRESS":
-        return f"With {row['assignee_id']}"
+        return f"With {row.get('assignee_name') or row['assignee_id']}"
     return row["status"].capitalize()
 
 

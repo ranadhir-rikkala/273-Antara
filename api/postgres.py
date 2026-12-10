@@ -363,9 +363,10 @@ class PostgresRequestLog:
             rows = await (
                 await conn.execute(
                     "SELECT t.ticket_id::text, t.title, t.status, t.created_at, t.updated_at, t.assignee_id, "
-                    "c.text, c.author_id FROM tickets t LEFT JOIN LATERAL (SELECT text, author_id "
+                    "c.text, c.author_id, u.display_name FROM tickets t LEFT JOIN LATERAL (SELECT text, author_id "
                     "FROM ticket_comments WHERE ticket_id = t.ticket_id "
                     "ORDER BY created_at DESC, comment_id DESC LIMIT 1) c ON true "
+                    "LEFT JOIN directory_users u ON u.user_id = t.assignee_id "
                     "WHERE t.requester_id = %s ORDER BY t.created_at DESC LIMIT %s",
                     (requester_id, limit),
                 )
@@ -379,6 +380,7 @@ class PostgresRequestLog:
             "assignee_id",
             "latest_reply",
             "latest_reply_by",
+            "assignee_name",
         )
         return [dict(zip(keys, row, strict=True)) for row in rows]
 

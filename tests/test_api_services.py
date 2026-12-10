@@ -499,6 +499,9 @@ async def test_a_ticket_someone_took_says_who_has_it_and_their_latest_reply() ->
 
     ticket = (await services.requests_for(ALICE, log, NoIncidents(), NOW))[0]
     assert (ticket["status"], ticket["detail"], ticket["open"]) == ("With sam", "Try the left port", True)
+    named = {**ticket_row("1a2b3c4d-0000", "Dock", "IN_PROGRESS", NOW, "sam"), "assignee_name": "Sam Diaz"}
+    shown = (await services.requests_for(ALICE, RequestLog([named], []), NoIncidents(), NOW))[0]
+    assert shown["status"] == "With Sam Diaz"
 
 
 async def test_the_latest_reply_on_my_requests_says_who_wrote_it() -> None:

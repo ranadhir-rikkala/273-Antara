@@ -5,6 +5,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { AuditTrail } from "@/components/audit/audit-trail";
 import { Empty, ErrorText, Filter, Hint, List, Metric, MetricStrip, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { usePeopleNames } from "@/components/person";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -437,6 +438,7 @@ function ProgressBar({ progress }: { progress: Progress }) {
 function Reviews({ reviews, canStart }: { reviews: Review[] | null; canStart: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const nameOf = usePeopleNames();
   if (openId) return <ReviewDetail reviewId={openId} onBack={() => setOpenId(null)} />;
   return (
     <div className="grid gap-4">
@@ -464,7 +466,7 @@ function Reviews({ reviews, canStart }: { reviews: Review[] | null; canStart: bo
                     <span>{review.department || "All departments"}</span>
                     <span className="inline-flex items-center gap-1"><CalendarClockIcon className="size-3" /> {review.status === "OPEN" ? "due" : "closed"} {when(review.status === "OPEN" ? review.deadline : review.closed_at)}</span>
                     <span>{review.auto_revoke ? "unreviewed access is revoked" : "unreviewed access is reported"}</span>
-                    <span>started by {review.created_by}</span>
+                    <span>started by {nameOf(review.created_by)}</span>
                   </p>
                 </div>
                 <ProgressBar progress={review.progress} />

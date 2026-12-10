@@ -27,6 +27,7 @@ async def test_a_requester_reads_their_own_tickets_newest_first(db) -> None:
     dock = tickets[1]
     assert (dock["status"], dock["assignee_id"], dock["latest_reply"]) == ("IN_PROGRESS", "sam", "latest reply")
     assert (tickets[0]["latest_reply_by"], dock["latest_reply_by"]) == (None, "sam")
+    assert (tickets[0]["assignee_name"], dock["assignee_name"]) == (None, "Sam Diaz")
     assert dock["updated_at"].tzinfo is not None
 
 

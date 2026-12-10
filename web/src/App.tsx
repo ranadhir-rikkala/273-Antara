@@ -414,14 +414,27 @@ function RefusedPerson() {
 function Identity() {
   const { config, identity, setIdentity, setSignInMessage } = useSession();
   const [liveRoles, setLiveRoles] = useState<Map<string, string>>(new Map());
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  const user = identity?.user;
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    api<{ people: { user_id: string; display_name: string }[] }>("/directory")
+      .then((view) => live && setNames(new Map(view.people.map((person) => [person.user_id, person.display_name]))))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [user]);
   if (!config || !identity) return null;
   const role = roleOf(identity.groups);
+  const name = names.get(identity.user);
   const trigger = (
     <button id="who" type="button" aria-label="Signed in as" className="hover:bg-foreground/[0.045] flex h-12 w-full items-center gap-2.5 rounded-xl px-1.5 text-start transition-colors">
       <Avatar name={identity.user} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{identity.user}</span>
-        <span className="text-faint block truncate text-xs">{role}</span>
+        <span className="block truncate text-sm font-medium">{name ?? identity.user}</span>
+        <span className="text-faint block truncate text-xs">{name ? `${identity.user} · ${role}` : role}</span>
       </span>
       <ChevronsUpDownIcon className="text-faint size-4" />
     </button>

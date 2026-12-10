@@ -2,6 +2,7 @@ import { HeadsetIcon, UserRoundIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { StatusIcon, toneText } from "@/components/num";
 import { ErrorText, Filter, Page, PageHeader, StatusBadge, type Tone } from "@/components/page";
+import { usePeopleNames } from "@/components/person";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
@@ -52,6 +53,7 @@ export function DeskPage() {
   const [show, setShow] = useState<"open" | "mine" | "all">("open");
   const [selected, setSelected] = useState<string | null>(null);
   const { data: tickets, error } = useDeskQueue(show);
+  const nameOf = usePeopleNames();
 
   return (
     <Page className="max-w-6xl">
@@ -81,9 +83,9 @@ export function DeskPage() {
                   </div>
                   <div className="text-faint flex flex-wrap gap-x-3 text-xs">
                     <span>{ticket.reference}</span>
-                    <span>{ticket.requester_id}</span>
+                    <span>{nameOf(ticket.requester_id)}</span>
                     <span>{ticket.priority} priority</span>
-                    {ticket.assignee_id && <span>with {ticket.assignee_id}</span>}
+                    {ticket.assignee_id && <span>with {nameOf(ticket.assignee_id)}</span>}
                     <Due ticket={ticket} />
                   </div>
                 </button>
@@ -108,6 +110,7 @@ export function DeskPage() {
 
 function TicketDetail({ ticketId }: { ticketId: string }) {
   const { identity, refresh } = useSession();
+  const nameOf = usePeopleNames();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -148,16 +151,16 @@ function TicketDetail({ ticketId }: { ticketId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <StatusBadge tone={DESK_TONE[ticket.status] || ""}>{DESK_STATUS[ticket.status] || ticket.status}</StatusBadge>
           {resolved ? (
-            <span className="text-muted-foreground">{ticket.assignee_id ? `Handled by ${ticket.assignee_id}` : ""}</span>
+            <span className="text-muted-foreground">{ticket.assignee_id ? `Handled by ${nameOf(ticket.assignee_id)}` : ""}</span>
           ) : (
             <Assignee ticket={ticket} busy={busy} onAssign={(assignee) => act(`/desk/tickets/${ticket.ticket_id}/assign`, { assignee })} />
           )}
         </div>
       </header>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-        <Bubble mine={false} author={ticket.requester_id} when={ticket.created_at}>{ticket.description || "No description"}</Bubble>
+        <Bubble mine={false} author={nameOf(ticket.requester_id)} when={ticket.created_at}>{ticket.description || "No description"}</Bubble>
         {(ticket.comments || []).map((comment, index) => (
-          <Bubble key={index} mine={comment.author_id === identity?.user} author={comment.author_id} when={comment.created_at}>{comment.text}</Bubble>
+          <Bubble key={index} mine={comment.author_id === identity?.user} author={nameOf(comment.author_id)} when={comment.created_at}>{comment.text}</Bubble>
         ))}
       </div>
       <footer className="space-y-3 border-t p-4">
@@ -195,6 +198,7 @@ const UNASSIGNED = "__queue__";
 /** Who holds the ticket: anyone on the desk, or nobody (back in the open queue). */
 function Assignee({ ticket, busy, onAssign }: { ticket: Ticket; busy: boolean; onAssign: (assignee: string | null) => void }) {
   const { data: agents } = usePolled(() => api<string[]>("/desk/agents"));
+  const nameOf = usePeopleNames();
   const options = [...new Set([...(agents || []), ...(ticket.assignee_id ? [ticket.assignee_id] : [])])].sort();
   return (
     <Select value={ticket.assignee_id ?? UNASSIGNED} onValueChange={(value) => onAssign(value === UNASSIGNED ? null : value)} disabled={busy}>
@@ -205,7 +209,7 @@ function Assignee({ ticket, busy, onAssign }: { ticket: Ticket; busy: boolean; o
       <SelectContent>
         <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
         {options.map((agent) => (
-          <SelectItem key={agent} value={agent}>Assigned to {agent}</SelectItem>
+          <SelectItem key={agent} value={agent}>Assigned to {nameOf(agent)}</SelectItem>
         ))}
       </SelectContent>
     </Select>
