@@ -85,6 +85,9 @@ APPROVAL_NOTICE = "approval"
 REQUEST_ACCESS = "request_access"
 APPROVALS_LINK = "#approvals"
 REQUESTS_LINK = "#requests"
+INCIDENT_NOTICE = "incident"
+INCIDENT_LINK = "#operations"
+INCIDENT_AUDIENCE = "operators"
 POLICY_BODY = (
     "Low-risk read access is pre-approved, so nobody had to sign off. The grant is on a lease and ends by itself."
 )
@@ -779,6 +782,20 @@ async def report_incident(
         reporter_count=count,
         system=system,
         latest_update=latest,
+    )
+
+
+async def announce_incident(result: IncidentResult, notifier: Notifier) -> None:
+    if not result.created:
+        return
+    problem = f"a problem with {result.system}" if result.system else "a problem"
+    await notifier.notify_group(
+        INCIDENT_AUDIENCE,
+        INCIDENT_NOTICE,
+        f"Incident opened: {result.title}",
+        f"People are reporting {problem}. Antara will add each new report to this incident.",
+        INCIDENT_LINK,
+        subject=result.incident_id,
     )
 
 

@@ -232,13 +232,15 @@ async def expire_approval_chain(request_id: str) -> None:
 @activity.defn(name=Activities.REPORT_INCIDENT)
 async def report_incident(report: IncidentReport) -> IncidentResult:
     async with model_session() as model:
-        return await services.report_incident(
+        result = await services.report_incident(
             report,
             model,
             PostgresIncidentUnitOfWork(await pool()),
             settings.incident_window_minutes,
             settings.incident_similarity,
         )
+    await services.announce_incident(result, PostgresNotifier(await pool()))
+    return result
 
 
 @activity.defn(name=Activities.CACHE_LOOKUP)

@@ -352,6 +352,30 @@ async def test_a_report_that_joins_an_incident_carries_its_latest_update() -> No
     assert second.latest_update == "Gateway restart under way."
 
 
+async def test_a_new_incident_is_announced_to_operators_and_a_joined_one_is_not() -> None:
+    notifier = FakeNotifier()
+    opened = IncidentResult("inc-1", "The VPN is down", created=True, reporter_count=1, system="vpn")
+    joined = replace(opened, created=False, reporter_count=2)
+    await services.announce_incident(opened, notifier)
+    await services.announce_incident(joined, notifier)
+    assert notifier.sent == [
+        (
+            "group:operators",
+            "incident",
+            "Incident opened: The VPN is down",
+            "People are reporting a problem with vpn. Antara will add each new report to this incident.",
+            "#operations",
+        )
+    ]
+    assert notifier.subjects == ["inc-1"]
+
+
+async def test_an_incident_with_no_known_system_is_announced_without_one() -> None:
+    notifier = FakeNotifier()
+    await services.announce_incident(IncidentResult("inc-2", "Printer jam", created=True, reporter_count=1), notifier)
+    assert notifier.sent[0][3] == "People are reporting a problem. Antara will add each new report to this incident."
+
+
 def test_groups_key_is_order_and_duplicate_insensitive() -> None:
     assert services.groups_key(["managers", "employees", "employees"]) == "employees,managers"
 
