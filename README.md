@@ -16,6 +16,8 @@ Later starts: `colima start --cpu 8 --memory 16`, then `scripts/local-cluster.sh
 
 ### Abstract
 
+**Live demo:** https://34-29-253-243.sslip.io (helpdesk), [/#operations](https://34-29-253-243.sslip.io/#operations) (operations console), [/signoz](https://34-29-253-243.sslip.io/signoz) (traces, metrics, logs). Running on Google Kubernetes Engine.
+
 Antara Sovereign AI provides a private RAG pipeline and an agentic harness built on top of it. Multiple document workers extract text, split it into sections, generate embeddings, and build a searchable index. The agentic harness uses this retrieval layer and private language models to answer questions and carry out permitted internal tasks.
 
 Everything runs on private compute within the organization’s network, including models, storage, Temporal, databases, logs, and backups. No documents, queries, or model outputs leave the network. Internet egress and external model APIs are disabled, and software and models are preloaded for offline operation.
