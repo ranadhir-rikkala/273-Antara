@@ -1,0 +1,24 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 210
+actor "Carol\n(manager)" as C
+participant "Her AI assistant\n(MCP client)" as AI
+participant "Antara /mcp\n(48 tools)" as M
+participant "Same services\nas the web app" as S
+database "Audit log" as AU
+C -> AI : "What's waiting for me? Approve Leo's request."
+AI -> M : tools/list
+M --> AI : whoami, find_people, request_access, decide_approval, …
+AI -> M : list_approvals() as carol
+M -> S : RBAC: carol's queue only
+S --> M : 1 approval
+AI -> M : decide_approval(id, "approve")
+M -> S : same rules: not self-approval, right approver
+S -> AU : "approved by carol via MCP"
+S --> M : granted on BigQuery dataset
+M --> AI : result text (from the tool, not the model)
+AI --> C : "Done. Leo has read on prod_db."
+note over AI,M : Antara never calls out. But what Carol's assistant reads\ngoes to its model provider: an opt-in door, see §9.4
+@enduml

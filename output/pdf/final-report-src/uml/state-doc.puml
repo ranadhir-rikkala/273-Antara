@@ -1,0 +1,20 @@
+@startuml
+!include style.iuml
+left to right direction
+hide empty description
+skinparam ArrowFontSize 11
+state PENDING
+state PROCESSING
+state READY #DCFCE7
+state FAILED #FEE2E2
+state DELETING
+state DELETED #F1F5F9
+[*] --> PENDING : upload ≤ 5 MB
+PENDING --> PROCESSING : IngestWorkflow
+PROCESSING --> READY : publish chunks + vectors (atomic)
+PROCESSING --> FAILED : retries exhausted
+FAILED --> PROCESSING : reconciler re-runs
+READY --> PROCESSING : reconciler: vectors missing
+READY --> DELETING : delete
+DELETING --> DELETED : purge file, vectors, cache
+@enduml

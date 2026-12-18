@@ -1,0 +1,32 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 210
+actor "Frank\n(finance)" as F
+participant "API" as A
+participant "AgentRunWorkflow\n(agent queue)" as WF
+actor "Grace\n(manager)" as M
+participant "Tools worker" as TW
+participant "Google Cloud IAM\n(real bucket policy)" as IAM
+participant "AccessLeaseWorkflow" as L
+F -> A : "I need read on finance-reports for 1 hour"
+A -> WF : start (202)
+WF -> WF : eligibility (who may ask), risk → route
+WF -> M : notify: approval waiting
+note right of WF : durable wait: survives pod and node restarts\nescalates to security leads after 2 min, expires after 24 h
+M -> A : Approve
+A -> WF : signal approve (exactly one of two\nconcurrent approvals wins: 202 / 409)
+WF -> TW : grant (idempotency key)
+TW -> IAM : getIamPolicy → add binding → setIamPolicy(etag)
+IAM --> TW : ok (on etag conflict: re-read, retry)
+TW -> IAM : testIamPermissions as persona-frank
+IAM --> TW : storage.objects.get = yes
+WF -> L : start lease (ends in 1 h)
+WF --> F : "Granted, ends 4:12 PM" (text from the tool result)
+...1 hour later (durable timer, survives worker kill)...
+L -> TW : revoke (idempotent)
+TW -> IAM : remove binding
+TW -> IAM : testIamPermissions → no
+L --> F : "Your access ended"
+@enduml

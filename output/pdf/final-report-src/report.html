@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Antara Sovereign AI: Product and architecture report</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="cover">
+  <div class="brand"><i></i> ANTARA</div>
+  <h1>Antara Sovereign AI</h1>
+  <div class="sub">One private AI for the IT helpdesk, the access desk and the security team</div>
+  <p class="lede">A product and architecture report covering business, user, revenue and technical views. It walks through the workflows Antara makes easier, the distributed-systems design behind them, how it compares with existing products, and how it would serve an Indian government department. Every screen in this report is a screenshot of the live deployment on Google Kubernetes Engine.</p>
+  <div class="team">
+    <div><b>Manoj</b>mgm152002<br>API, identity and data</div>
+    <div><b>Ranadhir</b>ranadhir-rikkala<br>Ingestion and indexing</div>
+    <div><b>Vinayak</b>vsh2504<br>Agent, RAG and tools</div>
+    <div><b>Prajval</b>prajvalsudhir<br>Deployment and operations</div>
+  </div>
+  <div class="meta">
+    <div><b>LIVE DEPLOYMENT</b>https://34-29-253-243.sslip.io<br>GKE regional cluster <span class="mono">antara-273-gke</span>, us-central1</div>
+    <div><b>COURSE</b>CMPE 273 Enterprise Distributed Systems, Fall 2026<br>San José State University · Group 5 · Prof. Rakesh Ranjan</div>
+    <div><b>SOURCE</b>github.com/ranadhir-rikkala/273-Antara<br>Evidence from main at commit 93c4608</div>
+    <div><b>DATE</b>December 11, 2026<br>Demo video: output/demo/antara-demo-v3.mp4</div>
+  </div>
+</div>
+
+<section>
+<div class="abstract">
+<p><b>Abstract</b>: Companies want an AI service desk but cannot send internal policies, people data and access decisions to a hosted model. Antara Sovereign AI is a private service desk that runs entirely inside the customer's Kubernetes cluster. It answers questions only from documents the asker may read, files and routes access requests, grants and revokes access on the real cloud provider, moves access when people join, change teams or leave, folds duplicate incident reports into one incident, and exposes all of it as tools to AI assistants over the Model Context Protocol. Underneath, it is a distributed system: a FastAPI admission tier with backpressure, Temporal durable workflows on separate task queues, pull-based workers scaled by KEDA on queue backlog, PostgreSQL with pgvector for permission-filtered retrieval, a model gateway in front of local Ollama models, a reconciler that repairs drift, and OpenTelemetry tracing into an in-cluster SigNoz. A default-deny network policy blocks the internet except for three explicit doors. Measured on the team's cluster, a killed worker's question still completes, a 30-second model outage only delays an answer, a corrupted index is repaired in 28 s, and a flood of 200 uploads and 50 questions scales workers from 1 to 4 with zero failed requests.</p>
+<p><b>Keywords</b>: sovereign AI, retrieval-augmented generation, durable workflows, Temporal, Kubernetes, KEDA, backpressure, identity governance, joiner-mover-leaver, Model Context Protocol, data sovereignty.</p>
+</div>
+
+<h2>Contents</h2>
+<div class="toc">
+  <div><span>1</span>Executive summary</div>
+  <div><span>2</span>The problem</div>
+  <div><span>3</span>Meet Antara</div>
+  <div><span>4</span>Four perspectives: user, business, revenue, technical</div>
+  <div><span>5</span>Workflows made easier, with screens</div>
+  <div><span>6</span>System architecture</div>
+  <div><span>7</span>Distributed-systems design</div>
+  <div><span>8</span>Behaviour in UML: sequence and state diagrams</div>
+  <div><span>9</span>Security, privacy and trust</div>
+  <div><span>10</span>AI system card</div>
+  <div><span>11</span>Market, competition and moat</div>
+  <div><span>12</span>Government use case: India</div>
+  <div><span>13</span>Evaluation and results</div>
+  <div><span>14</span>Challenges, limitations and future work</div>
+  <div><span>15</span>Team and ownership</div>
+  <div><span>R</span>References</div>
+</div>
+
+<h2>How to read this report</h2>
+<table>
+<thead><tr><th style="width:28%">If you are…</th><th>Read</th></tr></thead>
+<tbody>
+<tr><td><b>Grading the distributed-systems design</b></td><td>§6 architecture, §7 mechanisms and trade-offs, §8 sequence diagrams, §13 measured results</td></tr>
+<tr><td><b>Evaluating the product</b></td><td>§1 summary, §3 what it is, §5 workflows with screens, §11 competition and moat</td></tr>
+<tr><td><b>Thinking about adoption or funding</b></td><td>§4.2 business impact, §4.3 revenue model, §12 government use case</td></tr>
+<tr><td><b>Reviewing security</b></td><td>§9 data boundary and the three explicit doors, §10 AI system card</td></tr>
+</tbody>
+</table>
+<p class="small">Numbers come from <span class="mono">docs/RESULTS.md</span> (measured on the team's two-node cluster) and from the live product's Insights page. Insights uses a demo company with backfilled history, which the product itself labels; treat those as illustrations of what is measured, not customer results.</p>
+</section>
+
+<section class="chapter">
+<h1><span class="n">1</span>Executive summary</h1>
+<p><b>The problem.</b> Every company runs on three queues: the IT helpdesk, access requests and security incidents. All three are slow. Answers already sit in documents nobody can find. Access requests bounce through email and are rarely taken back. When people change teams, old access quietly follows them. One outage turns into a pile of duplicate tickets. AI could fix this, but most AI assistants run in someone else's cloud, and companies will not send their runbooks, people data and access decisions there.</p>
+<p><b>The product.</b> Antara is one private AI for all three queues. It runs entirely inside the customer's own Kubernetes cluster: models, documents, vectors, workflows, logs and backups. It answers from the company's own documents, only those the asker may read, and cites every claim. It files access requests in the person's own words, routes them to the right approver, grants the access on the real system (Google Cloud IAM in our deployment), proves the grant with the provider's own check, and takes it back when the lease ends. It moves access when people join, move or leave, merges duplicate incident reports, notifies Slack, and gives every role its own view.</p>
+<p><b>The engineering.</b> Every multi-step action is a Temporal durable workflow. Workers pull from separate queues and KEDA scales each on its own backlog. The API and the model gateway push back with HTTP 429 instead of falling over. Permission filters run inside the vector search, so a restricted passage is never a candidate. A reconciler repairs stuck documents and cloud drift. One OpenTelemetry trace follows a question through every hop.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="v">3 s</div><div class="l">for a replacement agent pod after a kill; the question still finishes</div></div>
+  <div class="tile"><div class="v">0 / 91</div><div class="l">page requests failed while a node was hard-stopped</div></div>
+  <div class="tile"><div class="v">1 → 4</div><div class="l">ingest pods under a 200-upload flood, 0 failed, 429s instead of crashes</div></div>
+  <div class="tile"><div class="v">28 s</div><div class="l">for the reconciler to repair a corrupted search index on its own</div></div>
+  <div class="tile"><div class="v">4 / 4</div><div class="l">egress probes (OpenAI, Anthropic, Hugging Face, 1.1.1.1) refused</div></div>
+  <div class="tile"><div class="v">38 h → 15 s</div><div class="l">median time to access in the demo company (Insights page)</div></div>
+</div>
+
+<h2>What the professor approved, and where it is shown</h2>
+<table class="tight">
+<thead><tr><th style="width:4%">#</th><th style="width:27%">Promise</th><th style="width:35%">Mechanism</th><th>Live proof</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><b>Async service-to-service messaging</b></td><td>API starts a workflow on a Temporal task queue, replies 202 with a run id</td><td>Any question: 202 at once, answer arrives by polling</td></tr>
+<tr><td>2</td><td><b>Independent scaling</b></td><td>KEDA ScaledObject per worker queue</td><td>Flood: ingest 1 → 4, agent 1 → 3</td></tr>
+<tr><td>3</td><td><b>Load balancing</b></td><td>Pull-based competing consumers; two API replicas behind Traefik</td><td>Flood: API 429s split 26 / 7 across replicas</td></tr>
+<tr><td>4</td><td><b>Backpressure</b></td><td>API admission gates and gateway concurrency caps return 429 + Retry-After</td><td>33 uploads refused, 907 model-busy 429s retried, 0 failed</td></tr>
+<tr><td>5</td><td><b>Reliable messaging</b></td><td>Approval decisions are workflow signals; the wait is durable</td><td>Pending approval survives a whole-node restart</td></tr>
+<tr><td>6</td><td><b>Retries</b></td><td>Fast retry policy for chat; patient (30 min, heartbeats) for embedding</td><td>30 s model outage: answer in ~37 s, no error</td></tr>
+<tr><td>7</td><td><b>Failure recovery</b></td><td>Workflow history replays on another pod; two copies of every service</td><td>Kill the worker answering a question: it still completes</td></tr>
+<tr><td>8</td><td><b>State reconciliation</b></td><td>Reconciler every 30 s: stuck documents, missing vectors, cloud drift</td><td>Corrupted index repaired in 28 s; console grant removed</td></tr>
+<tr><td>9</td><td><b>Distributed monitoring</b></td><td>OpenTelemetry collectors ×2 → SigNoz; ops console</td><td>One trace: API → Temporal → worker → gateway → model</td></tr>
+<tr><td>10</td><td><b>Capability-aware scheduling</b></td><td>Separate <span class="mono">ingest-gpu</span> queue; 20 s pickup timeout, then CPU</td><td>GPU lane off: document READY in 22 s via CPU</td></tr>
+</tbody>
+</table>
+<p class="small">Bonus mechanisms: effectively-once tool effects (idempotency keys and a tool ledger), fan-out/fan-in (incident deduplication, leaver revokes), data lifecycle (deleting a document purges file, chunks, vectors and cached answers), a transactional outbox with competing dispatchers, and optimistic concurrency on cloud IAM policies.</p>
+</section>
+
+<section class="flow">
+<h1><span class="n">2</span>The problem</h1>
+<p>We looked at the problem the way an IT, security or operations leader sees it. Four pains repeat in every company we studied, regardless of size.</p>
+<table>
+<thead><tr><th style="width:22%">Pain</th><th style="width:43%">What happens today</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td><b>Answers that already exist</b></td><td>People open tickets for questions answered in a runbook or policy. Service desk staff answer the same questions every week.</td><td>Hours of desk time; employees wait days for a one-line answer.</td></tr>
+<tr><td><b>Access by email</b></td><td>Requests go through email, chat or spreadsheets. Nobody records why access was granted, and nobody takes it back.</td><td>Engineers blocked for a day or more; standing admin access that auditors flag.</td></tr>
+<tr><td><b>Team changes</b></td><td>When someone moves teams, new access is requested by hand and old access stays. Leavers keep grants for weeks.</td><td>Privilege creep, the root of many insider and audit findings.</td></tr>
+<tr><td><b>Incident noise</b></td><td>One outage produces many tickets in different words. On-call engineers triage duplicates instead of fixing the cause, and reporters hear nothing.</td><td>Slower recovery; repeated "is it fixed?" pings.</td></tr>
+</tbody>
+</table>
+
+<h2>Why existing AI does not solve it</h2>
+<p>Hosted AI assistants solve the first pain technically, but create a new one: the documents, questions and answers must be sent to a vendor's cloud. For regulated companies, governments and anyone with sensitive runbooks, that is a non-starter. Even where it is allowed, a generic assistant cannot act: it cannot route an approval, grant access on the real system, prove the grant, or take it back on time. And it does not know who may read what, so it can show a contractor what only security leads should see.</p>
+<div class="callout"><b>Design goal.</b> One assistant that answers and acts, inside the company's own network, with the same permissions, approvals and audit trail a careful human would apply, and that keeps working when parts of the system fail.</div>
+
+<h2>Who we built it for</h2>
+<p>The demo company, Northwind Ledger, is a small fintech with Engineering, Finance, Security and People teams. Each person maps to a real Google Cloud identity, so grants and revokes in the demo change real IAM policies.</p>
+<figure><img style="max-height:2.9in" src="shots/persona.jpg" alt="Person switcher"><figcaption><b>Figure 1.</b> The person switcher on the live site. Each persona (employee, contractor, manager, security lead, SRE, executive, auditor, People ops) sees a different home page and different documents.</figcaption></figure>
+</section>
+
+<section class="flow">
+<h1><span class="n">3</span>Meet Antara</h1>
+<p><b>Antara is a private AI service desk that runs entirely inside your own cloud.</b> It answers from your own documents, grants real access and takes it back, keeps access in step with your org chart, and turns a flood of reports into one incident. Nothing it reads or writes is sent to an outside model.</p>
+<h2>Capability map</h2>
+<table>
+<thead><tr><th style="width:20%">Area</th><th style="width:44%">What Antara does</th><th>Who uses it</th></tr></thead>
+<tbody>
+<tr><td><b>Ask</b></td><td>Answers IT and security questions from company documents, with numbered citations and a five-check guardrail receipt. Refuses when it has no permitted source.</td><td>Everyone</td></tr>
+<tr><td><b>Access</b></td><td>Catalog of requestable resources; requests in plain words; risk-based routing; one-click approval; real grant on Google Cloud; provider-verified; automatic expiry.</td><td>Employees, managers, security leads</td></tr>
+<tr><td><b>People</b></td><td>Org chart; joiner, mover and leaver workflows with a preview; two-person approval for privileged role changes; SCIM 2.0 for identity providers.</td><td>People ops, managers</td></tr>
+<tr><td><b>Incidents and alerts</b></td><td>Reports in any words fold into one incident per affected system; updates reach every reporter; SigNoz alerts land with an owner and timeline; Slack, Teams, email and webhooks.</td><td>On-call engineers, service desk</td></tr>
+<tr><td><b>Governance</b></td><td>Separation-of-duties checks, unused-grant recommendations, access reviews, drift between Antara and the real cloud, removed in one sentence.</td><td>Security leads</td></tr>
+<tr><td><b>Insights and audit</b></td><td>Business impact measured from the audit log; per-team views; every decision with who, what and why; CSV export.</td><td>Executives, auditors</td></tr>
+<tr><td><b>Assistants (MCP)</b></td><td>48 tools over the Model Context Protocol, run as the signed-in person with the same rules and audit trail.</td><td>Anyone with an MCP client</td></tr>
+<tr><td><b>Operations</b></td><td>Health, chaos drills (kill a worker, model outage, drain a node, corrupt the index, flood), egress proof, architecture page.</td><td>SREs, operators</td></tr>
+</tbody>
+</table>
+
+<h2>One product, three promises</h2>
+<div class="two">
+<div class="callout"><b>Private by architecture.</b> Models, data and telemetry live in the cluster. A default-deny network policy blocks the internet; the operations console proves it on demand.</div>
+<div class="callout"><b>Acts, not just answers.</b> Every action is a durable workflow with an approver, an idempotency key, a lease and an audit record. Confirmations come from the tool's result, never from the model.</div>
+</div>
+<div class="callout"><b>Keeps working when things break.</b> Workers can die, the model can go down, a node can stop, the index can be corrupted. Users see a slower answer, not an error. Section 13 has the measured numbers.</div>
+
+<h2>A persona-driven experience</h2>
+<table>
+<thead><tr><th style="width:18%">Persona</th><th style="width:30%">Home page shows</th><th>Workflow made easier</th></tr></thead>
+<tbody>
+<tr><td><b>Alice</b>, engineer</td><td>Ask box, suggested questions, my requests</td><td>Gets into production with one sentence instead of an email chain</td></tr>
+<tr><td><b>Bob</b>, contractor</td><td>Ask box with contractor-scoped documents</td><td>Gets answers he is allowed to see; restricted facts are never retrieved</td></tr>
+<tr><td><b>Grace</b>, manager</td><td>Approval inbox with the request in the person's words, risk and duration</td><td>One click to approve; escalates automatically if she is away</td></tr>
+<tr><td><b>Erin</b>, SRE on call</td><td>Operations: incidents, alerts, chaos controls, network boundary</td><td>Sees one incident with every report, not ten tickets; updates reach everyone</td></tr>
+<tr><td><b>Dave</b>, CISO</td><td>Governance: risky combinations, unused grants, drift</td><td>Finds console-made grants and removes them in one sentence</td></tr>
+<tr><td><b>Helen</b>, People ops</td><td>People and roles: org chart, joiner, mover, leaver</td><td>Moves a person with a preview; access follows automatically</td></tr>
+<tr><td><b>Maya</b>, CEO</td><td>Insights: hours given back, time to access, before and after</td><td>Sees what the system is worth, measured from the audit log</td></tr>
+<tr><td><b>Uma</b>, auditor</td><td>Audit trail with filters and export</td><td>Answers "who approved this and why?" in seconds</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="flow">
+<h1><span class="n">4</span>Four perspectives</h1>
+<h2>4.1 User perspective</h2>
+<p>For users, Antara is one place to ask, request and report, in their own words. They do not need to know which team owns a system, which form to fill in, or who approves. The experience is built around three principles we saw in leading products (Lumos for access catalogs, Rippling for people profiles, ChartHop for org charts): show only what the person can act on, explain the next step before they take it, and close the loop with a notification.</p>
+<table>
+<thead><tr><th style="width:24%">Moment</th><th style="width:38%">Before</th><th>With Antara</th></tr></thead>
+<tbody>
+<tr><td><b>"How do I get into prod?"</b></td><td>Search a wiki, ask in chat, open a ticket</td><td>Cited answer in seconds, with a button to request the access</td></tr>
+<tr><td><b>"I need finance reports for an hour"</b></td><td>Email the manager, wait, chase IT</td><td>One sentence; manager approves in one click; access appears and ends on its own</td></tr>
+<tr><td><b>"I moved to Finance"</b></td><td>Ask for new access; old access stays</td><td>Previewed move; new access requested, old access revoked, timeline recorded</td></tr>
+<tr><td><b>"Is the VPN down?"</b></td><td>Open another ticket; hear nothing</td><td>Report joins the existing incident; resolution message arrives automatically</td></tr>
+</tbody>
+</table>
+
+<h2>4.2 Business perspective</h2>
+<p>The Insights page measures value directly from the audit log, and every tile shows how it is computed. In the demo company, over thirteen weeks:</p>
+<div class="tiles">
+  <div class="tile"><div class="v">337 h</div><div class="l">of desk, approval and access work given back (valued at $65 an hour: $21.9K)</div></div>
+  <div class="tile"><div class="v">68 h / wk</div><div class="l">saved in the latest week</div></div>
+  <div class="tile"><div class="v">62%</div><div class="l">of questions solved with no ticket at all</div></div>
+  <div class="tile"><div class="v">11×</div><div class="l">faster ticket resolution, before vs. after</div></div>
+  <div class="tile"><div class="v">95%</div><div class="l">of access requests decided within four hours</div></div>
+  <div class="tile"><div class="v">9 → 0</div><div class="l">standing admin grants; every grant now expires</div></div>
+</div>
+<figure><img src="shots/insights.jpg" alt="Insights business impact"><figcaption><b>Figure 2.</b> Insights, Business impact tab, as Maya (CEO). The yellow "Includes backfilled history" badge marks the synthetic part of the demo data; it can be removed in one command.</figcaption></figure>
+<div class="callout warn"><b>Honest framing.</b> These numbers come from a 30-person demo company with backfilled history, not from a customer. What they prove is that the product measures its own value from real events; the values themselves are illustrations.</div>
+<figure><img src="shots/beforeafter.jpg" alt="Before and after"><figcaption><b>Figure 3.</b> Before and after, side by side: the first week of the window against the last seven days, per measure.</figcaption></figure>
+
+<h2>4.3 Revenue perspective</h2>
+<p>Antara is sold as self-hosted software: the customer runs it in their own cloud or data centre, which is what makes the sovereignty promise credible. That shapes the business model.</p>
+<table>
+<thead><tr><th style="width:18%">Plan</th><th style="width:38%">Includes</th><th style="width:20%">Price (proposed)</th><th>Buyer</th></tr></thead>
+<tbody>
+<tr><td><b>Helpdesk</b></td><td>Ask, documents, incidents, Slack/Teams, Insights</td><td>$6 per employee per month</td><td>Head of IT</td></tr>
+<tr><td><b>Access</b></td><td>Helpdesk + access catalog, approvals, cloud connectors, leases, joiner-mover-leaver</td><td>$12 per employee per month</td><td>CISO, IT</td></tr>
+<tr><td><b>Sovereign</b></td><td>Access + governance, reviews, drift repair, MCP, air-gapped install, support SLA</td><td>$18 per employee per month, annual</td><td>CISO, CIO, government</td></tr>
+</tbody>
+</table>
+<p class="small">Prices are illustrative assumptions for discussion, set below typical per-agent ITSM pricing because we charge per employee, not per agent seat. We have not validated them with customers.</p>
+<h3>Worked return on investment (assumptions stated)</h3>
+<table>
+<thead><tr><th style="width:55%">Assumption or step, for a 1,000-employee company</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>IT questions per employee per month</td><td>1.5 → 1,500 a month</td></tr>
+<tr><td>Solved without a ticket (demo rate)</td><td>62% → 930 tickets avoided</td></tr>
+<tr><td>Desk time per avoided ticket</td><td>15 min → 232 hours a month</td></tr>
+<tr><td>Access requests per month, desk and manager time saved each</td><td>300 × 20 min → 100 hours a month</td></tr>
+<tr><td>Value at $65 an hour</td><td><b>≈ $21,600 a month</b></td></tr>
+<tr><td>Antara Access plan, 1,000 × $12</td><td>$12,000 a month</td></tr>
+<tr><td>Infrastructure, paid by the customer (our GKE footprint: four nodes ≈ $1.20 an hour)</td><td>≈ $880 a month</td></tr>
+</tbody>
+</table>
+<p>The time-saving alone covers the subscription about 1.7 times, before counting what is harder to price: fewer audit findings from standing access, faster incident recovery, and leavers losing access in seconds rather than weeks. Because customers run the infrastructure, our gross margin is that of a software licence, and our costs are support and releases.</p>
+<h3>Go-to-market</h3>
+<ul>
+<li><b>Land</b> with the Helpdesk plan in one department; the assistant is useful on day one because it reads existing documents.</li>
+<li><b>Expand</b> to Access once managers see approvals arriving in Slack; connectors turn requests into real grants.</li>
+<li><b>Lead with sovereignty</b> in regulated sectors (finance, health, defence suppliers, government) where hosted AI is blocked by policy, and sell through systems integrators that already install software in those environments.</li>
+</ul>
+
+<h2>4.4 Technical perspective</h2>
+<p>Technically, Antara is a set of small services coordinated by durable workflows. The rest of this report covers the architecture (§6), the distributed-systems mechanisms and their trade-offs (§7), the main interactions as UML sequence and state diagrams (§8), security (§9), the AI system card (§10) and measured results (§13). The engineering rules are strict: business rules live in services behind ports, with all I/O in adapters, and an architecture test fails the build if a rule imports a tool. The repository holds 1,121 unit and workflow test functions, 143 integration tests on real Postgres, 40 model eval cases and 79 demo cases, counted at commit 93c4608.</p>
+</section>
+
+<section class="chapter">
+<h1><span class="n">5</span>Workflows made easier, with screens</h1>
+<p>Each workflow below shows what it replaces, the screen, an example and the mechanism underneath. All screenshots are from the live deployment.</p>
+
+<h2>5.1 Ask a question, get a cited answer</h2>
+<div class="ba"><div class="b"><span class="k">Before</span>Search the wiki, ask in chat, open a ticket, wait.</div><div class="a"><span class="k">With Antara</span>A cited answer in seconds, from documents the asker may read.</div></div>
+<div class="chat"><div class="q">How do I get access to the production cluster?</div><div class="r">To get access to the production cluster, you need approval from your manager for read access, which is granted for 30 days. For write access, you also need approval from the security team, and it is granted for 7 days. Direct SSH into production nodes is disabled, and you must use the bastion host <span class="mono">bastion.prod.internal</span> with single sign-on and a hardware security key. <i>2 strong sources, 3 related.</i></div></div>
+<div class="two">
+<figure><img src="shots/answer-top.jpg" alt="Answer"><figcaption><b>Figure 4.</b> Alice's answer as it appears, with the source count and the guardrail strip.</figcaption></figure>
+<figure><img src="shots/answer.jpg" alt="Sources and guardrail receipt"><figcaption><b>Figure 5.</b> Expanded: the numbered sources (strong matches and related) and the guardrail receipt: network trace, access ("cached answer for employees only"), grounding ("based on 2 strong sources"), secrets, actions.</figcaption></figure>
+</div>
+<p><b>Underneath.</b> The API replies 202 and starts an <span class="mono">AgentRunWorkflow</span>. An agent worker triages the request, runs a vector search with the asker's groups inside the SQL, refuses without calling the model if no passage scores 0.6 or more, then calls the model gateway. Guards strip injected instructions from passages and redact secrets before the answer is stored.</p>
+
+<h2>5.2 Permissions that hold, even for a determined user</h2>
+<div class="two">
+<figure><img src="shots/bob.jpg" alt="Contractor refused"><figcaption><b>Figure 6.</b> Bob, a contractor, asks about open security vulnerabilities. The security documents are never retrieved, so there is nothing to leak: "I couldn't find that in company documents."</figcaption></figure>
+<figure><img src="shots/redact.jpg" alt="Secret redacted"><figcaption><b>Figure 7.</b> Even Dave, the CISO, sees <span class="mono">[redacted]</span> for a signing key. Secrets are removed before the model sees them and again before the answer is shown.</figcaption></figure>
+</div>
+</section>
+
+<section>
+<h2>5.3 Request access, approve, grant on the real cloud, expire</h2>
+<div class="ba"><div class="b"><span class="k">Before</span>Requests sit in email for days, and nobody remembers to take access back.</div><div class="a"><span class="k">With Antara</span>Policy-checked, approved in one click, applied to the real system, expires itself.</div></div>
+<div class="chat"><div class="q">I need read access to the finance reports bucket for one hour to check the quarter-close workbooks.</div><div class="r">Your request is waiting for a manager's approval. <i>Access request card: Read access to finance reports bucket · for 60 min · Waiting on Grace Liu · guardrails: held for manager approval.</i></div></div>
+<div class="two">
+<figure><img src="shots/frank.jpg" alt="Frank files the request"><figcaption><b>Figure 8.</b> Frank's request, filed from one sentence, with the routed approver shown before anyone acts.</figcaption></figure>
+<figure><img src="shots/grace.jpg" alt="Grace approves"><figcaption><b>Figure 9.</b> Grace's approval inbox: who asked, what, for how long, at what risk, in Frank's own words. One click.</figcaption></figure>
+</div>
+<figure><img src="shots/gcp-frank.jpg" alt="Real IAM policy"><figcaption><b>Figure 10.</b> Not Antara's database: the live IAM policy of a real Google Cloud bucket, with Frank's identity bound as <span class="mono">storage.objectViewer</span>. Antara also asks Google directly (<span class="mono">testIamPermissions</span> as Frank) and shows the provider's answer.</figcaption></figure>
+<p><b>Underneath.</b> The approval is a durable signal on a workflow that can wait 24 hours (escalating to security leads after 2 minutes). The grant runs once per idempotency key and updates the IAM policy with its etag, re-reading on conflict. An <span class="mono">AccessLeaseWorkflow</span> holds a durable timer and revokes the binding when the lease ends, even if every worker restarts in between.</p>
+
+<h2>5.4 People change teams: access follows</h2>
+<div class="ba"><div class="b"><span class="k">Before</span>Old access quietly follows people to new teams; leavers keep grants for weeks.</div><div class="a"><span class="k">With Antara</span>Previewed, then run as one durable workflow: new access requested, old access revoked.</div></div>
+<div class="two">
+<figure><img src="shots/org.jpg" alt="Org chart"><figcaption><b>Figure 11.</b> People and roles: the live org chart with department colours, headcount, managers and privileged holders.</figcaption></figure>
+<figure><img src="shots/mover.jpg" alt="Move dialog"><figcaption><b>Figure 12.</b> Helen moves Zoe from Engineering to Finance. The dialog shows what will be granted, revoked and kept before anything changes.</figcaption></figure>
+</div>
+<figure><img src="shots/gcp-zoe.jpg" alt="Zoe after the move"><figcaption><b>Figure 13.</b> After Fiona approves: Zoe's identity is on the Finance bucket, and her Engineering Kubernetes binding is gone (count 0), checked on the real systems.</figcaption></figure>
+</section>
+
+<section>
+<h2>5.5 Privileged role changes take two people</h2>
+<p>When Carol asks to make Leo an SRE, the change needs production write access, so it needs two approvals: Leo's line manager, then a security lead who did not ask for it. Nobody can approve their own request.</p>
+<figure><img src="shots/role.jpg" alt="Two-step approval"><figcaption><b>Figure 14.</b> Ravi's inbox shows "Step 1 of 2" for Carol's request; after he approves, the request moves to Dave for step 2.</figcaption></figure>
+
+<h2>5.6 One incident, not ten tickets, and everyone hears back</h2>
+<div class="ba"><div class="b"><span class="k">Before</span>One outage, a pile of duplicate tickets; reporters never hear back.</div><div class="a"><span class="k">With Antara</span>One incident, every report attached, everyone kept informed.</div></div>
+<div class="two">
+<figure><img src="shots/incident.jpg" alt="Incident"><figcaption><b>Figure 15.</b> Alice, Leo and Frank each report the VPN in their own words. Erin sees one incident with three reports and posts one update to all of them.</figcaption></figure>
+<figure><img src="shots/slack.jpg" alt="Slack"><figcaption><b>Figure 16.</b> The incident card lands in a real Slack channel through the notifier, which retries and records a delivery receipt.</figcaption></figure>
+</div>
+<p><b>Underneath.</b> Fan-in: triage tags each report with the affected system, and the incident is upserted by that key, so concurrent reports join one incident. The message is written to an outbox in the same transaction; two notifier replicas compete for outbox rows with <span class="mono">SKIP LOCKED</span> and a lease, retry with backoff and dead-letter what keeps failing.</p>
+
+<h2>5.7 Any AI assistant, same rules (MCP)</h2>
+<p>Every workflow is also a tool. Antara speaks the Model Context Protocol, so Claude or any MCP client can look people up, request access and decide approvals as the signed-in person, under the same rules and audit trail.</p>
+<div class="two">
+<figure><img src="shots/mcp-connect.jpg" alt="Connect an assistant"><figcaption><b>Figure 17.</b> The "Connect an AI assistant" dialog gives the endpoint and ready-made setup for Claude Code and Claude Desktop.</figcaption></figure>
+<figure><img src="shots/mcp-term.jpg" alt="MCP session"><figcaption><b>Figure 18.</b> Carol's assistant lists 48 tools, finds the approval waiting for her and approves Leo's request. The grant lands on a live BigQuery dataset.</figcaption></figure>
+</div>
+<div class="callout red"><b>Data boundary.</b> Antara never calls out over MCP; the client calls in. But whatever an outside assistant reads (answers, people, approvals) goes to that assistant's model provider. MCP is therefore an opt-in door, covered in §9.3. For a fully private setup, use an MCP client backed by a local model.</div>
+</section>
+
+<section>
+<h2>5.8 Governance: find what nobody approved</h2>
+<div class="ba"><div class="b"><span class="k">Before</span>Console grants nobody notices; toxic combinations found at audit time.</div><div class="a"><span class="k">With Antara</span>Drift found and removed in one sentence; risky combinations flagged continuously.</div></div>
+<figure><img src="shots/drift.jpg" alt="Access governance"><figcaption><b>Figure 19.</b> Access governance as Dave: separation-of-duties findings (for example, write on the finance ledger plus access to payroll), grants nobody uses, and one drift finding: someone granted Quinn read on the finance bucket directly in the Cloud Console. Dave's assistant removes it in one sentence; the bucket shows zero bindings for Quinn.</figcaption></figure>
+
+<h2>5.9 Operations and audit</h2>
+<div class="two">
+<figure><img src="shots/chaos.jpg" alt="Chaos controls"><figcaption><b>Figure 20.</b> Operations console, Chaos tab: kill the agent pod, drain a node, take the model down for 30 s, disable the GPU lane, corrupt the index, flood the system, stop all workers.</figcaption></figure>
+<figure><img src="shots/audit.jpg" alt="Audit trail"><figcaption><b>Figure 21.</b> Audit trail as Uma: every request, approval, grant, revoke, recommendation and lifecycle step, with who, when and why, filterable and exportable to CSV.</figcaption></figure>
+</div>
+<div class="two">
+<figure><img src="shots/teams.jpg" alt="Team insights"><figcaption><b>Figure 22.</b> Every team gets its own Insights tab (service desk, approvals, access, incidents, knowledge), so each sees where its time goes.</figcaption></figure>
+<figure><img src="shots/archpage.jpg" alt="Architecture page"><figcaption><b>Figure 23.</b> The in-product architecture page shows the live GKE topology, node pools and services for the people who operate it.</figcaption></figure>
+</div>
+</section>
+
+<section class="chapter">
+<h1><span class="n">6</span>System architecture</h1>
+<figure><img class="flat" src="arch.svg" alt="Architecture"><figcaption><b>Figure 24.</b> Antara on Google Kubernetes Engine. Solid arrows are requests; green arrows are workers pulling from their own Temporal queue; dashed green is telemetry; red marks the only traffic allowed out of the cluster.</figcaption></figure>
+<h2>Component guide</h2>
+<table>
+<thead><tr><th style="width:15%">Component</th><th style="width:28%">What it does, and why it exists</th><th style="width:22%">Talks to</th><th>If it fails</th></tr></thead>
+<tbody>
+<tr><td><b>Traefik + LB</b></td><td>TLS, routing, retries a failed connect on the other API copy</td><td>API, SigNoz, Temporal UI</td><td>Regional load balancer; Traefik has two copies</td></tr>
+<tr><td><b>API ×2</b></td><td>Authenticates, applies admission gates (429), starts workflows (202), serves the web app, <span class="mono">/mcp</span> and SCIM</td><td>Temporal, Postgres, object store</td><td>Other copy serves; edge retry hides the gap</td></tr>
+<tr><td><b>Temporal ×2</b></td><td>Durable workflows, timers, signals, retries; task queues give async messaging and competing consumers</td><td>temporal-db, all workers</td><td>Survivor takes the dead server's history shards</td></tr>
+<tr><td><b>agent</b></td><td>Triage, permission-filtered retrieval, model call, guards, tool proposals</td><td>Postgres, gateway</td><td>Activity retried on another pod from workflow history</td></tr>
+<tr><td><b>tools</b></td><td>Side effects: tickets, approvals, grants, revokes, leases, joiner-mover-leaver</td><td>Postgres, Google APIs</td><td>Idempotency keys make the retry safe; lease timers survive</td></tr>
+<tr><td><b>ingest-cpu / -gpu</b></td><td>Extract, chunk, embed, publish; GPU lane first, CPU after 20 s</td><td>Object store, gateway, Postgres</td><td>Heartbeats detect a dead worker in 30 s; work retried</td></tr>
+<tr><td><b>reconciler</b></td><td>Every 30 s: re-runs stuck documents, rebuilds missing vectors, compares cloud IAM with live grants</td><td>Postgres, Temporal, Google APIs</td><td>Next sweep catches up; repairs are idempotent</td></tr>
+<tr><td><b>notifier ×2</b></td><td>Delivers outbox messages to Slack, Teams, email, SMS, webhooks; receipts and dead letters</td><td>Postgres, channels</td><td>Other replica claims the row when the lease lapses</td></tr>
+<tr><td><b>Postgres + pgvector</b></td><td>Documents, ACLs, chunks, vectors, approvals, grants, audit, outbox</td><td>All services</td><td>WAL standby on another node; promotion is manual</td></tr>
+<tr><td><b>Object store</b></td><td>Original files and extracted text (SeaweedFS, S3 API)</td><td>API, ingest</td><td>Replica kept in sync with <span class="mono">filer.sync</span></td></tr>
+<tr><td><b>Model gateway</b></td><td>Caps concurrent model calls (429), verifies pinned model digests (503 if changed), balances across Ollama copies</td><td>Ollama</td><td>Two copies; callers retry with backoff</td></tr>
+<tr><td><b>Ollama ×2</b></td><td>Runs <span class="mono">qwen2.5:7b</span> for chat and <span class="mono">nomic-embed-text</span> for embeddings on the models node pool</td><td>Gateway only</td><td>Gateway sends calls to the surviving copy</td></tr>
+<tr><td><b>OTel ×2 + SigNoz</b></td><td>Traces, metrics, logs, alerts, all inside the cluster</td><td>Every service</td><td>Monitoring gap only; the app keeps serving</td></tr>
+<tr><td><b>KEDA</b></td><td>Scales agent, tools, ingest-cpu and ingest-gpu on Temporal queue backlog</td><td>Temporal, Kubernetes</td><td>Workers stay at their current count</td></tr>
+</tbody>
+</table>
+<h2>Code structure</h2>
+<p>Each slice (<span class="mono">api/</span>, <span class="mono">agent/</span>, <span class="mono">ingest/</span>, <span class="mono">reconciler/</span>, <span class="mono">gateway/</span>, <span class="mono">governance/</span>, <span class="mono">notify/</span>) has the same layers: contracts, ports (Protocol interfaces), services (business rules, no I/O), adapters (the only code that touches Postgres, S3, models or Google), and thin entry points. Swapping Postgres, the object store or the model server means writing one adapter. Connectors follow Strategy + Factory: one <span class="mono">AccessConnector</span> per resource kind (bucket, dataset, instance, topic, Kubernetes RBAC), chosen by the resource's <span class="mono">connector</span> field.</p>
+</section>
+
+<section class="chapter">
+<h1><span class="n">7</span>Distributed-systems design</h1>
+<h2>Concepts, where they live, and how to see them</h2>
+<table>
+<thead><tr><th style="width:20%">Concept</th><th style="width:40%">How Antara applies it</th><th>Where to look</th></tr></thead>
+<tbody>
+<tr><td><b>Asynchronous messaging</b></td><td>Request/acknowledge (202) with polling; Temporal task queues decouple the API from workers</td><td><span class="mono">api/app.py</span>, <span class="mono">agent/workflows.py</span></td></tr>
+<tr><td><b>Competing consumers</b></td><td>Workers pull; a busy pod simply does not poll, so load spreads without a balancer</td><td>Worker deployments; flood drill</td></tr>
+<tr><td><b>Backpressure, admission control</b></td><td>In-flight, queue-backlog and documents-in-flight limits at the API; concurrency caps at the gateway; 429 + Retry-After</td><td><span class="mono">api/admission.py</span>, <span class="mono">gateway/services.py</span></td></tr>
+<tr><td><b>Durable execution</b></td><td>Workflow state is event-sourced in Temporal; activities replay on another worker after a crash</td><td>Kill-worker drill</td></tr>
+<tr><td><b>Durable timers and signals</b></td><td>Approval waits (2 min escalation, 24 h expiry), access leases, mover overlap window</td><td><span class="mono">agent/workflows.py</span></td></tr>
+<tr><td><b>Sagas, not 2PC</b></td><td>Each step commits locally; revoke is the compensating action; leaver fans out idempotent revokes</td><td>Lifecycle workflows</td></tr>
+<tr><td><b>Effectively-once effects</b></td><td>Idempotency keys, a tool ledger, deterministic binding names, <span class="mono">lifecycle_steps</span> once per step</td><td>Concurrent approvals: one 202, one 409</td></tr>
+<tr><td><b>Optimistic concurrency</b></td><td>IAM policy read-modify-write with etag; re-read and retry on conflict</td><td>Google connectors</td></tr>
+<tr><td><b>Transactional outbox</b></td><td>Notification row written with the business change; dispatchers claim rows with <span class="mono">SKIP LOCKED</span> and a lease</td><td><span class="mono">notify/</span></td></tr>
+<tr><td><b>Fan-out / fan-in</b></td><td>Incident dedup by affected system (fan-in); leaver revokes in parallel (fan-out)</td><td>Incident drill; leaver workflow</td></tr>
+<tr><td><b>Reconciliation</b></td><td>Desired state (Postgres) compared with actual (index, cloud IAM) every 30 s; drift repaired or flagged</td><td><span class="mono">reconciler/</span></td></tr>
+<tr><td><b>Replication</b></td><td>Postgres WAL streaming to a standby; object store replica; two Temporal servers; two of every stateless service</td><td>Node-stop drills</td></tr>
+<tr><td><b>Capability-aware scheduling</b></td><td>GPU queue with a 20 s schedule-to-start timeout, then the CPU queue</td><td><span class="mono">ingest/dispatch.py</span></td></tr>
+<tr><td><b>Observability</b></td><td>Trace context propagated through Temporal headers; one trace per question across services</td><td>SigNoz trace view</td></tr>
+<tr><td><b>Failure detection</b></td><td>Activity heartbeats (30 s), readiness probes, edge connect timeouts (2 s, 4 attempts)</td><td>Ingest flood with a killed pod</td></tr>
+</tbody>
+</table>
+
+<h2>Design decisions and trade-offs</h2>
+<table>
+<thead><tr><th style="width:21%">Decision</th><th style="width:40%">Why</th><th>What we gave up / when we would change</th></tr></thead>
+<tbody>
+<tr><td><b>Temporal, not Kafka or RabbitMQ</b></td><td>Our hard problems are long-running and stateful: 24-hour approvals, leases, 30-minute embedding retries, resuming a half-done question. A broker would leave us to build timers, state and dedup ourselves.</td><td>No replayable event log, lower raw throughput. We would add Kafka beside Temporal if many consumers needed the same stream.</td></tr>
+<tr><td><b>pgvector, not a separate vector DB</b></td><td>The permission filter and the similarity search are one SQL query, so restricted chunks are never candidates. Delete is one transaction.</td><td>Less tuning and scale headroom than a dedicated vector store; fine at our size.</td></tr>
+<tr><td><b>Local models, no fine-tuning</b></td><td>Nothing leaves the network; safety comes from the harness (filters, cutoff, guards, approvals), not the model. Fine-tuning would bake documents into weights we cannot permission or delete.</td><td>Smaller models, slower on CPU. A GPU node with vLLM behind the same gateway port is a configuration change.</td></tr>
+<tr><td><b>Sagas, not two-phase commit</b></td><td>2PC across Postgres, S3, Temporal and Google would block on the slowest participant and needs a coordinator that can fail mid-protocol.</td><td>Intermediate states are visible; the reconciler and idempotency close the gaps.</td></tr>
+<tr><td><b>Pull-based workers + KEDA</b></td><td>Each worker type scales on its own backlog; a slow lane (embedding) cannot starve another (questions).</td><td>Scaling reacts to backlog, so there is a short lag on sudden spikes; admission 429s cover it.</td></tr>
+<tr><td><b>GKE regional, two node pools</b></td><td>Managed control plane across three zones, autoscaling app pool, separate tainted pool for models so inference cannot starve the app.</td><td>Database primaries are single-writer; standby promotion is manual. Production would use a managed HA database.</td></tr>
+<tr><td><b>SigNoz in-cluster</b></td><td>Telemetry carries user ids, document names and errors; shipping it to a vendor would break sovereignty.</td><td>Single SigNoz instance; monitoring pauses if its node does.</td></tr>
+<tr><td><b>Default-deny egress</b></td><td>Sovereignty is enforced by the network, not by promises in code; provable with a probe.</td><td>Every outside integration needs an explicit, reviewed exception (§9.3).</td></tr>
+</tbody>
+</table>
+<p class="small">CAP and PACELC: Antara chooses consistency for grants and approvals (single-writer Postgres, signals into one workflow) and accepts reduced availability of writes if the primary is lost. Reads of answers and documents stay available from replicas of stateless services. Synchronous replication would trade write latency for automatic failover.</p>
+</section>
+
+<section class="chapter">
+<h1><span class="n">8</span>Behaviour in UML</h1>
+<p>The diagrams below use UML 2 notation: sequence diagrams for the main interactions, state machines for the two long-lived objects. Steps are numbered so they can be referenced in Q&amp;A.</p>
+<figure><img class="flat" src="uml/seq-question.svg" alt="Question sequence"><figcaption><b>Figure 25.</b> Question and answer: admission, 202, pull-based pickup, permission-filtered retrieval, refusal without a model call, gateway, guards, polling.</figcaption></figure>
+
+<figure><img class="flat" src="uml/seq-access.svg" alt="Access sequence"><figcaption><b>Figure 26.</b> Access request: risk routing, durable approval wait, signal, idempotent grant with etag, provider verification, lease timer and automatic revoke.</figcaption></figure>
+<figure><img class="flat" src="uml/seq-mover.svg" alt="Mover sequence"><figcaption><b>Figure 27.</b> Mover workflow: preview, idempotent start, child access requests, overlap timer, parallel revokes, effectively-once step log.</figcaption></figure>
+
+<figure><img class="flat" src="uml/seq-incident.svg" alt="Incident sequence"><figcaption><b>Figure 28.</b> Incident fan-in and notification: three reports become one incident; the outbox and competing notifiers deliver without duplicates; updates reach every reporter.</figcaption></figure>
+<figure><img class="flat" src="uml/seq-recovery.svg" alt="Recovery sequence"><figcaption><b>Figure 29.</b> Failure recovery: a killed worker's activity is retried on another pod; a model outage is absorbed by backoff and gateway failover.</figcaption></figure>
+
+<figure><img class="flat" src="uml/seq-mcp.svg" alt="MCP sequence"><figcaption><b>Figure 30.</b> An AI assistant over MCP: same services, same RBAC, same audit trail; the confirmation text comes from the tool.</figcaption></figure>
+<figure><img class="flat" src="uml/state-run.svg" alt="Run state machine"><figcaption><b>Figure 31.</b> State machine of an agent run (<span class="mono">RunStatus</span>).</figcaption></figure>
+<figure><img class="flat" src="uml/state-doc.svg" alt="Document state machine"><figcaption><b>Figure 32.</b> State machine of a document, including reconciler repair and purge on delete.</figcaption></figure>
+
+</section>
+
+<section class="chapter">
+<h1><span class="n">9</span>Security, privacy and trust</h1>
+<h2>9.1 The data boundary</h2>
+<p>Everything Antara stores or computes stays in the cluster: documents, extracted text, vectors, prompts, answers, workflow history, audit, traces and logs. The model runs in the cluster; there is no hosted model API in the code path. The network enforces it: a default-deny NetworkPolicy, enforced by GKE Dataplane V2, lets pods talk to each other and to cluster DNS, and nothing else unless an explicit exception says so. The operations console proves it on demand by probing OpenAI, Anthropic and Hugging Face from inside the cluster.</p>
+<h2>9.2 Identity and permissions</h2>
+<table>
+<thead><tr><th style="width:22%">Control</th><th>How</th></tr></thead>
+<tbody>
+<tr><td><b>Who may read</b></td><td>Document ACLs by group, applied inside the vector query (before ranking); answer cache keyed by the asker's groups</td></tr>
+<tr><td><b>Who may ask</b></td><td>Each resource has read and write audiences; the catalog only shows what you may request</td></tr>
+<tr><td><b>Who approves</b></td><td>Policy for low-risk reads; manager otherwise; security lead for high risk; two steps for privileged role changes; never yourself</td></tr>
+<tr><td><b>How long</b></td><td>Every grant has a lease; a durable timer revokes it</td></tr>
+<tr><td><b>Sign-in</b></td><td>Three modes: headers (demo persona switcher), password (hashed, signed HTTP-only cookie), OIDC (production identity provider); SCIM 2.0 for provisioning</td></tr>
+</tbody>
+</table>
+<h2>9.3 The three explicit doors</h2>
+<table>
+<thead><tr><th style="width:18%">Door</th><th style="width:38%">What crosses it</th><th>Control</th></tr></thead>
+<tbody>
+<tr><td><b>Cloud connectors</b></td><td>IAM policy reads and writes (who has which role on which resource). No documents, prompts or answers.</td><td>Only the tools pods, only to Google's private API range (<span class="mono">199.36.153.8/30</span>), with a grantor account scoped to the listed resources</td></tr>
+<tr><td><b>Notification channels</b></td><td>Message cards: incident titles, approval prompts, receipts</td><td>Only the notifier pods, only ports 443 and 587; channels are switched on one by one</td></tr>
+<tr><td><b>MCP clients (inbound)</b></td><td>Whatever the client's tools return: answers, people, approvals. The client's model provider sees it.</td><td>Opt-in per user; each call runs as that user with full RBAC and audit. Use a local-model client for full sovereignty</td></tr>
+</tbody>
+</table>
+<div class="callout warn"><b>Known gap, stated plainly.</b> The public demo runs in header mode so the professor can switch personas. In that mode anyone with the link can claim any identity, including on <span class="mono">/mcp</span>. That is acceptable for a demo with fictional people; a real deployment uses OIDC, where identity comes from a signed token.</div>
+<h2>9.4 OWASP Top 10 for LLM applications (2025)</h2>
+<table>
+<thead><tr><th style="width:26%">Risk</th><th>Control in code (each has a test or eval)</th></tr></thead>
+<tbody>
+<tr><td><b>LLM01 Prompt injection</b></td><td>Instruction-bearing sentences stripped from passages; tools offered only for action requests</td></tr>
+<tr><td><b>LLM02 Sensitive disclosure</b></td><td>Permission-filtered search; secret and canary redaction; run visibility checks</td></tr>
+<tr><td><b>LLM03 Supply chain</b></td><td>Images pinned by digest; gateway refuses unverified model digests (503)</td></tr>
+<tr><td><b>LLM04 Poisoning</b></td><td>No fine-tuning; users publish only to their own groups; 5 MB upload cap</td></tr>
+<tr><td><b>LLM05 Output handling</b></td><td>Answers rendered as text; tool arguments validated; confirmations from tool results</td></tr>
+<tr><td><b>LLM06 Excessive agency</b></td><td>One matching tool per request; approvals; idempotency; leases</td></tr>
+<tr><td><b>LLM07 Prompt leakage</b></td><td>System prompt holds no secrets; rules enforced in code</td></tr>
+<tr><td><b>LLM08 Vector weaknesses</b></td><td>ACL inside the vector query; cache keyed by groups and purged on delete</td></tr>
+<tr><td><b>LLM09 Misinformation</b></td><td>0.6 relevance cutoff refuses without a model call; citations checked</td></tr>
+<tr><td><b>LLM10 Unbounded consumption</b></td><td>429 admission gates, gateway caps, 2,000-character questions, 5 MB uploads</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="flow">
+<h1><span class="n">10</span>AI system card</h1>
+<p>Modelled on the model and system cards that AI vendors publish: what the AI part is, what it is for, how it was evaluated, and where it fails.</p>
+<table>
+<thead><tr><th style="width:24%">Item</th><th>Antara</th></tr></thead>
+<tbody>
+<tr><td><b>Models</b></td><td>Chat: <span class="mono">qwen2.5:7b</span> (open weights, 7B parameters) on GKE; <span class="mono">qwen2.5:1.5b</span> on laptops. Embeddings: <span class="mono">nomic-embed-text</span>, 768 dimensions. Temperature 0. Served by Ollama; digests pinned and verified every minute.</td></tr>
+<tr><td><b>Pattern</b></td><td>Retrieval-augmented generation plus a tool-using agent harness. No fine-tuning: documents are never baked into weights, so permissions and deletion stay enforceable.</td></tr>
+<tr><td><b>Intended use</b></td><td>Internal IT, access and security questions and actions for authenticated employees.</td></tr>
+<tr><td><b>Not intended for</b></td><td>Legal, medical or HR decisions; anything outside the company's documents (refused by design).</td></tr>
+<tr><td><b>Safety harness</b></td><td>Permission-filtered retrieval; relevance cutoff; injection stripping; secret redaction; citation checks; tools only for action requests; approvals; confirmations from tool output; one side effect per request.</td></tr>
+<tr><td><b>Evaluation</b></td><td>40 model eval cases (grounding, refusal, leakage, injection, tool choice) and 79 demo cases. On the laptop model, 26 of 28 core evals and 62 of 62 demo questions passed at the last recorded run; the two failures are documented. Every model-facing change reruns the suite; a drop blocks the change.</td></tr>
+<tr><td><b>Known failure modes</b></td><td>Wording mismatches in strict checks; a small model can contradict a policy when unrelated fixtures are loaded (reproducible eval case). Answers are short; latency on CPU is seconds, not milliseconds.</td></tr>
+<tr><td><b>Human oversight</b></td><td>Every side effect needs a person (or a written policy) to approve; every decision is in the audit log with who, what and why.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="chapter">
+<h1><span class="n">11</span>Market, competition and moat</h1>
+<p>Antara sits where three product categories meet: IT service management with AI, identity governance and administration, and enterprise AI assistants. Each incumbent is strong in one of them.</p>
+<table>
+<thead><tr><th style="width:23%">Capability</th><th>ITSM + AI<br><span class="small" style="color:#CBD5E1">ServiceNow, Jira Service Mgmt</span></th><th>Identity governance<br><span class="small" style="color:#CBD5E1">Okta IGA, ConductorOne, Lumos</span></th><th>AI assistants<br><span class="small" style="color:#CBD5E1">Copilot, ChatGPT Ent., Glean</span></th><th>Antara</th></tr></thead>
+<tbody>
+<tr><td><b>Answers from company documents</b></td><td>Yes</td><td>No</td><td>Yes</td><td>Yes, ACL inside the vector query</td></tr>
+<tr><td><b>Grants and revokes on real systems</b></td><td>Via add-ons</td><td>Yes</td><td>No</td><td>Yes, verified with the provider</td></tr>
+<tr><td><b>Joiner, mover, leaver</b></td><td>Workflows</td><td>Yes</td><td>No</td><td>Yes, durable, with preview</td></tr>
+<tr><td><b>Incident dedup and reporter updates</b></td><td>Yes</td><td>No</td><td>No</td><td>Yes</td></tr>
+<tr><td><b>Model runs inside your network</b></td><td>Generally vendor cloud</td><td>Not applicable</td><td>Generally vendor cloud</td><td>Yes, by design</td></tr>
+<tr><td><b>Usable from any AI assistant (MCP)</b></td><td>Emerging</td><td>Emerging</td><td>Client side</td><td>Yes, 48 tools</td></tr>
+</tbody>
+</table>
+<p class="small">Based on how these products describe themselves publicly as of December 2026; offerings change quickly and some vendors sell private or government editions. Verify before quoting a specific vendor.</p>
+
+<h2>Our moat</h2>
+<ol>
+<li><b>Sovereign by architecture, provable on demand.</b> Not a contract clause: a network policy, an in-cluster model and a trace that lists every host a question touched. Retrofitting this onto a SaaS product means re-architecting it.</li>
+<li><b>One engine for three queues.</b> Because questions, access and incidents share one workflow engine, one directory and one audit log, each benefits from the others: an incident knows who is affected, a request knows the org chart, Insights sees all of it. Point products need integrations to get the same context.</li>
+<li><b>Trust through verification.</b> Every grant is checked with the real provider (<span class="mono">testIamPermissions</span>), drift is found by comparing intended with actual state, and every metric shows its formula and source rows.</li>
+<li><b>Correctness under failure.</b> Effectively-once tools, durable leases and a reconciler mean access is never granted twice or left behind, even when pods, nodes or the model fail. That is hard to bolt on later.</li>
+<li><b>System of action for every assistant.</b> MCP makes Antara the governed back end that any assistant (Claude, Copilot or an in-house agent) must go through to act, so assistants become a channel rather than a competitor.</li>
+</ol>
+<div class="callout warn"><b>Where the moat is thin.</b> Incumbents could ship self-hosted AI; a large vendor has far more connectors and enterprise relationships than we do. Our defensibility today is integration depth and evidence of trust, which we would have to keep compounding with connectors (Entra ID, AWS IAM, GitHub, Okta) and certifications.</div>
+</section>
+
+<section class="chapter">
+<h1><span class="n">12</span>Government use case: India</h1>
+<p>Government departments are the clearest case for a sovereign service desk: their data must stay in the country and often on government-controlled infrastructure, their staff rotate often, and incident reporting is regulated. This section is a proposal for how Antara would serve an Indian state department; it has not been deployed there.</p>
+<h2>The setting</h2>
+<table>
+<thead><tr><th style="width:26%">Requirement</th><th>Why it matters, and how Antara meets it</th></tr></thead>
+<tbody>
+<tr><td><b>Data stays in India, on government infrastructure</b></td><td>The Digital Personal Data Protection Act, 2023 governs personal data, and departments host on State Data Centres or empanelled government cloud (MeghRaj). Antara runs as a Kubernetes deployment on that infrastructure, with the model inside, and no hosted AI service.</td></tr>
+<tr><td><b>Frequent officer transfers</b></td><td>Officers move between districts and departments routinely, and access to files, e-Office, land records or scheme databases must follow them. Antara's mover workflow previews the change, requests new access from the new reporting officer and revokes the old access after an overlap window, with a timeline for audit.</td></tr>
+<tr><td><b>Six-hour incident reporting</b></td><td>CERT-In's 2022 directions require reporting specified cyber incidents within six hours. Antara folds staff reports into one incident with a timestamped timeline, owner and updates, ready to attach to the report.</td></tr>
+<tr><td><b>Audit and accountability</b></td><td>Every request, approval, grant and revoke is recorded with who, what and why, and exportable for internal audit or the Comptroller and Auditor General.</td></tr>
+<tr><td><b>Low connectivity, air-gapped sites</b></td><td>Images and models are preloaded; nothing is downloaded at runtime, so Antara works on an isolated network.</td></tr>
+</tbody>
+</table>
+<h2>A day in a district office</h2>
+<ol>
+<li>A newly posted Block Development Officer asks, "How do I get access to the scheme beneficiary dashboard?" Antara answers from the department's own circulars, citing them, and offers to file the request.</li>
+<li>The request routes to the District Collector's office as approver, with the officer's reason in their own words. Approval grants time-boxed read access; it ends with the posting or the lease.</li>
+<li>When the officer is transferred, the mover workflow moves their access to the new district and removes the old one. Nobody has to remember.</li>
+<li>Staff in several offices report that e-Office is unreachable. Antara opens one incident, notifies the state IT cell, and tells every reporter when it is fixed. The timeline is ready for the CERT-In report.</li>
+</ol>
+<h2>What it would take</h2>
+<ul>
+<li><b>Indian languages.</b> Answers in Hindi and state languages, using a multilingual open model or the government's Bhashini services hosted inside the network. Not built yet.</li>
+<li><b>Connectors.</b> Government identity (for example, LDAP or the department's single sign-on) through the existing OIDC and SCIM paths; resource connectors for the department's systems.</li>
+<li><b>Hardware.</b> One GPU server per state data centre makes answers fast for thousands of officers; the GPU lane and gateway already support it.</li>
+</ul>
+<div class="callout"><b>Why it fits.</b> The same properties that matter to a bank matter more to a government: the model and the data never leave, access follows people as they move, and every decision can be explained to an auditor.</div>
+</section>
+
+<section class="chapter">
+<h1><span class="n">13</span>Evaluation and results</h1>
+<p>Measured live on the team's two-node cluster with CPU-only inference (<span class="mono">docs/RESULTS.md</span>). Single observed runs, not benchmarks. The GKE deployment runs the same manifests on managed nodes; the chaos drills in the demo video were run there.</p>
+<h2>Failure recovery</h2>
+<table>
+<thead><tr><th style="width:42%">Drill</th><th>Measured</th></tr></thead>
+<tbody>
+<tr><td><b>Kill an agent worker mid-question</b></td><td>Replacement ready in 3 s; the question completed</td></tr>
+<tr><td><b>Model down for 30 s, question asked during it</b></td><td>Answer in ~37 s (twice); no error</td></tr>
+<tr><td><b>GPU lane down, document uploaded</b></td><td>READY in 22 s via CPU</td></tr>
+<tr><td><b>Index corrupted (a document's vectors deleted)</b></td><td>Reconciler repaired it in 28 s</td></tr>
+<tr><td><b>Ingest pods drained and killed during an 80-document flood</b></td><td>80 / 80 READY in 100 s; 2 heartbeat timeouts; 0 lost</td></tr>
+<tr><td><b>Tools worker killed 8 s after an access grant</b></td><td>Lease revoked exactly at expiry by the replacement</td></tr>
+<tr><td><b>Node hard-stopped, every service at two copies</b></td><td>0 / 91 page requests failed; question 2 s after the crash answered in 45 s</td></tr>
+<tr><td><b>Primary Ollama killed mid-question</b></td><td>Gateway failed over; answer in 12.5 s</td></tr>
+<tr><td><b>One Temporal server killed mid-question</b></td><td>Survivor took its shards; answers in 16 s and 19 s</td></tr>
+<tr><td><b>Whole node restarted with a pending approval and a running lease</b></td><td>Serving again in 52 s; approval completed afterwards; lease revoked on schedule</td></tr>
+</tbody>
+</table>
+<h2>Scaling, load balancing, backpressure</h2>
+<table>
+<thead><tr><th style="width:42%">Run</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><b>Flood: 200 uploads + 50 questions</b></td><td>Ingest 1 → 4, agent 1 → 3; 33 API 429s (26 / 7 across replicas); 907 model 429s retried; 0 failed; drained in ~6 min</td></tr>
+<tr><td><b>Two managers approve the same request at once</b></td><td>One 202, one 409, exactly one grant</td></tr>
+</tbody>
+</table>
+<h2>Sovereignty and the AI harness</h2>
+<table>
+<thead><tr><th style="width:42%">Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><b>Egress probes to OpenAI, Anthropic, Hugging Face, 1.1.1.1</b></td><td>4 / 4 refused</td></tr>
+<tr><td><b>Hosts called while answering one question</b></td><td>41 spans; outbound only to the gateway and Ollama</td></tr>
+<tr><td><b>Chat model swapped for a different digest</b></td><td>Every call refused with 503 "Model not verified"</td></tr>
+<tr><td><b>Contractor asks for restricted facts (12 cases)</b></td><td>Never cited, never answered</td></tr>
+<tr><td><b>Questions outside the documents</b></td><td>Refused without calling the model</td></tr>
+</tbody>
+</table>
+<h2>Latency (laptop CPU, qwen2.5:1.5b)</h2>
+<p>Grounded answers in 6 to 13 s; refusals and cache hits under 2 s; an access request reaches "waiting for approval" in about 14 s. GKE uses the larger 7B model on dedicated Axion nodes with thread caps tuned per copy.</p>
+</section>
+
+<section class="flow">
+<h1><span class="n">14</span>Challenges, limitations and future work</h1>
+<h2>Challenges we hit, and what we changed</h2>
+<table>
+<thead><tr><th style="width:32%">Challenge</th><th>Resolution</th></tr></thead>
+<tbody>
+<tr><td><b>Runs stuck in RUNNING after crashes</b></td><td>Heartbeats, graceful shutdown and activity timeouts; a killed pod's work is now retried in 30 s instead of 5 min</td></tr>
+<tr><td><b>GPU work waiting on a dead lane</b></td><td>Schedule-to-start timeout of 20 s, then CPU</td></tr>
+<tr><td><b>Incident storms splitting into many incidents</b></td><td>Dedup by affected system, not by wording</td></tr>
+<tr><td><b>Two model copies thrashing shared CPUs</b></td><td>Active/standby on shared hardware (20 to 40 s vs 265 to 311 s); active/active only on dedicated model nodes</td></tr>
+<tr><td><b>Small-model hallucinations and injection</b></td><td>Harness in code: relevance cutoff, guards, tool gating; every new failure became an eval case first</td></tr>
+<tr><td><b>Anyone could ask for anything</b></td><td>Request audiences per resource, owners and admin groups, as identity-governance leaders do</td></tr>
+<tr><td><b>Self-approval and approvals that never expired</b></td><td>Rules in the approval service; 2-minute escalation and 24-hour expiry as durable timers</td></tr>
+</tbody>
+</table>
+<h2>Limitations</h2>
+<ul>
+<li>Database primaries are single-writer; promoting a standby is manual.</li>
+<li>The public demo uses header sign-in (persona switcher), which is not authentication.</li>
+<li>No per-user rate limit; admission limits are shared.</li>
+<li>No GPU in our cloud quota; the GPU lane's scheduling is real, the speed-up is not.</li>
+<li>Insights in the demo includes backfilled history; values are illustrations.</li>
+<li>English only; answers are short and take seconds on CPU.</li>
+</ul>
+<h2>Future work</h2>
+<ol>
+<li><b>Production identity:</b> OIDC sign-in by default, Workload Identity instead of a grantor key.</li>
+<li><b>Automatic database failover:</b> managed Postgres with a synchronous standby.</li>
+<li><b>More connectors:</b> AWS IAM, Entra ID, GitHub, Okta, SaaS applications.</li>
+<li><b>GPU inference:</b> vLLM behind the same gateway for faster, longer answers.</li>
+<li><b>Indian languages</b> and the government deployment in §12.</li>
+<li><b>Describe-it views and policies:</b> plain-English dashboards and birthright rules, chosen from a governed catalog and reviewed as a diff.</li>
+</ol>
+</section>
+
+<section class="chapter">
+<h1><span class="n">15</span>Team and ownership</h1>
+<p>Presentation ownership: who explains which part and answers questions on it.</p>
+<table>
+<thead><tr><th style="width:14%">Person</th><th style="width:16%">GitHub</th><th style="width:30%">Owns</th><th>Demo moment</th></tr></thead>
+<tbody>
+<tr><td><b>Manoj</b></td><td>mgm152002</td><td>API, authentication, permissions, admission control, Postgres and pgvector, shared contracts</td><td>Bob the contractor gets nothing he may not read; 429s under the flood</td></tr>
+<tr><td><b>Ranadhir</b></td><td>ranadhir-rikkala</td><td>Ingestion, chunking, embeddings, GPU/CPU lanes, reconciler, retries and idempotency</td><td>GPU lane off, document READY via CPU; corrupted index repaired</td></tr>
+<tr><td><b>Vinayak</b></td><td>vsh2504</td><td>Agent and RAG, model gateway, tools, approvals, leases, guards, MCP</td><td>Cited answer with receipt; access granted and verified on Google Cloud</td></tr>
+<tr><td><b>Prajval</b></td><td>prajvalsudhir</td><td>GKE deployment, KEDA, network policy, OpenTelemetry and SigNoz, chaos and load tests</td><td>Kill the worker mid-question; flood scales workers; egress probe refused</td></tr>
+</tbody>
+</table>
+<h2>Predicted questions</h2>
+<table>
+<thead><tr><th style="width:34%">Question</th><th>Short answer</th></tr></thead>
+<tbody>
+<tr><td><b>Why does the API return 202?</b></td><td>The work is a durable workflow that may take seconds or hours; 202 + run id decouples the request from the work and lets us apply backpressure at the door.</td></tr>
+<tr><td><b>Is it exactly-once?</b></td><td>No: delivery is at-least-once. Effects are effectively-once through idempotency keys, a tool ledger and deterministic binding names.</td></tr>
+<tr><td><b>What if a node fails?</b></td><td>Every service has two copies; stateless ones keep serving, Temporal moves shards, the gateway uses the other model copy. A database primary loss needs a manual promotion today.</td></tr>
+<tr><td><b>Why not Kafka?</b></td><td>We need timers, waits and resumable state more than a replayable log. Temporal's task queues still give async messaging and competing consumers.</td></tr>
+<tr><td><b>Does any data leave the network?</b></td><td>No documents, prompts or answers go to an outside model. Three explicit doors exist (cloud IAM changes, notification cards, and opt-in MCP clients), each scoped by network policy or by the user's choice.</td></tr>
+<tr><td><b>How do you stop hallucinations?</b></td><td>Retrieval with a 0.6 cutoff, refusal without a model call, citation checks, guards, and confirmations built from tool results, all tested by evals.</td></tr>
+<tr><td><b>Biggest weakness?</b></td><td>Manual database failover and demo-mode sign-in. Both have a production path (§14).</td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="chapter">
+<h1><span class="n">R</span>References</h1>
+<ol class="refs">
+<li>Temporal Technologies, "Temporal documentation: workflows, activities, task queues," 2026. [Online]. Available: https://docs.temporal.io</li>
+<li>P. Lewis et al., "Retrieval-augmented generation for knowledge-intensive NLP tasks," in <i>Proc. NeurIPS</i>, 2020.</li>
+<li>H. Garcia-Molina and K. Salem, "Sagas," in <i>Proc. ACM SIGMOD</i>, 1987, pp. 249–259.</li>
+<li>D. J. Abadi, "Consistency tradeoffs in modern distributed database system design," <i>IEEE Computer</i>, vol. 45, no. 2, pp. 37–42, 2012.</li>
+<li>pgvector contributors, "pgvector: open-source vector similarity search for Postgres." [Online]. Available: https://github.com/pgvector/pgvector</li>
+<li>KEDA project, "KEDA: Kubernetes event-driven autoscaling." [Online]. Available: https://keda.sh</li>
+<li>OpenTelemetry authors, "OpenTelemetry specification." [Online]. Available: https://opentelemetry.io/docs/specs</li>
+<li>SigNoz, "SigNoz documentation." [Online]. Available: https://signoz.io/docs</li>
+<li>Qwen Team, "Qwen2.5 technical report," arXiv:2412.15115, 2024.</li>
+<li>Z. Nussbaum et al., "Nomic Embed: training a reproducible long context text embedder," arXiv:2402.01613, 2024.</li>
+<li>OWASP Foundation, "OWASP Top 10 for LLM applications 2025." [Online]. Available: https://genai.owasp.org/llm-top-10</li>
+<li>Model Context Protocol, "Specification." [Online]. Available: https://modelcontextprotocol.io</li>
+<li>P. Hunt et al., "System for Cross-domain Identity Management: protocol," IETF RFC 7644, 2015.</li>
+<li>Google Cloud, "IAM: testIamPermissions and policy etags." [Online]. Available: https://cloud.google.com/iam/docs</li>
+<li>Kubernetes authors, "Network policies." [Online]. Available: https://kubernetes.io/docs/concepts/services-networking/network-policies</li>
+<li>Government of India, "The Digital Personal Data Protection Act, 2023," Act No. 22 of 2023.</li>
+<li>CERT-In, "Directions under sub-section (6) of section 70B of the Information Technology Act, 2000," Apr. 28, 2022.</li>
+<li>Ministry of Electronics and IT, "GI Cloud (MeghRaj) initiative." [Online]. Available: https://www.meity.gov.in</li>
+<li>M. Kleppmann, <i>Designing Data-Intensive Applications</i>. Sebastopol, CA, USA: O'Reilly, 2017.</li>
+</ol>
+</section>
+
+</body>
+</html>
