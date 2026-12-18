@@ -27,3 +27,10 @@ deploy/gke/gke_gcloud_auth_plugin_cache
 # Built by web/ (npm run build) and the Dockerfile
 api/static/app/
 deploy/gke/channels.env
+
+# LaTeX build files from report/build.sh
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
