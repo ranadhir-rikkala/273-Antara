@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 150
+actor "Alice" as A1
+actor "Leo" as A2
+actor "Frank" as A3
+participant "Agent workers" as W
+database "incidents +\noutbox" as DB
+participant "Notifier ×2\n(SKIP LOCKED)" as NT
+participant "Slack / Teams /\nemail / webhook" as CH
+actor "Erin\n(on call)" as E
+par fan-in: three reports, three words for one problem
+  A1 -> W : "VPN keeps dropping"
+  A2 -> W : "Can't reach internal tools from home"
+  A3 -> W : "Is the VPN down?"
+end
+W -> W : triage = incident, affected system = VPN
+W -> DB : upsert ONE incident by affected system;\nattach 3 reports + outbox row (same transaction)
+NT -> DB : claim outbox row (lease, no duplicate send)
+NT -> CH : post incident card to #antara-alerts
+CH --> NT : delivered (receipt in delivery log)
+note right of NT : failure → backoff retry → dead letter
+E -> DB : post update, then resolve
+DB -> NT : outbox: one message per reporter
+NT -> A1 : "Resolved: VPN gateway restarted"
+NT -> A2 : same
+NT -> A3 : same
+@enduml

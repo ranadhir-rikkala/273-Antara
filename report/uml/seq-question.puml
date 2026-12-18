@@ -1,0 +1,39 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 150
+actor "Alice\n(employee)" as U
+participant "API ×2\n(FastAPI)" as A
+queue "Temporal\nagent queue" as Q
+participant "Agent worker\n(KEDA 1→N)" as W
+database "Postgres +\npgvector" as P
+participant "Model gateway" as G
+participant "Ollama\nqwen2.5:7b" as O
+U -> A : POST /runs "How do I get into prod?"\n(via Traefik; retried on the other copy)
+A -> A : auth +\nadmission gates
+alt system full
+  A --> U : 429 + Retry-After
+else room
+  A -> Q : start AgentRunWorkflow
+  A --> U : 202 Accepted + run_id
+end
+W -> Q : poll: a free\nworker takes it
+W -> W : triage
+W -> P : vector search\nWHERE ACL ⊆ asker's groups
+P --> W : permitted passages
+alt best score < 0.6
+  W -> W : "couldn't find it"\n(no model call)
+else grounded
+  W -> G : chat(passages)
+  G -> G : digest check,\nconcurrency cap
+  G -> O : generate
+  O --> G : answer
+  G --> W : answer
+  W -> W : guards: injections,\nsecrets, citations
+end
+W -> P : store answer\n+ receipt
+U -> A : GET /runs/{id} (poll)
+A --> U : answer, sources,\nguardrail receipt
+note over A,O : One OpenTelemetry trace covers every hop → SigNoz
+@enduml

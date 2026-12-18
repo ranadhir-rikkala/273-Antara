@@ -1,0 +1,28 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 150
+actor "Helen\n(People ops)" as H
+participant "API" as A
+participant "MoverWorkflow\nid lifecycle-<event>" as MW
+participant "Child access\nrequest workflows" as C
+actor "Fiona\n(new manager)" as N
+participant "Connectors\n(GCS, BigQuery, K8s,\nCompute, Pub/Sub)" as X
+database "lifecycle_steps\n(once per step)" as S
+H -> A : Move Zoe: Engineering → Finance (preview first)
+A --> H : preview: 2 grants added, 1 revoked, 1 kept + flagged
+H -> A : confirm
+A -> MW : start (repeat start = no-op)
+MW -> S : step 1 recorded
+MW -> C : request Finance birthright access
+C -> N : approval needed
+N -> C : approve
+C -> X : grant on finance bucket
+MW -> MW : move open requests to Fiona
+MW -> MW : durable timer: overlap window
+MW -> X : revoke access only Engineering justified (parallel, retried)
+X --> MW : Kubernetes binding removed
+MW -> S : steps 2..n recorded (effectively-once)
+MW --> H : timeline complete; Zoe notified
+@enduml

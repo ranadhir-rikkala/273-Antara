@@ -1,0 +1,744 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{newtxmath}
+\usepackage[no-math]{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf, Scale=0.92, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xurl}
+\usepackage{xcolor}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta,backgrounds,calc}
+\usepackage[colorlinks=true,urlcolor=blue!70!black,linkcolor=black,citecolor=black]{hyperref}
+
+\definecolor{brand}{HTML}{4338CA}
+\definecolor{brandlight}{HTML}{EEF2FF}
+\definecolor{store}{HTML}{F5F3FF}
+\definecolor{door}{HTML}{B91C1C}
+\definecolor{pull}{HTML}{15803D}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setcounter{dbltopnumber}{3}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.75}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\newcommand{\shot}[2]{\fcolorbox{gray!45}{white}{\includegraphics[width=#1]{#2}}}
+\setlength{\fboxsep}{0pt}
+\makeatletter
+\newcommand{\linebreakand}{\end{@IEEEauthorhalign}\hfill\mbox{}\par\mbox{}\hfill\begin{@IEEEauthorhalign}}
+\makeatother
+
+\begin{document}
+
+\title{Antara: A Sovereign, Fault-Tolerant\\AI Service Desk on Durable Workflows}
+
+\author{
+\IEEEauthorblockN{Vinayak Shivam Gupta}
+\IEEEauthorblockA{\textit{Dept.\ of Computer Engineering} \\
+\textit{San Jos\'e State University}\\
+San Jos\'e, CA, USA \\
+vinayakshivam.gupta@sjsu.edu}
+\and
+\IEEEauthorblockN{Manoj Ganjigatte Manjunatha}
+\IEEEauthorblockA{\textit{Dept.\ of Computer Engineering} \\
+\textit{San Jos\'e State University}\\
+San Jos\'e, CA, USA \\
+manoj.ganjigattemanjunatha@sjsu.edu}
+\linebreakand
+\IEEEauthorblockN{Ranadhir Reddy Rikkala}
+\IEEEauthorblockA{\textit{Dept.\ of Computer Engineering} \\
+\textit{San Jos\'e State University}\\
+San Jos\'e, CA, USA \\
+ranadhirreddy.rikkala@sjsu.edu}
+\and
+\IEEEauthorblockN{Prajval Sudhir}
+\IEEEauthorblockA{\textit{Dept.\ of Computer Engineering} \\
+\textit{San Jos\'e State University}\\
+San Jos\'e, CA, USA \\
+prajval.sudhir@sjsu.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+Organizations want language-model assistants for internal support, access and security work, but their data cannot be sent to hosted models, and answering questions leaves the slow steps untouched: approvals, granting and revoking access, team moves and duplicate incidents. Antara, a private service desk agent, does this work inside the organization's Kubernetes cluster. It answers only from documents the asker may read, grants and revokes Google Cloud identity and access management (IAM) roles, verifying each grant, runs joiner, mover and leaver workflows, merges duplicate incident reports, and exposes these operations to external assistants through the Model Context Protocol. Temporal durable workflows and pull-based workers provide queue-driven autoscaling, two layers of backpressure, permission-filtered vector search, a model gateway, reconciliation and in-cluster tracing. Ten distributed-systems mechanisms run publicly on Google Kubernetes Engine. In drills on a development cluster, running work completed after worker, model and node failures, and a hard node crash failed 0 of 91 page requests. In a load test of 200 uploads and 50 questions, the API returned HTTP 429 for 33 uploads, and 907 model calls rejected by the gateway were retried successfully. All 1{,}502 unit and workflow tests pass. A cost model built on industry benchmarks estimates the staff time a 1{,}000-employee organization would save. Because no data leaves the network, Antara also suits government departments that must keep data on their own infrastructure; we outline such a deployment. The live system is at \mbox{\url{https://34-29-253-243.sslip.io}}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+data sovereignty, distributed systems, durable workflows, fault tolerance, retrieval-augmented generation
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\subsection{Motivation}
+Every organization runs three queues that touch every employee: the information technology (IT) helpdesk, access requests and security incidents. All three are slow for the same reasons. Answers already sit in runbooks nobody can find, so staff answer the same questions weekly. Access requests travel through email and chat; nobody records why access was granted, and nobody takes it back. When people change teams, their old access quietly follows them. One outage produces a pile of differently worded tickets, and the people who reported it never hear back.
+
+Large language models (LLMs) with retrieval-augmented generation (RAG)~\cite{lewis2020rag,gao2023ragsurvey} can answer questions from company documents, but two obstacles stop most organizations from adopting hosted artificial intelligence (AI) assistants. First, the documents and questions (security runbooks, embargoed vulnerabilities, people records) are confidential and must not leave the network. Second, answering is the easy part. The costly steps are actions with long-running state: waiting hours for a manager's approval, applying a grant to the real system without duplicating it, and revoking it when a lease ends, even if workers crash in between.
+
+\subsection{Problem statement}
+The problem is to provide an IT, access and security service desk agent that
+(a) answers only from documents the asker may read;
+(b) performs approval-gated actions on real systems, with effects that happen once even under retries;
+(c) keeps access aligned with the organization chart as people join, move and leave;
+(d) keeps every document, question, model call and trace inside the organization's network; and
+(e) stays available and loses no work when workers, the model server or a whole node fail, or when load exceeds capacity.
+
+Requirements (b), (c) and (e) are distributed-systems problems: they need durable state, idempotent effects, reconciliation and overload control. Requirement (d) moves capacity planning and failure handling onto the deploying organization, because there is no vendor model API to absorb load.
+
+\subsection{Design commitments}
+\begin{enumerate}
+\item \emph{Sovereign by architecture.} Models, vectors, object storage, workflow state and telemetry run inside a default-deny network boundary. Outbound traffic is refused except through three explicit, reviewed doors (Section~\ref{sec:security}).
+\item \emph{Durable by default.} Every question, ingestion and action is a Temporal workflow~\cite{temporal} executed by pull-based workers, so progress is persisted and resumes on any healthy pod.
+\item \emph{Harness over prompt.} Permission filtering, relevance cut-offs, injection stripping, secret redaction, tool gating and approvals are enforced in code, because a small open model cannot be trusted to follow instructions.
+\item \emph{Act, then prove.} Every grant is verified with the provider's own permission check, every confirmation shown to a user comes from a tool's result rather than from the model, and every decision is written to an audit log.
+\end{enumerate}
+
+\subsection{Contributions}
+This paper contributes:
+(i) a product that serves the helpdesk, access and incident queues with one workflow engine, one directory and one audit log, documented with screens from the live deployment (Section~\ref{sec:product});
+(ii) an architecture that realizes ten distributed-systems mechanisms in a single coherent application, with UML sequence and state diagrams of the main interactions (Sections~\ref{sec:arch} and~\ref{sec:mechanisms});
+(iii) a layered implementation that keeps business rules free of I/O at 100\% line coverage, and an AI system card (Section~\ref{sec:impl});
+(iv) an evaluation based on live fault injection (Section~\ref{sec:eval}); and
+(v) an analysis of business value, revenue model, existing product categories and a proposed use case for government departments, illustrated with a hypothetical Indian state department (Sections~\ref{sec:business} and~\ref{sec:india}).
+
+\section{Background and Related Work}
+
+\emph{Retrieval-augmented generation.} RAG grounds model output in retrieved passages~\cite{lewis2020rag}. Antara embeds chunks with Nomic Embed~\cite{nussbaum2024nomic} (768 dimensions), indexes them with pgvector~\cite{pgvector} using a hierarchical navigable small world (HNSW) graph~\cite{malkov2020hnsw}, and generates answers with Qwen2.5~\cite{qwen2024qwen25}. No fine-tuning is used: knowledge baked into weights could be neither permission-filtered nor deleted.
+
+\emph{Long-running transactions.} Multi-step actions across independent stores (Postgres, an object store, Temporal, a cloud identity and access management (IAM) API) cannot use two-phase commit without blocking on the slowest participant. Sagas~\cite{garcia1987sagas} commit each step locally and compensate on failure; Helland~\cite{helland2007life} argues that idempotent, retryable steps are the practical alternative at scale. Antara uses both: each tool effect carries an idempotency key, and the lease timer's revoke is the compensating step. Notifications use a transactional outbox~\cite{outbox}.
+
+\emph{Durable execution and orchestration.} Temporal persists workflow event histories and replays deterministic workflow code to recover state~\cite{temporal}. Kubernetes~\cite{burns2016borg} schedules containers; we run it as k3s~\cite{k3s} on laptops and as Google Kubernetes Engine (GKE)~\cite{gke} in the cloud. KEDA~\cite{keda} extends the Horizontal Pod Autoscaler with event-source metrics such as queue backlog.
+
+\emph{Resilience patterns and observability.} Separate queues act as bulkheads~\cite{nygard2018release}; retrying a failed connection on another replica follows the tail-tolerance techniques of Dean and Barroso~\cite{dean2013tail}. Distributed tracing was popularized by Dapper~\cite{sigelman2010dapper}; OpenTelemetry~\cite{opentelemetry} standardizes traces, metrics and logs, which Antara keeps in an in-cluster SigNoz~\cite{signoz}.
+
+\emph{LLM security, identity and agents.} Indirect prompt injection through retrieved content is a demonstrated attack~\cite{greshake2023injection}, and the OWASP Top 10 for LLM Applications~\cite{owasp2025llm} catalogs the main risks; Antara maps a tested control to each. Least privilege and continuous verification follow NIST's zero-trust architecture~\cite{nist80207}. The Model Context Protocol (MCP)~\cite{mcp} lets AI assistants call external tools; Antara exposes its operations through MCP under the caller's identity. We document the AI component in the style of model cards~\cite{mitchell2019modelcards}.
+
+%=====================================================================
+\section{Users and Workflows}
+\label{sec:product}
+
+Antara is demonstrated on \emph{Northwind Ledger}, a fictional 30-person fintech with Engineering, Finance, Security and People teams. Each person is mapped to a real Google Cloud service account, so grants and revokes in the demonstration change real IAM policies on real buckets, BigQuery datasets, virtual machines, Pub/Sub topics and Kubernetes role bindings. To show each persona's view, the demonstration signs users in through a \emph{persona switcher} that sets the caller's identity and groups in request headers; it is a demonstration mechanism, not authentication (Section~\ref{sec:security}). Every screen in this paper is taken from the public GKE deployment. Fig.~\ref{fig:arch} shows the components that serve these users; Section~\ref{sec:arch} describes them.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\scriptsize,
+  box/.style={draw=brand, rounded corners=2pt, align=center, minimum height=9mm, inner sep=3pt, fill=brandlight, text width=#1},
+  box/.default=21mm,
+  store/.style={box=#1, fill=store},
+  store/.default=22mm,
+  ext/.style={draw=gray!70, rounded corners=2pt, align=center, minimum height=8mm, inner sep=3pt, fill=white, text width=#1},
+  ext/.default=26mm,
+  arrow/.style={-{Stealth[length=2mm]}, semithick, brand!80!black},
+  pullarrow/.style={-{Stealth[length=2mm]}, semithick, densely dashed, pull},
+  doorarrow/.style={-{Stealth[length=2.2mm]}, very thick, door},
+  lbl/.style={font=\sffamily\scriptsize, fill=white, inner sep=1pt}]
+% outside the boundary
+\node[ext] (user) at (0,4.6) {\textbf{Employees, operators}\\browser, persona-aware app};
+\node[ext] (mcpc) at (3.5,4.6) {\textbf{AI assistants}\\MCP clients (opt-in)};
+\node[ext=30mm] (gcp) at (10.1,4.6) {\textbf{Google Cloud IAM}\\GCS, BigQuery, Compute, Pub/Sub};
+\node[ext=28mm] (chan) at (13.7,4.6) {\textbf{Slack, Teams, email}\\incident and approval cards};
+% edge and orchestration
+\node[box=23mm] (ingress) at (0,2.3) {\textbf{Load balancer + Traefik}\\TLS; retry on the other API copy};
+\node[box=26mm] (api) at (3.5,2.3) {\textbf{API $\times$2} (FastAPI)\\auth, 429 admission gates\\202 + run id, \texttt{/mcp}, SCIM};
+\node[store=33mm] (tq) at (7.4,2.3) {\textbf{Temporal $\times$2} (clustered)\\durable workflows, timers, signals\\queues: agent, tools, ingest-cpu,\\ingest-gpu, reconciler};
+\node[store=20mm] (tdb) at (11.85,2.3) {\textbf{temporal-db}\\primary $\rightarrow$ standby};
+\node[box=22mm] (keda) at (16.6,2.3) {\textbf{KEDA}\\scales each worker\\on its queue backlog};
+% workers
+\node[box] (agent) at (0,0) {\textbf{agent}\\triage, retrieve, answer};
+\node[box] (ingest) at (3.4,0) {\textbf{ingest-cpu / gpu}\\extract, chunk, embed};
+\node[box] (recon) at (6.8,0) {\textbf{reconciler}\\every 30\,s: documents, vectors};
+\node[box] (tools) at (10.1,0) {\textbf{tools}\\grants, leases, lifecycle;\\IAM drift scan every 15\,min};
+\node[box] (notif) at (13.7,0) {\textbf{notifier $\times$2}\\outbox, \texttt{SKIP LOCKED}};
+\node[box=22mm] (otel) at (16.6,0) {\textbf{OTel collectors $\times$2}\\spans from every hop};
+% stores and models
+\node[store] (ollama) at (0,-2.3) {\textbf{Ollama $\times$2}\\qwen2.5:7b (chat)\\nomic-embed-text};
+\node[box=23mm] (gw) at (3.4,-2.3) {\textbf{Model gateway $\times$2}\\caps (429), pinned\\digests (503)};
+\node[store=31mm] (appdb) at (10.3,-2.3) {\textbf{Postgres + pgvector}\\documents, ACLs, vectors, grants,\\approvals, audit, outbox\\primary $\rightarrow$ WAL standby};
+\node[store] (s3) at (6.5,-2.3) {\textbf{Object store}\\SeaweedFS (S3 API)\\primary $\rightarrow$ replica};
+\node[store] (signoz) at (16.6,-2.3) {\textbf{SigNoz} (in-cluster)\\traces, metrics, logs};
+% requests
+\draw[arrow] (user) -- (ingress);
+\draw[arrow] (ingress) -- (api);
+\draw[arrow] (api) -- node[lbl, above=1pt]{start} (tq);
+\draw[semithick, brand] (tq) -- (tdb);
+\foreach \w in {agent,ingest,recon,tools} \draw[pullarrow] (\w.north) -- (tq.south);
+\draw[arrow] (agent.south east) -- (gw.north west);
+\draw[arrow] (ingest) -- (gw);
+\draw[arrow] (gw) -- (ollama);
+\draw[arrow] (ingest.south east) -- (s3.north west);
+\draw[arrow] (ingest.east) to[out=-30,in=165] (appdb.north west);
+\draw[arrow] (recon.south east) -- (appdb.north);
+\draw[arrow] (tools) -- ($(appdb.north)+(0.6,0)$);
+\draw[arrow] (notif.south west) -- (appdb.north east);
+\draw[arrow, densely dotted, gray] (otel) -- (signoz);
+% the three doors
+\draw[doorarrow] (mcpc) -- node[lbl, right=1pt, text=door]{door 3, inbound} (api);
+\draw[doorarrow] (tools.north) ++(0.75,0) |- ++(0,1.5) -- node[lbl, right=1pt, text=door, pos=0.88]{door 1: IAM API} ($(gcp.south)+(0.75,0)$);
+\draw[doorarrow] (notif) -- node[lbl, right=1pt, text=door, pos=0.86]{door 2: ports 443, 587} (chan);
+\begin{scope}[on background layer]
+\node[draw, densely dashed, rounded corners=4pt, fit=(ingress)(api)(tq)(tdb)(keda)(agent)(otel)(ollama)(signoz), inner sep=7pt, label={[anchor=north west, inner sep=3pt, font=\sffamily\scriptsize\bfseries]south west:{GKE namespace \texttt{antara}: default-deny NetworkPolicy; no route out except doors 1--3}}] {};
+\end{scope}
+\end{tikzpicture}%
+}
+\caption{Logical architecture. The API starts workflows and returns immediately; workers pull tasks from their own Temporal queue (dashed green arrows) and KEDA scales each on its backlog. Every service runs at least two copies; stateful services use primary/standby replication. Agent and ingest workers reach models only through the gateway; every service sends spans to the collectors. Thick red arrows are the only traffic that crosses the boundary.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Users and what changes for them}
+Table~\ref{tab:personas} lists the personas. Each sees a different home page, different documents and a different navigation, because Antara applies the same group permissions to the interface as to retrieval.
+
+\begin{table}[t]
+\caption{Personas and the workflow Antara makes easier}
+\label{tab:personas}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.25\columnwidth}Y@{}}
+\toprule
+\textbf{Persona} & \textbf{Before $\rightarrow$ with Antara} \\
+\midrule
+Alice, engineer & Wiki search and a ticket $\rightarrow$ a cited answer, then access in one sentence \\
+Bob, contractor & Could see more than he should $\rightarrow$ restricted passages are never retrieved \\
+Grace, manager & Approvals buried in email $\rightarrow$ one inbox, request in the requester's words, risk and duration shown \\
+Erin, SRE on call & Ten tickets for one outage $\rightarrow$ one incident; one update reaches every reporter \\
+Dave, CISO & Console grants found at audit time $\rightarrow$ drift flagged by a scan every 15 minutes; toxic combinations listed \\
+Helen, People ops & Moves done by hand, old access kept $\rightarrow$ a previewed mover workflow \\
+Maya, CEO & No measure of value $\rightarrow$ hours saved computed from the audit log \\
+Uma, auditor & ``Who approved this?'' takes days $\rightarrow$ filtered audit trail, CSV export \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Four perspectives}
+We evaluate the product from four viewpoints. The \emph{user} asks whether work gets easier: one place to ask, request and report, in their own words, with the next step explained before they take it (this section). The \emph{technical} reader asks whether it stays correct under failure and load (Sections~\ref{sec:arch}--\ref{sec:eval}). The \emph{business} buyer asks what it is worth and why it is defensible, and the \emph{investor} asks how it makes money (Section~\ref{sec:business}). A public-sector buyer asks whether it meets sovereignty and audit rules (Section~\ref{sec:india}).
+
+\subsection{Workflows made easier}
+Table~\ref{tab:workflows} summarizes six workflows, what each replaces and the mechanism that makes it reliable. Figs.~\ref{fig:ui-qa}--\ref{fig:ui-mcp} show them on the live system.
+
+\begin{table*}[t]
+\caption{Workflows made easier, with the distributed-systems mechanism underneath each}
+\label{tab:workflows}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}P{0.13\textwidth}P{0.2\textwidth}YP{0.27\textwidth}@{}}
+\toprule
+\textbf{Workflow} & \textbf{Today} & \textbf{With Antara (example from the demo)} & \textbf{Mechanism underneath} \\
+\midrule
+Ask & Search the wiki, ask in chat, open a ticket, wait & Alice asks ``How do I get access to the production cluster?'' and gets a cited answer with a guardrail receipt (Fig.~\ref{fig:ui-qa}(a)) & 202 + polling; permission filter inside the vector query; refusal without a model call below a 0.6 score \\
+Request access & Email the manager, chase IT; access is never removed & Frank types one sentence; Grace approves in one click; his identity appears on the real bucket's IAM policy, and the revoke runs when the 60-minute lease ends (Fig.~\ref{fig:ui-request}) & Durable approval wait (signal); idempotent grant with etag concurrency; provider verification; lease timer \\
+Change teams & New access requested by hand; old access stays & Helen moves Zoe to Finance; the preview lists what is granted, revoked and kept; Fiona approves; the old Kubernetes binding is gone (Fig.~\ref{fig:ui-people}(a)) & Mover workflow; child workflows; overlap timer; parallel idempotent revokes (fan-out) \\
+Report an incident & Duplicate tickets; reporters hear nothing & Alice, Leo and Frank describe the VPN in their own words; Erin sees one incident and posts one update to all three; the card reaches Slack (Fig.~\ref{fig:ui-people}(b), (c)) & Fan-in by affected system; transactional outbox; competing notifiers with \texttt{SKIP LOCKED} \\
+Govern & Toxic combinations found at audit time & Dave sees separation-of-duties findings and a grant made by hand in the Cloud Console, and removes it in one sentence & Scheduled governance scan (every 15\,min, tools queue) compares recorded grants with live IAM bindings in both directions \\
+Use any assistant & Each assistant needs its own integration & Carol's MCP client lists 48 tools, finds her pending approval and approves it (Fig.~\ref{fig:ui-mcp}) & Same workflows, identity and audit as the web app \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\subfloat[Alice (engineer) gets a cited answer with a source count and a guardrail strip.]{\shot{0.98\columnwidth}{figs/ui-answer.jpg}}\\
+\subfloat[Bob (contractor) asks about open vulnerabilities. Security documents are never candidates, so there is nothing to leak.]{\shot{0.98\columnwidth}{figs/ui-bob.jpg}}\\
+\subfloat[Even Dave (CISO) sees \texttt{[redacted]} for a signing key: secrets are removed before the model sees them and again before display.]{\shot{0.98\columnwidth}{figs/ui-redact.jpg}}
+\caption{Asking questions. The same question gets different evidence depending on the asker's groups, and redaction holds even for the most privileged user.}
+\label{fig:ui-qa}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\subfloat[Frank's request, filed from one sentence; the routed approver is shown before anyone acts.]{\shot{0.4\textwidth}{figs/ui-request.jpg}}\hspace{0.04\textwidth}
+\subfloat[Grace's inbox: who, what, how long, risk and escalation countdown, in Frank's words.]{\shot{0.5\textwidth}{figs/ui-approve.jpg}}\\
+\subfloat[Not Antara's database: the live IAM policy of the real Google Cloud bucket, with Frank's service account bound as \texttt{storage.objectViewer}.]{\shot{0.94\textwidth}{figs/ui-gcp-frank-crop.jpg}}
+\caption{Requesting access on the live GKE deployment. The approval is a durable signal; the grant runs once per idempotency key and is verified with \texttt{testIamPermissions} as Frank.}
+\label{fig:ui-request}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\subfloat[Mover: Helen moves Zoe to Finance; a preview follows.]{\shot{0.245\textwidth}{figs/ui-mover.jpg}}\hfill
+\subfloat[One incident with three reports; one update to all reporters.]{\shot{0.245\textwidth}{figs/ui-incident.jpg}}\hfill
+\subfloat[The incident card in a real Slack channel, delivered by the notifier with a receipt.]{\shot{0.48\textwidth}{figs/ui-slack.jpg}}
+\caption{People and incidents. Access follows the org chart; reports in any words fold into one incident by affected system.}
+\label{fig:ui-people}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\fcolorbox{gray!45}{gray!6}{\begin{minipage}{0.95\columnwidth}\vspace{3pt}\raggedright\ttfamily\scriptsize\setlength{\parskip}{0pt}
+\newcommand{\say}[1]{\par\addvspace{3pt}\noindent\textbf{carol>} #1\par}
+\newcommand{\out}[1]{{\leftskip=1em\noindent #1\par}}
+\say{What can you do?}
+\out{\textcolor{brand}{tools/list}}
+\out{48 tools: whoami, find\_people, list\_resources, request\_access, list\_approvals, decide\_approval, onboard\_person, move\_person, \dots}
+\say{What's waiting for me?}
+\out{\textcolor{brand}{list\_approvals()}}
+\out{1 approval is waiting for you:}
+\out{- 01df47d9\dots: leo wants read on Production database (medium risk)}
+\say{Approve Leo's production database request.}
+\out{\textcolor{brand}{decide\_approval(approval\_id="01df47d9\dots", decision="approve")}}
+\out{Approval 01df47d9\dots\ is approved.}\vspace{3pt}
+\end{minipage}}
+\caption{An MCP session signed in as Carol (transcript; identifiers shortened). The client's model chooses the tools; Antara runs them with Carol's permissions and records them in the same audit log as the web app. The first two responses are from the GKE deployment; the last shows the server's reply format for a decision.}
+\label{fig:ui-mcp}
+\end{figure}
+
+%=====================================================================
+\section{System Architecture and Design}
+\label{sec:arch}
+
+Fig.~\ref{fig:arch} shows the components. Users reach a FastAPI service through a load balancer and Traefik. The API authenticates the caller, applies admission control, starts a workflow and returns HTTP 202 with a run identifier; the browser polls for the result. Temporal holds workflow state and five task queues. Worker types pull from their own queues: \emph{agent} (triage, retrieval, generation and tool proposals), \emph{tools} (tickets, approvals, cloud grants, leases and joiner-mover-leaver steps), \emph{ingest-cpu} and \emph{ingest-gpu} (extraction, chunking and embedding on CPU or graphics processing unit (GPU) nodes) and \emph{reconciler} (repair). Two \emph{notifier} replicas deliver outbox messages. All model calls pass through a gateway that caps concurrency and verifies pinned model digests. PostgreSQL with pgvector stores documents, permissions, chunks, vectors, grants, approvals, the outbox and the audit log; SeaweedFS provides S3-compatible object storage.
+
+\subsection{Question flow}
+Fig.~\ref{fig:seq-question} is the UML sequence diagram of a question. The API checks admission (step~3) and either refuses with 429 or starts an \texttt{AgentRunWorkflow} and replies 202. A free agent worker pulls the task, classifies the request as a question, an action or an incident, checks a group-scoped answer cache, and searches pgvector with the asker's groups inside the SQL predicate, so a restricted chunk is never a candidate. If no passage reaches a cosine similarity of 0.6, the worker replies that it could not find an answer \emph{without calling the model}. Otherwise the harness strips instruction-like sentences from passages, calls the model through the gateway, redacts secrets and canary tokens, checks that numbers in the answer appear in the sources, and stores the answer with a guardrail receipt.
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.7\textwidth]{uml/seq-question.pdf}
+\caption{UML sequence diagram: question and answer. Admission and 202, pull-based pickup, permission-filtered retrieval, refusal without a model call, gateway checks, guards and polling. One OpenTelemetry trace covers every hop.}
+\label{fig:seq-question}
+\end{figure*}
+
+\subsection{Access request flow}
+For an access request (Fig.~\ref{fig:seq-access}) the model may only propose the one tool that matches the request type. The harness checks eligibility (each resource has read and write audiences), fills the justification from the requester's own messages, and routes by risk: written policy for low-risk reads, the manager otherwise, a security lead for high risk, and two steps for privileged role changes; nobody can approve their own request. The workflow waits durably for an approval signal, escalates after 2~minutes and expires after 24~hours. On approval, the tools worker reads the resource's IAM policy, adds the binding and writes it back with the policy's etag, re-reading on conflict. It then calls \texttt{testIamPermissions} as the requester and shows Google's answer. An \texttt{AccessLeaseWorkflow} holds a durable timer and removes the binding when the lease ends, even if every worker restarts in between; Google then propagates the change within minutes (Section~\ref{sec:mechanisms}).
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.9\textwidth]{uml/seq-access.pdf}
+\caption{UML sequence diagram: access request. Risk routing, durable approval wait, signal, idempotent grant with etag concurrency, provider verification, lease timer and automatic revoke.}
+\label{fig:seq-access}
+\end{figure*}
+
+\subsection{People lifecycle: joiner, mover, leaver}
+When People operations add, move or offboard a person, Antara first shows a preview of what will be granted, revoked and kept. A confirmed change starts a lifecycle workflow whose identifier is derived from the event, so a repeated start is a no-op. A joiner receives the department's birthright access by policy. A mover's new access is requested from the new manager through child workflows; open requests move to that manager; after a durable overlap window, access that only the old role justified is revoked in parallel. A leaver's login is disabled and every live grant on every connector is revoked in a fan-out. Each step is recorded once in a step log, which makes the workflow effectively-once even when activities are retried.
+
+\subsection{Incident flow}
+Triage tags each incident report with the affected system, and the incident is upserted by that key, so concurrent reports in different words join one incident (fan-in). The notification is written to an outbox in the same transaction; two notifier replicas claim outbox rows with \texttt{SELECT \dots\ FOR UPDATE SKIP LOCKED} and a lease, retry with backoff and dead-letter messages that keep failing. When the on-call engineer posts an update or resolves the incident, the outbox fans the message out to every reporter.
+
+\subsection{Document flow}
+An upload is size-checked (5\,MB), restricted to the uploader's own groups, stored in the object store and processed by an \texttt{IngestWorkflow} (Fig.~\ref{fig:state-doc}). A new version becomes searchable only after chunks and vectors are published atomically. Deleting a document purges its file, chunks, vectors and every cached answer that cited it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\columnwidth]{uml/state-doc.pdf}
+\caption{UML state machine of a document, including reconciler repair and purge on delete.}
+\label{fig:state-doc}
+\end{figure}
+
+\subsection{Deployment on Google Kubernetes Engine}
+Fig.~\ref{fig:deploy} shows the deployment. The regional cluster in \texttt{us-central1} has a Google-managed control plane across three zones and two node pools. The \emph{apps} pool (Arm \texttt{t2a-standard-4}, zones a and b, autoscaling) runs the API, Temporal, workers, databases and SigNoz. The \emph{models} pool (two Axion \texttt{c4a-standard-8} nodes in zones b and c, tainted so that only model servers schedule there) runs one Ollama per node, so inference cannot starve the application. GKE Dataplane~V2 enforces the network policy. Images are built once for Arm, stored in Artifact Registry and pinned by digest; models are preloaded, so nothing is downloaded at runtime. The same manifests run on a two-node k3s cluster on a laptop for development.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.78\columnwidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\scriptsize,
+  nd/.style={draw=brand, fill=brandlight, rounded corners=2pt, align=center, text width=28mm, minimum height=16mm, inner sep=2pt},
+  mnd/.style={nd, fill=store},
+  arrow/.style={-{Stealth[length=2mm]}, semithick, brand!80!black}]
+\node[draw=gray, rounded corners=2pt, align=center, text width=62mm, inner sep=3pt] (cp) at (1.6,2.55) {Google-managed control plane across 3 zones\\Cloud load balancer + static IP \quad Artifact Registry};
+\node[font=\sffamily\scriptsize] (la) at (1.6,1.25) {pool \texttt{apps}: t2a-standard-4 (Arm), autoscaling};
+\node[nd] (a1) at (0,0) {\textbf{apps node, zone a}\\API, Traefik, Temporal, workers, Postgres primary, SigNoz};
+\node[nd] (a2) at (3.2,0) {\textbf{apps node, zone b}\\API, Traefik, Temporal, workers, standbys, replica};
+\node[mnd] (m1) at (0,-2.5) {\textbf{models node, zone b}\\Ollama-0\\qwen2.5:7b, nomic};
+\node[mnd] (m2) at (3.2,-2.5) {\textbf{models node, zone c}\\Ollama-1\\qwen2.5:7b, nomic};
+\node[font=\sffamily\scriptsize] (lm) at (1.6,-3.6) {pool \texttt{models}: c4a-standard-8 (Axion), taint \texttt{antara.dev/models}};
+\begin{scope}[on background layer]
+\node[draw, densely dashed, rounded corners=3pt, fit=(la)(a1)(a2), inner sep=3pt] (pa) {};
+\node[draw, densely dashed, rounded corners=3pt, fit=(lm)(m1)(m2), inner sep=3pt] (pm) {};
+\end{scope}
+\draw[arrow] (cp.south) -- (pa.north);
+\draw[arrow] (pa.south) -- node[right, font=\sffamily\scriptsize, fill=white, inner sep=1pt]{gateway picks the less busy copy} (pm.north);
+\end{tikzpicture}%
+}
+\caption{Deployment view on GKE (regional, \texttt{us-central1}). Every service runs at least two copies spread across apps nodes; model servers are isolated on their own tainted pool.}
+\label{fig:deploy}
+\end{figure}
+
+\vfill
+
+%=====================================================================
+\section{Distributed-Systems Mechanisms}
+\label{sec:mechanisms}
+
+Table~\ref{tab:mechanisms} lists the ten mechanisms approved for the project and how each is demonstrated; Table~\ref{tab:bonus} lists the additional ones. The paragraphs below explain the less obvious choices.
+
+\begin{table*}[t]
+\caption{The ten distributed-systems mechanisms implemented in Antara}
+\label{tab:mechanisms}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}lP{0.43\textwidth}Y@{}}
+\toprule
+\textbf{Mechanism} & \textbf{Implementation} & \textbf{Live demonstration} \\
+\midrule
+1. Asynchronous messaging & API starts a workflow and returns 202; services communicate only through Temporal task queues & A question submitted while all agent workers were stopped completed once they returned \\
+2. Independent scaling & One KEDA \texttt{ScaledObject} per worker type, driven by that queue's backlog & Flood: ingest pods 1$\rightarrow$4 and agent pods 1$\rightarrow$3 independently \\
+3. Load balancing & Competing consumers: idle workers pull; two API replicas behind the ingress with retry on the other copy & 429s split 26/7 across API replicas; work spread over all pods \\
+4. Backpressure & API refuses with 429 and \texttt{Retry-After} on in-flight, backlog or documents-in-flight limits; gateway caps concurrent model calls & 33 upload attempts refused with 429; 907 model calls refused by the gateway, all retried successfully; no accepted request failed \\
+5. Reliable messaging & Approval decisions are Temporal signals persisted in workflow history & A pending approval survived a whole-node restart and completed when approved afterwards \\
+6. Retries & Chat: 2\,s doubling to 30\,s, 6 attempts; embedding: unlimited attempts within 30 minutes with 30\,s heartbeats & A question asked during a 30\,s model outage completed in $\sim$37\,s \\
+7. Failure recovery & Deterministic workflow replay resumes a run on any surviving worker & Agent pod killed mid-question; replacement ready in 3\,s; the run completed \\
+8. State reconciliation & Every 30\,s the reconciler compares desired with actual document and vector state and repairs it; every 15\,min a scheduled governance scan compares recorded grants with live IAM bindings and flags drift & Deleted vectors rebuilt in 28\,s; a grant added in the Cloud Console flagged by the scan and removed \\
+9. Distributed monitoring & OpenTelemetry spans from API, workflows, workers and gateway; two collectors feed SigNoz; operations console & One trace follows a question across 41 spans from the API through Temporal and the worker to the model \\
+10. Capability-aware scheduling & Embedding first targets the GPU queue with a 20\,s schedule-to-start timeout, then falls back to the CPU queue & With the GPU lane down, a document was READY in 22\,s \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table}[t]
+\caption{Additional mechanisms}
+\label{tab:bonus}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.3\columnwidth}Y@{}}
+\toprule
+\textbf{Mechanism} & \textbf{Where it is used} \\
+\midrule
+Effectively-once effects & Idempotency keys claimed in the effect's transaction; tool ledger; lifecycle step log \\
+Fan-out / fan-in & Leaver revokes in parallel; incident reports joined by affected system \\
+Transactional outbox & Notifications written with the business change; two competing dispatchers \\
+Optimistic concurrency & IAM read-modify-write with the policy etag \\
+Sagas & Lease revoke and mover revokes as compensating steps \\
+Data lifecycle & Delete purges file, chunks, vectors and cached answers \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Temporal rather than a message broker.} Our hard problems are durable timers (24-hour approvals, leases, overlap windows), workflow state and deduplication, not raw throughput. A broker such as Kafka or RabbitMQ would still leave us to build those. Temporal task queues provide asynchronous hand-off, competing consumers, at-least-once delivery and a visible backlog for autoscaling. The trade-off is that Temporal is not a replayable event log; we would add Kafka beside it if many independent consumers needed the same stream.
+
+\emph{Queues as bulkheads and as the scheduling primitive.} Because each worker type pulls from its own queue, a slow embedding backlog cannot starve interactive questions, and each queue scales on its own metric. Capability-aware scheduling reduces to choosing a queue: an embedding task is offered to \texttt{ingest-gpu}; if no GPU worker starts it within 20\,s, the schedule-to-start timeout fires and the task is re-issued to \texttt{ingest-cpu}.
+
+\emph{Two layers of backpressure.} Admission control at the API protects the queues; concurrency caps at the gateway protect the model server, whose CPU time is the true bottleneck. Gateway refusals are retried with exponential backoff inside activities, so overload becomes latency rather than failure.
+
+\emph{Effectively-once, never exactly-once.} Temporal delivers activities at least once, so every effect must tolerate repetition, and how depends on where the effect lands. For effects in Antara's own database (tickets, approvals, step logs), each tool call carries an idempotency key derived from the workflow and step and claimed in the same transaction as the effect; a retried call finds the claim and returns the recorded result. An IAM write cannot share that transaction. Instead, the tools worker reads the policy, adds the member only if it is absent, and writes the policy back with its etag, re-reading on conflict. Because a binding is set membership, a retry after a crash between Google's acknowledgement and the recorded result finds the member present and succeeds without a second change. Two consequences remain. The lease timer starts only when the grant activity returns, so after such a crash the lease starts late by the retry delay; and a binding applied but never recorded would appear as an unknown binding in the next governance scan, within 15 minutes. Two managers approving the same request at the same instant produced one 202, one 409 and one grant. Revocation is likewise scheduled rather than instantaneous: the revoke runs when the lease expires, but Google documents that IAM changes typically take 2 minutes and can take 7 minutes or longer to propagate~\cite{gcpiamprop}, so access can outlive its lease by that window.
+
+\emph{Failure detection.} Activities heartbeat every 30\,s, so work on a dead pod is retried in seconds rather than after the full activity timeout. Traefik retries a failed connection on the other API copy (2\,s connect timeout, 4 attempts), which hides the gap before Kubernetes marks a crashed node NotReady. Fig.~\ref{fig:seq-recovery} shows both recovery paths.
+
+\emph{Replication per state class.} Stateless services run active/active with topology spread. Temporal runs two clustered servers that move history shards to the survivor. Both Postgres instances stream write-ahead log to hot standbys, and the object store replicates with \texttt{filer.sync}. The model tier shows that replication must fit the hardware: on a laptop's shared CPUs, two serving Ollama copies took 265 to 311\,s for four concurrent questions (one failed) against 20 to 40\,s for one active copy, so we run active/standby there; on GKE, each copy has a dedicated node and the gateway balances across both. For grants and approvals Antara chooses consistency (single-writer Postgres, signals into one workflow); asynchronous replication favors latency in the PACELC sense~\cite{abadi2012pacelc,brewer2012cap}. The no-loss results in Section~\ref{sec:eval} therefore cover the drills we ran, in which a failed primary came back; if a primary were lost permanently, commits not yet streamed to its standby would be lost~\cite{pgwarmstandby}, and promotion is manual. A synchronous standby with automatic failover is the production path.
+
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.82\textwidth]{uml/seq-recovery.pdf}
+\caption{UML sequence diagram: failure recovery. A killed worker's activity is replayed on another pod from workflow history; a model outage is absorbed by backoff and gateway failover. The user sees only a slower answer.}
+\label{fig:seq-recovery}
+\end{figure*}
+
+%=====================================================================
+\section{Implementation}
+\label{sec:impl}
+
+\subsection{Code structure}
+The Python code base is divided into slices (\texttt{api}, \texttt{agent}, \texttt{ingest}, \texttt{reconciler}, \texttt{gateway}, \texttt{governance}, \texttt{notify}). Each slice separates contracts, ports (\texttt{typing.Protocol} interfaces), services (business rules with no I/O), adapters (the only code that touches Postgres, S3, models, Temporal or Google APIs) and thin entry points. An architecture test fails the build if a service imports an adapter. Workflows contain orchestration only and stay deterministic for replay. Cloud connectors follow Strategy and Factory: one \texttt{AccessConnector} per resource kind (bucket, dataset, instance, topic, Kubernetes RBAC), so adding a connector touches no service code. Development is test-first: services are held at 100\% line coverage, adapters are tested against a real Postgres, and workflows run on Temporal's time-skipping environment.
+
+\subsection{AI harness and system card}
+Table~\ref{tab:card} is a system card for the AI component, following the practice of model cards~\cite{mitchell2019modelcards}. Table~\ref{tab:owasp} maps each OWASP LLM risk~\cite{owasp2025llm} to a control in code; each control has a named test or evaluation case, and every model-facing change reruns the evaluation suite, where a drop in pass rate blocks the change.
+
+\begin{table}[t]
+\caption{AI system card}
+\label{tab:card}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.21\columnwidth}Y@{}}
+\toprule
+\textbf{Item} & \textbf{Antara} \\
+\midrule
+Models & Chat: Qwen2.5 7B on GKE, 1.5B on laptops; embeddings: Nomic Embed (768-d). Temperature 0. Digests pinned and re-verified every minute \\
+Pattern & RAG plus a tool-using agent harness; no fine-tuning \\
+Intended use & Internal IT, access and security questions and actions by authenticated employees \\
+Out of scope & Legal, medical or HR decisions; anything outside company documents (refused) \\
+Evaluation & 40 model cases (grounding, refusal, leakage, injection, tool choice) and 79 demonstration questions \\
+Known failures & Wording mismatches in strict checks; a small model can contradict a policy when unrelated passages are loaded (kept as an eval case) \\
+Oversight & Every side effect needs a person or a written policy; every decision is audited \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\caption{OWASP Top 10 for LLM applications: controls in code}
+\label{tab:owasp}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.27\columnwidth}Y@{}}
+\toprule
+\textbf{Risk} & \textbf{Control} \\
+\midrule
+LLM01 Prompt injection & Instruction-like sentences stripped from passages; tools only for action requests \\
+LLM02 Disclosure & Permission-filtered search; secret and canary redaction \\
+LLM03 Supply chain & Images pinned by digest; gateway refuses unverified models (503) \\
+LLM04 Poisoning & No fine-tuning; users publish only to their own groups \\
+LLM05 Output handling & Text rendering; validated tool arguments; confirmations from tool results \\
+LLM06 Excessive agency & One matching tool per request; approvals; idempotency; leases \\
+LLM07 Prompt leakage & No secrets in prompts; rules enforced in code \\
+LLM08 Vector weaknesses & ACL inside the vector query; cache keyed by groups, purged on delete \\
+LLM09 Misinformation & 0.6 relevance cut-off; numbers checked against sources \\
+LLM10 Unbounded use & 429 admission, gateway caps, 2{,}000-character questions, 5\,MB uploads \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Security and the data boundary}
+\label{sec:security}
+Everything Antara stores or computes stays in the cluster: documents, extracted text, vectors, prompts, answers, workflow history, audit records, traces and logs. A default-deny NetworkPolicy allows pod-to-pod traffic and cluster DNS only. Three explicit doors exist, each scoped by policy (Table~\ref{tab:doors}). Two kinds of content cross the boundary by design. Notification cards carry an incident's title, status and update text, or an approval's requester, resource, duration and justification, to the channels an operator has enabled. MCP is opt-in per user, and whatever its tools return goes to the client and therefore to the client's model provider. The operations console tests the boundary on demand by attempting connections to external model providers from inside the cluster; our evidence is four refused probes and one trace (Section~\ref{sec:eval}), not a formal audit.
+
+\begin{table}[t]
+\caption{The three explicit doors in the network boundary}
+\label{tab:doors}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.2\columnwidth}P{0.3\columnwidth}Y@{}}
+\toprule
+\textbf{Door} & \textbf{What crosses it} & \textbf{Control} \\
+\midrule
+Cloud connectors & IAM policy reads and writes; no documents or prompts & Tools pods only, Google's private API range only, grantor scoped to listed resources \\
+Notifications & Incident and approval cards & Notifier pods only, ports 443 and 587; channels enabled one by one \\
+MCP (inbound) & What the client's tools return & Opt-in per user; runs with the user's permissions and audit \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Sign-in supports three modes: headers (the persona switcher of Section~\ref{sec:product}), password (hashed, signed HTTP-only cookie) and OpenID Connect (OIDC); the System for Cross-domain Identity Management (SCIM) 2.0 provisions people from an identity provider.
+
+%=====================================================================
+\section{Evaluation}
+\label{sec:eval}
+
+Unless a table says otherwise, each measurement is a single live run and should be read as an observed value, not a benchmark. The fault-injection drills and the load test were run in November 2026 through the operations console (Fig.~\ref{fig:ui-chaos}) on the two-node development cluster (8 CPUs, 16\,GB, CPU-only inference with the 1.5B model). The same drills are available on GKE and were shown in the recorded demonstration, but the numbers below come from the development cluster.
+
+\begin{figure}[t]
+\centering
+\shot{0.98\columnwidth}{figs/ui-chaos.jpg}
+\caption{Operations console, chaos tab: each drill is one button, and its effect is visible in the console and in SigNoz.}
+\label{fig:ui-chaos}
+\end{figure}
+
+\subsection{Failure recovery}
+Table~\ref{tab:faults} summarizes the drills. In every case, in-flight work completed after recovery. Two results come from fixes driven by earlier failures. Before heartbeats and graceful shutdown, work on a removed ingest pod waited for the full activity timeout and documents were stuck for 5~minutes. Before the edge retry, a hard node crash caused about 35\,s of failed requests until Kubernetes marked the node NotReady; with the retry and two copies of every service, the same crash failed 0 of 91 requests.
+
+\begin{table}[t]
+\caption{Fault-injection drills (development cluster, 1.5B model, Nov.\ 2026; one run each unless noted)}
+\label{tab:faults}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Y>{\raggedright\arraybackslash}p{0.42\columnwidth}@{}}
+\toprule
+\textbf{Fault} & \textbf{Observed outcome} \\
+\midrule
+Agent worker killed mid-question & Replacement ready in 3\,s; run completed \\
+Model down 30\,s during a question & Answered in $\sim$37\,s (two runs) \\
+GPU lane removed, document uploaded & READY via CPU in 22\,s \\
+Document vectors deleted & Reconciler rebuilt them in 28\,s \\
+Ingest pod drained and one force-killed during an 80-document flood & 80/80 READY in 100\,s; 2 heartbeat timeouts, 0 lost \\
+Tools worker killed 8\,s after a grant & Revoke workflow ran at scheduled expiry \\
+Primary Ollama killed mid-question & Gateway failed over in $<$2\,s; answer in 12.5\,s \\
+One Temporal server killed & Shards moved; answers in 16 and 19\,s \\
+Node hard-stopped, two copies of every service & 0/91 page requests failed; question answered in 45\,s \\
+Node restarted & Rebalanced 17/17 services in 48\,s; standby lag 0 bytes \\
+Whole node restarted with pending approval and running lease & Serving in 52\,s; approval completed; revoke ran on schedule \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Scaling, load balancing and backpressure}
+A flood of 200 uploads and 50 questions scaled ingest pods from 1 to 4 and agent pods from 1 to 3 independently. The API refused 33 uploads with HTTP 429, split 26/7 across its two replicas, and the gateway refused 907 model calls, all of which were retried successfully. No accepted request failed, and the backlog drained in about 6 minutes.
+
+\subsection{Sovereignty and harness}
+From inside the cluster, connections to the OpenAI and Anthropic APIs, Hugging Face and a public DNS resolver (1.1.1.1) were refused (4/4). The trace of one answer contained 41 spans whose only outbound calls went to the gateway and Ollama. Replacing the chat model with an unpinned digest caused every model call to be refused with HTTP 503. Questions with no permitted source (a sports result, an executive's home address) were refused in under 2\,s without a model call, and a contractor asking for restricted facts was never shown them (12 cases).
+
+\subsection{Test suites}
+Table~\ref{tab:tests} reports the suites. Line coverage is measured on the business-logic modules (the service layer and listed rule modules), not on adapters or entry points, which the integration and smoke suites exercise. The unit suite was rerun for this paper on the current code. The other suites were last run on 27 November against the earlier Google Cloud virtual-machine deployment, before the move to GKE, and have grown since; the table gives both the current size and the count that was actually run.
+
+\begin{table}[t]
+\caption{Test suites: current size and last recorded run}
+\label{tab:tests}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}YrP{0.25\columnwidth}r@{}}
+\toprule
+\textbf{Suite} & \textbf{Size} & \textbf{Last run} & \textbf{Passed} \\
+\midrule
+Unit and workflow tests (100\% line coverage of 6{,}460 business-logic statements) & 1{,}502 & 12 Dec., laptop, commit \texttt{93c4608} & 1{,}502/1{,}502 \\
+Integration tests on real Postgres & 143 & 27 Nov., GCP VMs & 34/34 \\
+Model evaluation cases & 40 & 27 Nov., GCP VMs & 31/31 \\
+Demonstration questions & 79 & 27 Nov., GCP VMs & 79/79 \\
+Smoke and chaos checks & 52 & 27 Nov., GCP VMs & 52/52 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Latency.} With the 1.5B model on laptop CPUs, grounded answers took 6 to 13\,s, refusals and cache hits under 2\,s, and an access request reached ``waiting for approval'' in about 14\,s. GKE runs the larger 7B model on dedicated Axion nodes with per-copy thread caps.
+
+%=====================================================================
+\section{Business Analysis}
+\label{sec:business}
+
+\begin{figure*}[t]
+\centering
+\subfloat[Access governance as Dave: separation-of-duties findings with one-click revoke.]{\shot{0.475\textwidth}{figs/ui-governance.jpg}}\hfill
+\subfloat[Insights as Maya: value computed from the audit log. The yellow badge marks backfilled demo history.]{\shot{0.505\textwidth}{figs/ui-insights.jpg}}
+\caption{Governance and business impact screens.}
+\label{fig:ui-gov}
+\end{figure*}
+
+\subsection{Illustrative demo results}
+The governance page (Fig.~\ref{fig:ui-gov}(a)) lists separation-of-duties findings and drift with a one-click revoke. The Insights page (Fig.~\ref{fig:ui-gov}(b)) computes value from the audit log, and every tile shows its formula and source rows. Over thirteen weeks of the demonstration company, it reports 337 hours of desk, approval and access work given back (\$21.9K at \$65 an hour), 62\% of questions solved with no ticket, 95\% of access requests decided within four hours, median time to access falling from 38 hours to 15 seconds, and standing administrator grants falling from 9 to 0. These figures come from a fictional company whose history is partly backfilled, which the product labels on screen; they show that the product measures its own value from real events, not what a customer would achieve.
+
+\subsection{Revenue model}
+Antara is sold as self-hosted software: the customer runs it in its own cloud or data center, which is what makes the sovereignty promise credible and gives a software-licence margin. Table~\ref{tab:plans} shows proposed plans, priced per employee rather than per agent seat; the prices are illustrative assumptions that we have not validated with customers.
+
+\begin{table}[t]
+\caption{Proposed plans (illustrative prices)}
+\label{tab:plans}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lYr@{}}
+\toprule
+\textbf{Plan} & \textbf{Includes} & \textbf{/employee/mo} \\
+\midrule
+Helpdesk & Ask, documents, incidents, Slack/Teams, Insights & \$6 \\
+Access & Helpdesk + catalog, approvals, cloud connectors, leases, joiner-mover-leaver & \$12 \\
+Sovereign & Access + governance, reviews, drift repair, MCP, air-gapped install, support agreement & \$18 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Go-to-market.} Land with the Helpdesk plan in one department, since the assistant is useful on day one from existing documents; expand to Access once managers see approvals arrive in Slack; lead with sovereignty in regulated sectors (finance, health, defence suppliers, government) where hosted AI is blocked by policy, selling through systems integrators that already install software there.
+
+\subsection{Cost model and estimated savings}
+\label{sec:roi}
+Table~\ref{tab:roi} estimates what a 1{,}000-employee customer could save each month and sets it against what it would pay. The method is a standard deflection model. Every question Antara answers without a ticket saves the service desk's cost of handling that ticket and the employee's time spent filing it and waiting. Every access request routed and provisioned automatically also saves the requester's and approver's time. Access requests are counted among the tickets, so their provisioning work is not counted twice. Industry benchmarks supply three of the inputs. Tickets per employee come from HDI's industry range of 0.54 to 1.38 tickets per seat per month~\cite{hdi2018tickets}. Cost per ticket comes from MetricNet's 2023 service desk benchmarks (median and average cost per analyst-assisted contact, and average cost per web ticket)~\cite{metricnet2023}. The loaded labour cost is the U.S. average employer cost of \$48.60 per hour worked in September 2025~\cite{bls2025ecec}. The other inputs are our assumptions, and the table marks them. The optimistic deflection rate is the rate shown by the demonstration's Insights page, whose history is partly backfilled, so it is not a measured customer result.
+
+\begin{table*}[t]
+\caption{Estimated monthly savings for a 1{,}000-employee customer (benchmark inputs cited; assumptions marked A)}
+\label{tab:roi}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}lYrrr@{}}
+\toprule
+\textbf{Item} & \textbf{Formula or source} & \textbf{Conservative} & \textbf{Base} & \textbf{Optimistic} \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Inputs}} \\
+Employees, $E$ & Example customer & 1{,}000 & 1{,}000 & 1{,}000 \\
+Tickets per employee per month, $t$ & HDI industry range~\cite{hdi2018tickets}; base is its midpoint & 0.54 & 0.96 & 1.38 \\
+Questions answered without a ticket, $d$ & A; optimistic is the demonstration's Insights rate & 20\% & 40\% & 62\% \\
+Service desk cost per ticket, $C$ & MetricNet 2023~\cite{metricnet2023}: median contact, average contact, average web ticket & \$16.50 & \$20.61 & \$24.24 \\
+Employee time per avoided ticket, $u$ & A: filing, waiting and follow-up & 5 min & 15 min & 30 min \\
+Access requests per month, $R$ & A: 0.1 per employee & 100 & 100 & 100 \\
+Requester and approver time saved per request, $m$ & A: no email chasing; request written for the approver & 10 min & 20 min & 30 min \\
+Loaded labour cost, $w$ & BLS, Sept.\ 2025~\cite{bls2025ecec} & \$48.60/h & \$48.60/h & \$48.60/h \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Results per month}} \\
+Tickets avoided & $E\,t\,d$ & 108 & 384 & 856 \\
+Ticket savings & $E\,t\,d\,(C + u\,w/60)$ & \$2{,}219 & \$12{,}580 & \$41{,}531 \\
+Approval time savings & $R\,m\,w/60$ & \$810 & \$1{,}620 & \$2{,}430 \\
+\textbf{Total savings} & & \textbf{\$3{,}029} & \textbf{\$14{,}200} & \textbf{\$43{,}961} \\
+Cost to the customer & Access plan $\$12\,E$ + infrastructure \$876 (our GKE footprint, \$1.20/h) & \$12{,}876 & \$12{,}876 & \$12{,}876 \\
+\textbf{Net per month} & Total savings $-$ cost & \textbf{$-$\$9{,}847} & \textbf{+\$1{,}324} & \textbf{+\$31{,}085} \\
+Savings $\div$ cost & & 0.24$\times$ & 1.10$\times$ & 3.41$\times$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The results are sensitive to the inputs, and we report all three cases. In the base case, the customer saves about \$14{,}200 a month (about \$170{,}000 a year) and pays \$12{,}876, a net gain of 10\%. The break-even deflection rate at base inputs is 36\%. In the conservative case, time savings cover only a quarter of the cost; in the optimistic case, they cover it 3.4 times. Deflection and ticket volume drive almost all of the difference, so the first thing a pilot should measure is the share of questions closed without a ticket. The model counts only time. It leaves out benefits that we cannot price from our data: leavers losing access in seconds rather than days, grants removed when their leases end, fewer audit findings, one incident instead of many duplicate tickets, and the avoided risk of a breach through forgotten access. For a buyer in a regulated sector, those benefits, not the time saved, are likely to be the reason to buy, and the case should be made with the customer's own figures.
+
+\subsection{Comparison with Existing Products}
+Antara sits where three product categories meet: IT service management (ITSM) with AI, identity governance and administration (IGA), and enterprise AI assistants. Table~\ref{tab:compete} is our category-level assessment; products in each category are typically strong in one of the three areas.
+
+\begin{table}[t]
+\caption{Capability comparison by product category (authors' assessment)}
+\label{tab:compete}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Ycccc@{}}
+\toprule
+\textbf{Capability} & \textbf{ITSM+AI} & \textbf{IGA} & \textbf{Assistant} & \textbf{Antara} \\
+\midrule
+Cited answers from company documents & Yes & -- & Yes & Yes \\
+Grants and revokes on real systems & Add-on & Yes & -- & Yes \\
+Joiner, mover, leaver & Partial & Yes & -- & Yes \\
+Incident fan-in and reporter updates & Yes & -- & -- & Yes \\
+Model inside the customer network & Rare & n/a & Rare & Yes \\
+Governed tools for any assistant (MCP) & Emerging & Emerging & Client & Yes \\
+\bottomrule
+\multicolumn{5}{@{}p{0.97\columnwidth}@{}}{\scriptsize Typical capability of each category, judged by the authors from public product descriptions in Dec.\ 2026. Individual products vary, offerings change quickly, and some vendors sell self-hosted editions.}
+\end{tabularx}
+\end{table}
+
+We believe five properties of the design would be hard to add to an existing product:
+\begin{enumerate}
+\item \emph{Sovereign by architecture and provable on demand}: a network policy, an in-cluster model and a trace listing every host a question touched, not a contract clause.
+\item \emph{One engine for three queues}: questions, access and incidents share one workflow engine, directory and audit log, so an incident knows who is affected and a request knows the org chart; point products need integrations to get the same context.
+\item \emph{Trust through verification}: each grant is checked with the provider, drift is found by comparing intended with actual state, and each metric shows its source rows.
+\item \emph{Correctness under failure}: effectively-once tools, durable leases and reconciliation are designed so that a grant is applied once and its removal stays scheduled when pods, nodes or the model fail.
+\item \emph{System of action for assistants}: through MCP, Antara can serve as the governed back end that assistants call to act, so assistants become a channel rather than a competitor.
+\end{enumerate}
+This advantage is thin where incumbents are strongest: a large vendor could ship self-hosted AI and has far more connectors and customer relationships. Defensibility would have to compound through connectors (Entra ID, AWS IAM, GitHub, Okta) and certifications.
+
+%=====================================================================
+\section{Use Case: Government Departments}
+\label{sec:india}
+
+Government departments are the clearest case for a sovereign service desk: policy often requires their data to stay in the country, usually on government-controlled infrastructure, officers are transferred often, incident reporting is regulated, and every decision must be explainable to an auditor. These needs are shared by national, state and local governments in most countries, so nothing in Antara's design is specific to one government; only the connectors, identity provider, languages and compliance mapping change. To make the use case concrete, we illustrate it with a hypothetical Indian state department. The example is our own analysis of public rules; we have not worked with any government agency, and Antara has not been deployed in one.
+
+\begin{table}[t]
+\caption{Government requirements and how Antara meets them (Indian example)}
+\label{tab:india}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}P{0.3\columnwidth}Y@{}}
+\toprule
+\textbf{Requirement} & \textbf{How Antara meets it} \\
+\midrule
+Personal data protection; in-country hosting & The Digital Personal Data Protection (DPDP) Act, 2023~\cite{dpdp2023} governs the processing of digital personal data, and its Sec.~16 lets the government restrict transfers to notified countries. Hosting in State Data Centres or the MeghRaj government cloud~\cite{meghraj} is a departmental policy choice; Antara supports it by running entirely inside, model included \\
+Frequent officer transfers & Mover workflow moves access to the new posting and revokes the old after an overlap window, with a timeline \\
+Six-hour incident reporting & The Indian Computer Emergency Response Team (CERT-In) 2022 directions~\cite{certin2022} require reporting specified incidents within six hours of noticing them; Antara keeps one timestamped incident with owner and updates \\
+Audit and accountability & Every request, approval, grant and revoke is recorded with who, what and why, exportable for internal audit \\
+Isolated networks & Images and models are preloaded; nothing downloads at runtime \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{A day in a district office.} (1) A newly posted Block Development Officer asks how to access the scheme-beneficiary dashboard; Antara answers from the department's own circulars, with citations, and offers to file the request. (2) The request routes to the District Collector's office with the officer's reason in their own words; approval grants time-boxed read access. (3) When the officer is transferred, the mover workflow moves access to the new district and removes the old one; nobody has to remember. (4) Staff in several offices report that e-Office is unreachable; Antara opens one incident timestamped at the first report and notifies the state IT cell, which reports to CERT-In within six hours of noticing it using the incident's timeline; when the service is restored, every reporter is told.
+
+\emph{What it would take.} Answers in Hindi and state languages, using a multilingual open model or Bhashini~\cite{bhashini} services hosted inside the network (not built); government identity through the existing OIDC and SCIM paths and connectors for departmental systems; and one GPU server per state data center, which the GPU lane and gateway already support.
+
+%=====================================================================
+\section{Challenges, Limitations and Future Work}
+
+\emph{Challenges.} Four design problems shaped the project. First, a small open model does not follow instructions reliably, so permissions, tool choice, redaction and confirmations had to be enforced in code around it rather than in the prompt. Second, an action touches several independent systems (Postgres, Temporal and a cloud IAM API) that cannot share a transaction, so each step had to be idempotent, with leases and scans as safety nets. Third, workflow code must stay deterministic to replay correctly, which kept every decision that needs data inside activities. Fourth, keeping all data inside the network while still granting access on a public cloud and sending notifications required a default-deny policy with three narrowly scoped doors.
+
+\emph{Limitations.} The databases use asynchronous standbys with manual promotion, the public demonstration signs in through the persona switcher (password and OIDC modes are implemented), and our measurements are single runs on a development cluster. Each is addressed in the future work below.
+
+\emph{Future work.} Because connectors, models and identity providers sit behind ports, most next steps add capability without changing the core. Planned work includes:
+(i) OIDC by default, per-user rate limits and Workload Identity in place of a grantor key;
+(ii) managed PostgreSQL with synchronous replication and automatic failover;
+(iii) connectors for AWS IAM, Microsoft Entra ID, GitHub and Okta;
+(iv) GPU inference with vLLM behind the existing gateway;
+(v) answers in Hindi and other Indian languages, and a pilot with a government department; and
+(vi) policies and views written in plain English, chosen from a governed catalog and reviewed as a diff before they take effect.
+Repeated runs of the drills on GKE and a measured pilot with a real organization will turn the estimates of Section~\ref{sec:roi} into customer data.
+
+\section{Conclusion}
+
+Antara shows that a private, agentic AI service desk can draw its reliability from distributed-systems mechanisms rather than from the model. Durable workflows let questions, approvals, grants and lifecycle changes survive worker, model and node failures; pull-based queues provide load balancing, independent scaling and capability-aware scheduling; two layers of backpressure turn overload into latency; and reconciliation keeps intended and actual state aligned. A code-level harness compensates for a small model's unreliability, and a default-deny boundary keeps every document, question and trace inside the network. Synchronous replication and repeated measurements on GKE are the natural next steps. The same properties (sovereignty, correctness under failure and verifiable actions) are what we expect to make the product valuable to regulated companies and governments.
+
+\section*{Availability}
+{\raggedright
+Live deployment (GKE, \texttt{us-central1}): \url{https://34-29-253-243.sslip.io}\\
+Source code: \url{https://github.com/prajvalsudhir/CMPE-273-Project}\\
+Demonstration video: \url{https://drive.google.com/file/d/1WORdRRtXMaX6nz7K5ZwGDTL-n7Kxo-nW/view}\par}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

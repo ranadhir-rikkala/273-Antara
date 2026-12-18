@@ -1,0 +1,28 @@
+@startuml
+!include style.iuml
+autonumber "<b>0"
+hide footbox
+skinparam maxMessageSize 150
+participant "API" as A
+participant "Temporal\n(2 servers)" as T
+participant "Agent pod 1" as P1
+participant "Agent pod 2" as P2
+participant "Gateway" as G
+participant "Ollama\nprimary / standby" as O
+A -> T : start AgentRunWorkflow
+T -> P1 : activity: retrieve + answer
+P1 -x P1 : pod killed mid-answer (chaos button)
+note over T : no heartbeat / completion →\nactivity timeout → retry
+T -> P2 : same activity, same inputs (workflow history replayed)
+P2 -> G : chat
+G -> O : primary
+O -x G : model down (30 s outage)
+G --> P2 : 503 / 429
+P2 -> P2 : retry with backoff (fast policy for chat)
+P2 -> G : chat
+G -> O : standby after 2 s connect timeout
+O --> G : answer
+G --> P2 : answer
+P2 --> T : activity complete
+T --> A : run COMPLETED (user saw only a slower answer)
+@enduml
