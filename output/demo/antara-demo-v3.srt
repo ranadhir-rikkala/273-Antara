@@ -1,0 +1,212 @@
+1
+00:00:00,300 --> 00:00:07,249
+Every company runs on three queues. The IT helpdesk. Access requests. And security.
+
+2
+00:00:08,493 --> 00:00:27,523
+And all three are broken. People wait days for answers that already sit in a document somewhere. Access requests bounce around email and spreadsheets. When someone changes teams, their old access just... stays. And when something breaks, one outage turns into a pile of duplicate tickets.
+
+3
+00:00:28,533 --> 00:00:39,955
+AI could fix all of this. But here's the catch. No company wants to send its internal documents, its people directory, and its access rules to someone else's AI.
+
+4
+00:00:40,964 --> 00:00:58,553
+So we built Antara. A private AI service desk that runs entirely inside your own cloud. It answers from your own documents, grants and takes back real access, runs incident response, and keeps watch over who can touch what. And not a single byte leaves your network.
+
+5
+00:00:59,591 --> 00:01:08,255
+And this is the real thing, running live on Google Kubernetes Engine. No mock-ups. Every click you're about to see happens on the live system.
+
+6
+00:01:09,638 --> 00:01:24,789
+Antara gives every person their own experience. One switch, and you're someone else. Employees, contractors, managers, security, operations, auditors and executives, each seeing exactly what their job needs, and nothing more.
+
+7
+00:01:26,990 --> 00:01:35,990
+Grace, a manager, gets an approval inbox. Every request in the person's own words, with the risk, and one click to decide.
+
+8
+00:01:36,840 --> 00:01:45,748
+Erin, the on-call engineer, gets operations. Incidents, live chaos controls, and the network boundary, all in one place.
+
+9
+00:01:47,422 --> 00:01:56,692
+Dave in security gets governance. Risky combinations of access, grants nobody uses, and drift between Antara and the real cloud.
+
+10
+00:01:57,940 --> 00:02:03,533
+Maya, the CEO, sees what all of this is worth to the business, live.
+
+11
+00:02:05,883 --> 00:02:11,802
+And Uma, the auditor, gets every decision ever made. Who, what, and why.
+
+12
+00:02:12,652 --> 00:02:21,358
+Let's start with the helpdesk. Alice, a backend engineer, needs into the production cluster. Normally, that's a ticket... and a two-day wait.
+
+13
+00:02:22,208 --> 00:02:31,519
+Antara answers in seconds, straight from the company's own runbooks. Every claim is cited, so Alice can click through and check the source herself.
+
+14
+00:02:32,904 --> 00:02:47,265
+And this strip under every answer is the guardrail check. Access control. Grounding. Secret scanning. Network boundary. Every check runs on every single answer, and you can open it up to see exactly why it passed.
+
+15
+00:02:49,615 --> 00:02:56,398
+Now meet Bob. Bob is a contractor, and he's asking about open security vulnerabilities.
+
+16
+00:02:58,748 --> 00:03:11,071
+Antara doesn't find the answer and then hide it. It never retrieves it in the first place. Permissions are enforced inside the search itself, so a contractor simply can't see what he isn't cleared for.
+
+17
+00:03:12,559 --> 00:03:23,098
+And secrets never leak. Even when the security chief asks, passwords and keys are redacted before the model ever sees them. The guardrail does that, not a prompt.
+
+18
+00:03:25,448 --> 00:03:42,474
+Access is where traditional helpdesks really stall. Requests sit in email for days, and nobody remembers to take access away. Leo asks for the bastion host. Policy says no, instantly, and Antara tells him exactly why, and what to do instead.
+
+19
+00:03:43,324 --> 00:03:56,708
+Frank in finance needs the quarter-close reports, just for one hour. Antara files the request in his own words and routes it to the right approver, automatically. No forms. No guessing who to ask.
+
+20
+00:03:59,058 --> 00:04:06,696
+Grace, his manager, sees what Frank asked for, for how long, and the risk. One click.
+
+21
+00:04:09,046 --> 00:04:21,509
+And this is the important part. That's not our database. That's the live access policy of a real Google Cloud bucket, and Frank's identity is on it, seconds after Grace clicked approve.
+
+22
+00:04:26,859 --> 00:04:37,305
+And the access ends on its own. A durable timer takes it back after one hour, even if every worker restarts in between. No more access that lives forever.
+
+23
+00:04:39,655 --> 00:04:47,262
+Now, the part almost every company gets wrong. People change teams, and their old access quietly follows them.
+
+24
+00:04:49,612 --> 00:05:04,868
+Helen in HR moves Zoe from Engineering to Finance. Before anything changes, Antara previews exactly what happens: the Finance access Zoe gains, and the Engineering access she loses. No surprises. No leftovers.
+
+25
+00:05:07,218 --> 00:05:19,193
+Then it runs, step by step, as a durable workflow. Old access is revoked, new access is requested. If a pod dies halfway through, the workflow simply picks up where it left off.
+
+26
+00:05:21,543 --> 00:05:26,236
+Fiona, Zoe's new manager, approves the Finance access.
+
+27
+00:05:28,586 --> 00:05:40,131
+And again, the real cloud agrees. Zoe's identity is now on the Finance bucket, and her Engineering Kubernetes access is gone. Least privilege, enforced automatically.
+
+28
+00:05:45,481 --> 00:05:56,351
+Role changes are even more sensitive. Carol wants to make Leo a site reliability engineer, and that means production powers. So she asks for approval, with a reason.
+
+29
+00:05:58,701 --> 00:06:11,268
+It takes two people. First Leo's line manager, then a security lead who didn't ask for it. Nobody can approve their own request. And every step lands in the audit trail: who, what, and why.
+
+30
+00:06:13,618 --> 00:06:28,331
+Now, something breaks. Alice, Leo and Frank each report the VPN, in their own words. Normally that's three tickets for three people to triage. Antara sees it's the same problem, opens one incident, and folds every report into it.
+
+31
+00:06:30,681 --> 00:06:39,713
+Erin is on call. She doesn't see three tickets. She sees one incident, with every report and every affected person in one place.
+
+32
+00:06:42,063 --> 00:06:50,813
+And the team hears about it where they already work. This is real Slack. The incident card lands in the channel the moment the incident opens.
+
+33
+00:06:53,063 --> 00:07:00,476
+Every message goes out through a notifier with retries and delivery receipts. Here's the log. Slack: sent.
+
+34
+00:07:02,729 --> 00:07:11,367
+Erin posts an update, and resolves the incident. Everyone who reported it is told, automatically. No status emails. No chasing people.
+
+35
+00:07:13,717 --> 00:07:21,740
+Infrastructure alerts from SigNoz land in the same place, each with a full timeline, an owner, and an on-call rotation behind it.
+
+36
+00:07:24,090 --> 00:07:37,514
+Here's where it gets powerful. Every workflow you've seen is also a tool. Antara speaks the Model Context Protocol, so any AI assistant can use it... as you, with exactly your permissions.
+
+37
+00:07:39,864 --> 00:07:52,673
+This is Carol's assistant, talking to Antara over MCP. Forty-eight tools. Carol asks what's waiting for her, and approves Leo's production database request, without ever opening Antara.
+
+38
+00:07:58,023 --> 00:08:06,464
+And the grant is real. Leo's identity is now on a live BigQuery dataset. Same rules. Same audit trail.
+
+39
+00:08:11,814 --> 00:08:25,286
+Now the scary part. Someone granted access straight in the cloud console, behind everyone's back. Dave runs the governance agent. It compares what should be with what actually is, and it finds the drift.
+
+40
+00:08:27,114 --> 00:08:35,436
+Dave asks his assistant to remove it. One sentence. And the stray access is gone from the real bucket. Zero bindings left.
+
+41
+00:08:45,018 --> 00:08:52,209
+One more thing. Everything you've seen runs on a distributed system. So let's try to break it. Live.
+
+42
+00:08:53,220 --> 00:09:00,666
+Alice asks a question. And while it's being answered, Erin kills the very worker that's answering it.
+
+43
+00:09:03,016 --> 00:09:10,661
+The question doesn't care. It's a durable workflow, so another pod picks it right up, and Alice gets her answer.
+
+44
+00:09:13,011 --> 00:09:25,245
+Next, we take the AI model down for thirty seconds. Alice asks again. Calls retry with backoff, and the answer simply arrives a little late. No error. No lost question.
+
+45
+00:09:27,595 --> 00:09:39,501
+Now we corrupt the search index. The document drops out of search. The reconciler notices on its own and rebuilds it. Processing... ready. Nobody touched a thing.
+
+46
+00:09:44,851 --> 00:09:59,589
+And now, a flood. Two hundred uploads and fifty questions, all at once. KEDA watches the queues and adds workers as the backlog grows. And when it's truly too much, Antara says, try again in a moment, instead of falling over.
+
+47
+00:10:04,939 --> 00:10:16,496
+And the promise from the start. From inside the cluster, our own model gateway answers instantly. OpenAI? Unreachable. The connection just times out. Nothing leaves.
+
+48
+00:10:21,846 --> 00:10:36,362
+So what does all this mean for the business? Maya opens Insights. It's all measured straight from the audit log. In our demo company, over thirteen weeks, Antara gave back 337 hours of desk, approval and access work.
+
+49
+00:10:37,212 --> 00:10:50,225
+Today it saves 68 hours every week. 62 percent of questions are solved with no ticket at all. And the median time to get access fell from 38 hours... to 15 seconds.
+
+50
+00:10:51,075 --> 00:11:06,226
+Here's before and after, side by side. Tickets resolved eleven times faster. 95 percent of requests decided within four hours. Every grant now expires on its own, and standing admin access dropped from nine to zero.
+
+51
+00:11:08,576 --> 00:11:19,538
+And every team gets its own view. The service desk, approvals, access, incidents and knowledge, so each team sees exactly where its time goes, and where it's getting better.
+
+52
+00:11:21,888 --> 00:11:29,777
+Auditors see every decision ever made. Security sees every grant. And the whole system fits on one page.
+
+53
+00:11:32,127 --> 00:11:47,806
+Antara. Your helpdesk, your access desk, and your security team, in one private AI. It answers from your own documents, grants real access and takes it back, and survives everything we threw at it. Try it yourself. The link is on screen.
+
